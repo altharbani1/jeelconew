@@ -574,7 +574,8 @@ export interface PayrollRecord {
   absenceDeduction: number;
   otherDeductions: number; // manual deductions
   netSalary: number;
-  status: 'pending' | 'approved' | 'paid';
+  paidAmount?: number;
+  status: 'pending' | 'approved' | 'partial' | 'paid';
   notes?: string;
 }
 

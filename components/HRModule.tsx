@@ -1,6 +1,7 @@
 
 import React, { useState, useEffect, useMemo } from 'react';
 import { Users, Briefcase, DollarSign, Wrench, Plus, Search, Edit, Trash2, Save, UserPlus, CheckCircle2, XCircle, Printer, Filter, Calendar, Award, FileText, ChevronDown, Check, FileSpreadsheet, Eye } from 'lucide-react';
+import { getPaidPayrollAmount } from '../lib/hrIntegration';
 import { Employee, Commission, EmployeeRole, EmployeeStatus, ContractData, PayrollRecord, EmployeePayment, EmployeeLoan, AttendanceRecord, LeaveRequest } from '../types';
 import { useData } from '../contexts/DataContext.tsx';
 import { useHR } from '../contexts/HRContext.tsx';
@@ -44,6 +45,14 @@ const normalizeEmployeeSearch = (value: string) => value.normalize('NFKC').toLow
 
 const roundMoney = (value: number) => Math.round((value + Number.EPSILON) * 100) / 100;
 
+type PayrollPaymentMethod = EmployeePayment['paymentMethod'];
+
+const getPayrollRemaining = (record: PayrollRecord) => roundMoney(record.netSalary - getPaidPayrollAmount(record));
+
+const makePayrollId = (prefix: string) => prefix + Array.from(
+    crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')
+).join('');
+
 const calculateLoanInstallment = (amount: number, installments: number) => Math.ceil(Math.round(amount * 100) / installments) / 100;
 
 const calculateEOS = (joinDate: string, totalSalary: number) => {
@@ -75,7 +84,7 @@ export const HRModule: React.FC = () => {
         hrLoans: loans,
         hrAttendance: attendance,
         hrLeaves: leaves,
-        saveHRRecord, deleteHRRecord, approveHRPayrollBatch, resolveHRLeave, getHRPayrollRules
+        saveHRRecord, deleteHRRecord, approveHRPayrollBatch, recordHRPayrollPayment, resolveHRLeave, getHRPayrollRules
     } = useHR();
 
     const [activeTab, setActiveTab] = useState<'employees' | 'commissions' | 'payrolls' | 'loans' | 'attendance' | 'leaves'>('employees');
@@ -116,6 +125,12 @@ export const HRModule: React.FC = () => {
 
     const [generatingPayroll, setGeneratingPayroll] = useState(false);
     const [approvingPayroll, setApprovingPayroll] = useState(false);
+    const [firstPayments, setFirstPayments] = useState<Record<string, { amount?: string; method?: PayrollPaymentMethod }>>({});
+    const [paymentDraft, setPaymentDraft] = useState<{ payrollId: string; paymentId: string; amount: string; method: PayrollPaymentMethod } | null>(null);
+    const [recordingPayment, setRecordingPayment] = useState(false);
+    const savedPayrollsForMonth = payrolls.filter(record => record.month === payrollMonth
+        && (selectedEmployeeForPayroll === 'all' || record.employeeId === selectedEmployeeForPayroll)
+        && (record.status === 'partial' || record.status === 'paid'));
     const [payrollMessage, setPayrollMessage] = useState('');
     const [resolvingLeaveId, setResolvingLeaveId] = useState<string | null>(null);
     const [leaveMessage, setLeaveMessage] = useState('');
@@ -388,6 +403,7 @@ export const HRModule: React.FC = () => {
         if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(payrollMonth)) return setPayrollMessage('اختر شهر المسير.');
         setPayrollMessage('');
         setGeneratedPayrolls([]);
+        setFirstPayments({});
         let activeEmployees = employees.filter(e => e.status === 'active');
 
         if (selectedEmployeeForPayroll !== 'all') {
@@ -408,8 +424,9 @@ export const HRModule: React.FC = () => {
             }
             const newPayrolls: PayrollRecord[] = activeEmployees.map(emp => {
                 // Keep paid rows visible without recalculating them.
+                const approved = savedPayrollsForMonth.find(p => p.employeeId === emp.id);
+                if (approved) return approved;
                 const existing = payrolls.find(p => p.employeeId === emp.id && p.month === payrollMonth);
-                if (existing?.status === 'paid') return existing;
 
                 // Calculate unpaid commissions for this month
                 const empCommissions = commissions
@@ -441,7 +458,7 @@ export const HRModule: React.FC = () => {
                 const totalDeductions = gosi + loanDed + absDed;
 
                 return {
-                    id: existing?.id ?? `PR-${Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('')}`,
+                    id: existing?.id ?? makePayrollId('PR-'),
                     employeeId: emp.id,
                     employeeName: emp.name,
                     month: payrollMonth,
@@ -497,20 +514,29 @@ export const HRModule: React.FC = () => {
         if (pendingRecords.some(record => !Number.isFinite(record.netSalary) || record.netSalary < 0)) {
             return setPayrollMessage('لا يمكن اعتماد مسير يتضمن صافي راتب سالبًا أو غير صالح.');
         }
-        const duplicate = pendingRecords.find(record => payrolls.some(p => p.employeeId === record.employeeId && p.month === record.month && p.status === 'paid'));
-        if (duplicate) return setPayrollMessage(`راتب ${duplicate.employeeName} للشهر ${duplicate.month} مصروف مسبقاً.`);
-        if (!window.confirm(`هل أنت متأكد من اعتماد رواتب شهر ${approvalMonth} وإصدار سندات الصرف تلقائياً؟`)) return;
+        const duplicate = pendingRecords.find(record => payrolls.some(p => p.employeeId === record.employeeId && p.month === record.month && (p.status === 'paid' || p.status === 'partial')));
+        if (duplicate) return setPayrollMessage(`راتب ${duplicate.employeeName} للشهر ${duplicate.month} معتمد مسبقًا.`);
+        const paymentAmounts = pendingRecords.map(record => firstPayments[record.id]?.amount?.trim()
+            ? Number(firstPayments[record.id]?.amount)
+            : record.netSalary);
+        const invalid = pendingRecords.find((record, index) => {
+            const amount = paymentAmounts[index];
+            return !Number.isFinite(amount) || amount !== roundMoney(amount) || amount > record.netSalary
+                || amount < 0 || (record.netSalary > 0 && amount === 0);
+        });
+        if (invalid) return setPayrollMessage(`أدخل مبلغ صرف صالحًا للموظف ${invalid.employeeName}، بدقة هللتين وبحد أقصى صافي راتبه.`);
+        if (!window.confirm(`هل تعتمد مسير شهر ${approvalMonth} وتسجّل الدفعات الموضحة؟`)) return;
 
         const approvedPayrolls = pendingRecords.map(record => ({ ...record, applyGosiDeduction, status: 'paid' as const }));
-        const payments: EmployeePayment[] = approvedPayrolls.map(record => {
+        const payments: EmployeePayment[] = approvedPayrolls.map((record, index) => {
             const totalDed = record.gosiDeduction + record.loanDeduction + record.absenceDeduction + record.otherDeductions;
             return {
                 id: `EP-${record.month}-${record.employeeId}`,
                 employeeId: record.employeeId,
                 employeeName: record.employeeName,
                 date: new Date().toISOString().split('T')[0],
-                amount: record.netSalary,
-                paymentMethod: 'transfer',
+                amount: paymentAmounts[index],
+                paymentMethod: firstPayments[record.id]?.method ?? 'transfer',
                 description: `راتب شهر ${record.month}` + (record.bonuses > 0 ? ' مكافأة' : '') + (totalDed > 0 ? ' استقطاع' : ''),
                 payrollId: record.id,
                 status: 'completed'
@@ -520,12 +546,41 @@ export const HRModule: React.FC = () => {
         try {
             const result = await approveHRPayrollBatch(approvedPayrolls, payments, [], []);
             if (!result.success) return setPayrollMessage(result.error || 'تعذر اعتماد المسير.');
-            setPayrollMessage('تم اعتماد الرواتب وإنشاء سندات الصرف بنجاح.');
+            setPayrollMessage('تم اعتماد المسير وتسجيل الدفعات.');
             setGeneratedPayrolls([]);
         } catch {
             setPayrollMessage('تعذر التحقق من الاعتماد. حدّث البيانات قبل إعادة المحاولة.');
         } finally {
             setApprovingPayroll(false);
+        }
+    };
+
+    const handleAdditionalPayrollPayment = async (event: React.FormEvent<HTMLFormElement>) => {
+        event.preventDefault();
+        if (!paymentDraft || !canApprovePayroll || recordingPayment) return;
+        const record = payrolls.find(row => row.id === paymentDraft.payrollId);
+        if (!record || record.status !== 'partial') {
+            setPaymentDraft(null);
+            setPayrollMessage('تم تحديث حالة المسير. راجع الرصيد قبل تسجيل دفعة أخرى.');
+            return;
+        }
+        const amount = Number(paymentDraft.amount);
+        if (!Number.isFinite(amount) || amount <= 0 || amount !== roundMoney(amount) || amount > getPayrollRemaining(record)) {
+            setPayrollMessage('أدخل مبلغًا موجبًا بدقة هللتين لا يتجاوز المتبقي.');
+            return;
+        }
+        setRecordingPayment(true);
+        setPayrollMessage('');
+        try {
+            const result = await recordHRPayrollPayment(record.id, paymentDraft.paymentId, amount, paymentDraft.method);
+            if (!result.success) return setPayrollMessage(result.error || 'تعذر تسجيل الدفعة.');
+            setPaymentDraft(null);
+            setGeneratedPayrolls([]);
+            setPayrollMessage('تم تسجيل دفعة الراتب.');
+        } catch {
+            setPayrollMessage('تعذر التحقق من الدفعة. أعد محاولة الدفعة نفسها لتفادي تكرارها.');
+        } finally {
+            setRecordingPayment(false);
         }
     };
 
@@ -852,18 +907,13 @@ export const HRModule: React.FC = () => {
         const employee = employees.find(e => e.id === viewStatementEmployeeId);
         if (!employee) return null;
 
-        const employeePayrolls = payrolls.filter(p => p.employeeId === employee.id && p.status === 'paid');
-        const payments = employeePayments.filter(p => p.employeeId === employee.id);
+        const employeePayrolls = payrolls.filter(p => p.employeeId === employee.id && (p.status === 'paid' || p.status === 'partial'));
+        const payments = employeePayments.filter(p => p.employeeId === employee.id && p.status === 'completed');
         const empCommissions = commissions.filter(c => c.employeeId === employee.id && c.status === 'paid');
 
-        // calculate totals
-        const totalBasicSalaries = employeePayrolls.reduce((sum, p) => sum + p.basicSalary, 0);
-        const totalBonuses = employeePayrolls.reduce((sum, p) => sum + p.bonuses + (p.overtimeAmount ?? 0), 0);
-        const totalCommissions = employeePayrolls.reduce((sum, p) => sum + p.commissions, 0); // included in payroll
         const standaloneCommissions = empCommissions.filter(c => !employeePayrolls.some(p => c.payrollId ? p.id === c.payrollId : p.month === c.approvalDate?.slice(0, 7))).reduce((sum, c) => sum + c.commissionAmount, 0);
-        const totalDeductions = employeePayrolls.reduce((sum, p) => sum + p.gosiDeduction + p.loanDeduction + p.absenceDeduction + p.otherDeductions, 0);
 
-        const totalEntitlements = totalBasicSalaries + totalBonuses + totalCommissions + standaloneCommissions - totalDeductions;
+        const totalEntitlements = employeePayrolls.reduce((sum, p) => sum + p.netSalary, 0) + standaloneCommissions;
         const totalPaid = payments.reduce((sum, p) => sum + p.amount, 0);
 
         return (
@@ -1171,7 +1221,7 @@ export const HRModule: React.FC = () => {
                                 <h3 className="font-bold text-gray-800 mb-1">إصدار مسير رواتب موظفين</h3>
                                 <p className="text-sm text-gray-500">اختر الشهر واضغط توليد لاحتساب الرواتب والعمولات والخصومات</p>
                             </div>
-                            <fieldset disabled={approvingPayroll || generatingPayroll} className="flex min-w-0 flex-wrap items-end gap-3">
+                            <fieldset disabled={approvingPayroll || generatingPayroll || Boolean(paymentDraft)} className="flex min-w-0 flex-wrap items-end gap-3">
                                 <div>
                                     <label htmlFor="hr-payroll-month" className="block text-xs font-bold text-gray-600 mb-1">حدد الشهر (YYYY-MM)</label>
                                     <input 
@@ -1214,18 +1264,76 @@ export const HRModule: React.FC = () => {
                         </div>
 
                         {payrollMessage && <p role="status" className="rounded-lg bg-white p-3 text-sm font-bold text-gray-800">{payrollMessage}</p>}
+                        {savedPayrollsForMonth.length > 0 && (
+                            <section className="rounded-xl border border-gray-200 bg-white p-4" aria-labelledby="saved-payrolls-heading">
+                                <h3 id="saved-payrolls-heading" className="font-bold text-jilco-900">الرواتب المعتمدة للشهر</h3>
+                                <ul className="mt-2 divide-y divide-gray-100">
+                                    {savedPayrollsForMonth.map(record => {
+                                        const remaining = getPayrollRemaining(record);
+                                        const draft = paymentDraft?.payrollId === record.id ? paymentDraft : null;
+                                        return (
+                                            <li key={record.id} className="py-3">
+                                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                                    <div>
+                                                        <p className="font-bold">{record.employeeName}</p>
+                                                        <p className="text-sm text-gray-700">
+                                                            الصافي {record.netSalary.toLocaleString()} ر.س · المدفوع {getPaidPayrollAmount(record).toLocaleString()} ر.س · المتبقي {remaining.toLocaleString()} ر.س
+                                                        </p>
+                                                    </div>
+                                                    {canApprovePayroll && remaining > 0 && !draft && (
+                                                        <button type="button" disabled={recordingPayment || approvingPayroll || Boolean(paymentDraft)}
+                                                            onClick={() => setPaymentDraft({ payrollId: record.id, paymentId: makePayrollId('EP-'), amount: '', method: 'transfer' })}
+                                                            className="rounded bg-jilco-600 px-3 py-2 text-sm font-bold text-white disabled:opacity-50">
+                                                            تسجيل دفعة
+                                                        </button>
+                                                    )}
+                                                </div>
+                                                {canApprovePayroll && draft && (
+                                                    <form onSubmit={handleAdditionalPayrollPayment} className="mt-3 flex flex-wrap items-end gap-2">
+                                                        <label className="text-sm font-bold">
+                                                            مبلغ الدفعة (ر.س)
+                                                            <input autoFocus required type="number" min="0.01" max={remaining} step="0.01"
+                                                                value={draft.amount} disabled={recordingPayment}
+                                                                onChange={event => setPaymentDraft({ ...draft, amount: event.target.value })}
+                                                                className="mt-1 block w-32 rounded border border-gray-300 p-2" />
+                                                        </label>
+                                                        <label className="text-sm font-bold">
+                                                            طريقة الدفع
+                                                            <select value={draft.method} disabled={recordingPayment}
+                                                                onChange={event => setPaymentDraft({ ...draft, method: event.target.value as typeof draft.method })}
+                                                                className="mt-1 block rounded border border-gray-300 p-2">
+                                                                <option value="transfer">تحويل</option>
+                                                                <option value="cash">نقدي</option>
+                                                                <option value="check">شيك</option>
+                                                            </select>
+                                                        </label>
+                                                        <button type="submit" disabled={recordingPayment || approvingPayroll} className="rounded bg-green-700 px-3 py-2 text-sm font-bold text-white disabled:opacity-50">
+                                                            {recordingPayment ? 'جارٍ تسجيل الدفعة…' : 'حفظ الدفعة'}
+                                                        </button>
+                                                        <button type="button" disabled={recordingPayment} onClick={() => setPaymentDraft(null)} className="rounded px-3 py-2 text-sm font-bold text-gray-700">
+                                                            إلغاء
+                                                        </button>
+                                                    </form>
+                                                )}
+                                            </li>
+                                        );
+                                    })}
+                                </ul>
+                            </section>
+                        )}
                         {generatedPayrolls.length > 0 && (
                             <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
                                 <div className="p-4 bg-gray-50 border-b border-gray-200 flex flex-wrap gap-2 justify-between items-center">
                                      <h3 className="font-bold text-jilco-900 flex items-center gap-2"><CheckCircle2 size={18} className="text-green-600"/> مسير شهر {generatedPayrolls[0].month} ({generatedPayrolls.length} موظف)</h3>
                                      {canApprovePayroll && generatedPayrolls.some(record => record.status === 'pending') && <button
-                                        disabled={approvingPayroll}
+                                        disabled={approvingPayroll || Boolean(paymentDraft)}
                                         onClick={handleApprovePayroll}
                                         className="bg-green-600 text-white px-4 py-2 rounded-lg font-bold text-sm hover:bg-green-700 shadow flex items-center gap-2"
                                      >
-                                         <Save size={16} /> {approvingPayroll ? 'جارٍ الاعتماد…' : 'اعتماد وصرف الرواتب آلياً'}
+                                         <Save size={16} /> {approvingPayroll ? 'جارٍ الاعتماد…' : 'اعتماد المسير وتسجيل الدفعات'}
                                      </button>}
                                 </div>
+                                {canApprovePayroll && <p className="px-4 pt-3 text-sm text-gray-600">اترك الدفعة الأولى فارغة لصرف كامل صافي الراتب.</p>}
                                 <div className="overflow-x-auto">
                                     <table className="w-full text-sm text-right">
                                         <thead className="bg-gray-100 text-gray-600 font-medium">
@@ -1239,6 +1347,7 @@ export const HRModule: React.FC = () => {
                                                 <th className="p-3">رسوم / غياب</th>
                                                 <th className="p-3">خصومات أخرى</th>
                                                 <th className="p-3 text-center">الصافي للدفع</th>
+                                                <th className="p-3">الدفعة الأولى</th>
                                                 <th className="p-3 text-center">الحالة</th>
                                             </tr>
                                         </thead>
@@ -1257,7 +1366,7 @@ export const HRModule: React.FC = () => {
                                                             aria-label={`مكافآت ${pr.employeeName}`} min={0} step={0.01} value={pr.bonuses || ''}
                                                             onChange={e => updateGeneratedPayroll(idx, 'bonuses', parseFloat(e.target.value) || 0)}
                                                             className="w-20 p-1 border rounded text-xs outline-none bg-white text-black focus:ring-1 focus:ring-jilco-500"
-                                                            disabled={approvingPayroll || pr.status === 'paid'}
+                                                            disabled={approvingPayroll || pr.status !== 'pending'}
                                                             placeholder="0"
                                                         />
                                                         </> : pr.bonuses.toLocaleString()}
@@ -1270,14 +1379,43 @@ export const HRModule: React.FC = () => {
                                                             aria-label={`خصومات أخرى لـ ${pr.employeeName}`} min={0} step={0.01} value={pr.otherDeductions || ''}
                                                             onChange={e => updateGeneratedPayroll(idx, 'otherDeductions', parseFloat(e.target.value) || 0)}
                                                             className="w-20 p-1 border rounded text-xs outline-none bg-white text-black focus:ring-1 focus:ring-red-500"
-                                                            disabled={approvingPayroll || pr.status === 'paid'}
+                                                            disabled={approvingPayroll || pr.status !== 'pending'}
                                                             placeholder="0"
                                                         />
                                                         </> : pr.otherDeductions.toLocaleString()}
                                                     </td>
                                                     <td className="p-3 text-center font-black text-green-700 font-mono text-base">{pr.netSalary.toLocaleString()}</td>
                                                     <td className="p-3 text-center">
-                                                        {pr.status === 'paid' ? (
+                                                        {canApprovePayroll && pr.status === 'pending' ? (
+                                                            <div className="flex flex-wrap items-center justify-center gap-1">
+                                                            <input
+                                                                aria-label={`الدفعة الأولى للموظف ${pr.employeeName}`}
+                                                                type="number" step="0.01" min="0.01" max={pr.netSalary}
+                                                                placeholder={String(pr.netSalary)} value={firstPayments[pr.id]?.amount ?? ''}
+                                                                disabled={approvingPayroll || pr.netSalary === 0}
+                                                                onChange={event => setFirstPayments(values => ({ ...values, [pr.id]: { ...values[pr.id], amount: event.target.value } }))}
+                                                                className="w-28 rounded border border-gray-300 p-2"
+                                                            />
+                                                            <select
+                                                                aria-label={`طريقة الدفعة الأولى للموظف ${pr.employeeName}`}
+                                                                value={firstPayments[pr.id]?.method ?? 'transfer'}
+                                                                disabled={approvingPayroll || pr.netSalary === 0}
+                                                                onChange={event => setFirstPayments(values => ({
+                                                                    ...values, [pr.id]: { ...values[pr.id], method: event.target.value as PayrollPaymentMethod }
+                                                                }))}
+                                                                className="rounded border border-gray-300 p-2"
+                                                            >
+                                                                <option value="transfer">تحويل</option>
+                                                                <option value="cash">نقدي</option>
+                                                                <option value="check">شيك</option>
+                                                            </select>
+                                                            </div>
+                                                        ) : getPaidPayrollAmount(pr).toLocaleString()}
+                                                    </td>
+                                                    <td className="p-3 text-center">
+                                                        {pr.status === 'partial' ? (
+                                                            <span className="text-amber-700">مصروف جزئيًا</span>
+                                                        ) : pr.status === 'paid' ? (
                                                             <span className="bg-green-100 text-green-700 px-2 py-1 flex items-center justify-center gap-1 rounded text-xs font-bold w-fit mx-auto"><Check size={12}/> معتمد</span>
                                                         ) : (
                                                             <span className="bg-amber-100 text-amber-700 px-2 py-1 rounded text-xs font-bold inline-block">قيد المراجعة</span>
@@ -1289,7 +1427,7 @@ export const HRModule: React.FC = () => {
                                                 <tr className="bg-jilco-50 border-t-2 border-jilco-200">
                                                     <td colSpan={8} className="p-3 font-bold text-jilco-900 text-left">إجمالي مسير الرواتب:</td>
                                                     <td className="p-3 text-center font-black text-jilco-900 font-mono text-lg">{generatedPayrolls.reduce((sum, p) => sum + p.netSalary, 0).toLocaleString()}</td>
-                                                    <td></td>
+                                                    <td colSpan={2}></td>
                                                 </tr>
                                             )}
                                         </tbody>

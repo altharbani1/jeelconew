@@ -23,6 +23,7 @@ interface HRContextType {
     saveHRRecord: (collection: string, id: string, data: any) => Promise<boolean>;
     deleteHRRecord: (collection: string, id: string) => Promise<boolean>;
     resolveHRLeave: (leaveId: string, status: 'approved' | 'rejected') => Promise<{ success: boolean; error?: string }>;
+    recordHRPayrollPayment: typeof cloudService.recordHRPayrollPayment;
     getHRPayrollRules: (month: string) => Promise<HRPayrollRules>;
     approveHRPayrollBatch: (
         payrolls: PayrollRecord[],
@@ -68,6 +69,12 @@ export const HRProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
         return result;
     };
 
+    const recordHRPayrollPayment: HRContextType['recordHRPayrollPayment'] = async (...args) => {
+        const result = await cloudService.recordHRPayrollPayment(...args);
+        if (result.success) await loadAll();
+        return result;
+    };
+
     return (
         <HRContext.Provider value={{
             hrEmployees, hrCommissions, hrPayrolls, hrEmployeePayments, hrLoans, hrAttendance, hrLeaves,
@@ -75,6 +82,7 @@ export const HRProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
             saveHRRecord: saveRecord,
             deleteHRRecord: deleteRecord,
             resolveHRLeave,
+            recordHRPayrollPayment,
             getHRPayrollRules: cloudService.getHRPayrollRules,
             approveHRPayrollBatch,
             syncStatus

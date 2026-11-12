@@ -935,6 +935,16 @@ export const cloudService = {
     }
   },
 
+  async recordHRPayrollPayment(payrollId: string, paymentId: string, amount: number, method: 'cash' | 'transfer' | 'check'): Promise<{ success: boolean; error?: string }> {
+    const { error } = await supabase.rpc('record_hr_payroll_payment', {
+      p_payroll_id: payrollId,
+      p_payment_id: paymentId,
+      p_amount: amount,
+      p_payment_method: method
+    });
+    return error ? { success: false, error: error.message } : { success: true };
+  },
+
   // 13. Data Migration Tool for Customers
   async migrateLegacyCustomers() {
     try {

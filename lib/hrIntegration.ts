@@ -19,17 +19,20 @@ export const isPayrollMonthInRange = (month: string, startDate: Date, endDate: D
     return monthStart <= endDate && monthEnd >= startDate;
 };
 
-/** Financial reports recognise salary cost only after the payroll is marked paid. */
+export const getPaidPayrollAmount = (payroll: PayrollRecord): number =>
+    asFiniteAmount(payroll.paidAmount ?? (payroll.status === 'paid' ? payroll.netSalary : 0));
+
+/** Financial reports group payments by the month of the associated payroll. */
 export const getPaidPayrollsInRange = (
     payrolls: PayrollRecord[],
     startDate: Date,
     endDate: Date,
 ): PayrollRecord[] => payrolls.filter(
-    payroll => payroll.status === 'paid' && isPayrollMonthInRange(payroll.month, startDate, endDate),
+    payroll => (payroll.status === 'paid' || payroll.status === 'partial') && isPayrollMonthInRange(payroll.month, startDate, endDate),
 );
 
-export const sumNetPayroll = (payrolls: PayrollRecord[]): number => payrolls.reduce(
-    (total, payroll) => total + asFiniteAmount(payroll.netSalary),
+export const sumPaidPayroll = (payrolls: PayrollRecord[]): number => payrolls.reduce(
+    (total, payroll) => total + getPaidPayrollAmount(payroll),
     0,
 );
 

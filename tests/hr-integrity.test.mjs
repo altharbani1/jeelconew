@@ -33,6 +33,7 @@ try {
   `);
   await db.exec(readFileSync(migration, 'utf8'));
   await db.exec(readFileSync(new URL('../supabase/migrations/20261112173000_hr_variable_pay.sql', import.meta.url), 'utf8'));
+  await db.exec(readFileSync(new URL('../supabase/migrations/20261112183000_hr_partial_payments.sql', import.meta.url), 'utf8'));
   await db.query("insert into public.app_users values ($1,$2,'manager')", [user, company]);
   await db.query("select set_config('request.jwt.claim.sub',$1,false)", [user]);
   await db.exec('set role authenticated');
@@ -67,7 +68,7 @@ try {
   )).rows[0].result;
 
   await assert.rejects(approve({ ...payroll, netSalary: 1020.01 }, payment), /net salary is invalid/);
-  await assert.rejects(approve(payroll, { ...payment, amount: 1019.99 }), /Invalid employee payment/);
+  await assert.rejects(approve(payroll, { ...payment, amount: 1020.01 }), /Invalid employee payment/);
   assert.equal(await get('payrolls', payroll.id), undefined);
   await assert.rejects(add('payrolls', 'direct', payroll), /Use the HR approval procedure/);
   const result = await approve(payroll, payment);
@@ -80,6 +81,30 @@ try {
   assert.equal(result.loanUpdates[0].remainingAmount, 50);
   await assert.rejects(approve({ ...payroll, id: 'PR-2' }, { ...payment, payrollId: 'PR-2' }));
   assert.equal((await get('loans', 'L-1')).remainingAmount, 50);
+
+  const secondPayroll = { ...payroll, id: 'PR-2', month: '2026-12', netSalary: 950 };
+  const firstInstallment = { ...payment, id: 'EP-2026-12-E-1', payrollId: 'PR-2', amount: 500 };
+  const partial = await approve(secondPayroll, firstInstallment);
+  assert.equal(partial.payrolls[0].status, 'partial');
+  assert.equal(partial.payrolls[0].paidAmount, 500);
+  await assert.rejects(approve({ ...secondPayroll, id: 'PR-duplicate', netSalary: 1000 },
+    { ...firstInstallment, payrollId: 'PR-duplicate' }), /already paid/);
+  const pay = async (id, amount) => (await db.query(
+    'select public.record_hr_payroll_payment($1,$2,$3,$4) as result',
+    ['PR-2', id, amount, 'cash'],
+  )).rows[0].result;
+  await assert.rejects(pay('extra', 450.01), /exceeds remaining/);
+  await assert.rejects(pay('fraction', 0.001), /Invalid payroll payment/);
+  const second = await pay('second', 449.99);
+  assert.equal(second.payroll.status, 'partial');
+  assert.equal(second.payroll.paidAmount, 949.99);
+  assert.deepEqual(await pay('second', 449.99), second);
+  await assert.rejects(pay('second', 0.01), /identifier already used/);
+  const final = await pay('last', 0.01);
+  assert.equal(final.payroll.status, 'paid');
+  assert.equal(final.payroll.paidAmount, 950);
+  await assert.rejects(pay('overpaid', 0.01), /exceeds remaining/);
+  assert.equal((await get('loans', 'L-1')).remainingAmount, 0);
 
   console.log('PASS: atomic leave approval, validated HR records, canonical payroll and payment, linked adjustments, and duplicate prevention');
 } finally {

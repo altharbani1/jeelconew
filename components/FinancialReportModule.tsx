@@ -4,7 +4,7 @@ import { useSales } from '../contexts/SalesContext';
 import { usePurchase } from '../contexts/PurchaseContext';
 import { useProject } from '../contexts/ProjectContext';
 import { useHR } from '../contexts/HRContext';
-import { getPaidPayrollsInRange, sumNetPayroll } from '../lib/hrIntegration';
+import { getPaidPayrollAmount, getPaidPayrollsInRange, sumPaidPayroll } from '../lib/hrIntegration';
 import { getSalesInvoiceTotal } from '../lib/financialCalculations';
 import { PurchaseModule } from './PurchaseModule';
 import { CustomerModule } from './CustomerModule';
@@ -101,7 +101,7 @@ export const FinancialReportModule: React.FC = () => {
 
     // 4. الرواتب — المسيرات المدفوعة فعلياً في الفترة، بما فيها البدلات والعمولات والخصومات
     const paidPayrolls = getPaidPayrollsInRange(payrolls, startDate, endDate);
-    const paidSalaries = sumNetPayroll(paidPayrolls);
+    const paidSalaries = sumPaidPayroll(paidPayrolls);
 
     // المجاميع
     const totalCosts = totalPurchases + totalExpenses + paidSalaries;
@@ -278,13 +278,13 @@ export const FinancialReportModule: React.FC = () => {
                                         الرواتب والأجور
                                     </td>
                                     <td className="p-4 text-center font-bold text-purple-900 font-mono">({fmt(paidSalaries)})</td>
-                                    <td className="p-4 text-center text-xs text-purple-700">{paidPayrolls.length} مسير مدفوع</td>
+                                    <td className="p-4 text-center text-xs text-purple-700">{paidPayrolls.length} مسير له دفعات</td>
                                 </tr>
                                 {expandedSection === 'salaries' && paidPayrolls.map(payroll => (
                                     <tr key={payroll.id} className="bg-purple-50/20 text-xs">
                                         <td className="pr-12 py-2 text-gray-600">{payroll.employeeName} — {payroll.month}</td>
-                                        <td className="p-2 text-center font-mono text-gray-700">({fmt(payroll.netSalary)})</td>
-                                        <td className="p-2 text-center text-gray-400">مسير مدفوع</td>
+                                        <td className="p-2 text-center font-mono text-gray-700">({fmt(getPaidPayrollAmount(payroll))})</td>
+                                        <td className="p-2 text-center text-gray-500">{payroll.status === 'partial' ? 'مصروف جزئيًا' : 'مصروف بالكامل'}</td>
                                     </tr>
                                 ))}
 
