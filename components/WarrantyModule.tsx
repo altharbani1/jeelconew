@@ -5,6 +5,7 @@ import { WarrantyData, CompanyConfig, Customer } from '../types';
 import { useData } from '../contexts/DataContext.tsx';
 import { useSales } from '../contexts/SalesContext.tsx';
 import { useLanguage } from '../contexts/LanguageContext';
+import { cloudService } from '../services/cloudService';
 import { useProject } from '../contexts/ProjectContext.tsx';
 
 const INITIAL_CONFIG: CompanyConfig = {
@@ -37,6 +38,9 @@ export const WarrantyModule: React.FC = () => {
 
     const [viewMode, setViewMode] = useState<'list' | 'editor'>('list');
     const [searchTerm, setSearchTerm] = useState('');
+    const [statusFilter, setStatusFilter] = useState('all');
+    const [deletingId, setDeletingId] = useState<string | null>(null);
+    const [creating, setCreating] = useState(false);
     const [readOnly, setReadOnly] = useState(false);
     const [mobilePanel, setMobilePanel] = useState<'edit' | 'preview'>('edit');
     const [previewScale, setPreviewScale] = useState(1);
@@ -81,33 +85,46 @@ export const WarrantyModule: React.FC = () => {
     });
 
     // Actions
-    const handleCreateNew = () => {
-        const today = new Date().toISOString().split('T')[0];
-        const nextYear = new Date(new Date().setFullYear(new Date().getFullYear() + 2)).toISOString().split('T')[0];
+    const handleCreateNew = async () => {
+        if (creating) return;
+        setCreating(true);
+        setError('');
+        try {
+            const certificateNumber = await cloudService.reserveWarrantyNumber(new Date().getFullYear());
+            const today = new Date().toISOString().split('T')[0];
+            const nextYear = new Date(new Date().setFullYear(new Date().getFullYear() + 2)).toISOString().split('T')[0];
 
-        setCurrentWarranty({
-            id: crypto.getRandomValues(new Uint32Array(4)).join('-'),
-            certificateNumber: `WR-${new Date().getFullYear()}-${crypto.getRandomValues(new Uint32Array(4)).join('-')}`,
-            date: today,
-            customerName: '',
-            projectName: '',
-            location: '',
-            elevatorType: 'مصعد ركاب (Passenger)',
-            elevatorCount: 1,
-        machineNumber: '',
-            capacity: '630 كجم',
-            stops: '4 وقفات',
-            warrantyStartDate: today,
-            warrantyEndDate: nextYear,
-            periodYears: 2,
-            notes: 'يشمل هذا الضمان إصلاح أو استبدال القطع المعيبة نتيجة سوء التصنيع أو التركيب، ولا يشمل الأعطال الناتجة عن سوء الاستخدام أو تذبذب التيار الكهربائي.',
-            status: 'active'
-        });
-        setReadOnly(false);
-        setMobilePanel('edit');
-        setActualSize(false);
-        setSnapshot('new');
-        setViewMode('editor');
+            setCurrentWarranty({
+                id: crypto.getRandomValues(new Uint32Array(4)).join('-'),
+                certificateNumber,
+                date: today,
+                customerName: '',
+                projectName: '',
+                location: '',
+                elevatorType: 'مصعد ركاب (Passenger)',
+                elevatorCount: 1,
+                machineNumber: '',
+                capacity: '630 كجم',
+                stops: '4 وقفات',
+                warrantyStartDate: today,
+                warrantyEndDate: nextYear,
+                periodYears: 2,
+                notes: 'يشمل هذا الضمان إصلاح أو استبدال القطع المعيبة نتيجة سوء التصنيع أو التركيب، ولا يشمل الأعطال الناتجة عن سوء الاستخدام أو تذبذب التيار الكهربائي.',
+                status: 'active'
+            });
+            setReadOnly(false);
+            setMobilePanel('edit');
+            setActualSize(false);
+            setSnapshot('new');
+            setViewMode('editor');
+        } catch (error) {
+            const code = (error as { code?: string })?.code;
+            setError(code === 'PGRST202' || code === '42883'
+                ? ui('يلزم تطبيق تحديث ترقيم الضمانات على قاعدة البيانات.', 'The warranty numbering database update is required.')
+                : ui('تعذر تجهيز رقم الشهادة. تحقق من الاتصال وأعد المحاولة.', 'Could not reserve a certificate number. Check your connection and retry.'));
+        } finally {
+            setCreating(false);
+        }
     };
 
     const handleEdit = (warranty: WarrantyData) => {
@@ -124,8 +141,15 @@ export const WarrantyModule: React.FC = () => {
     };
 
     const handleDelete = async (id: string) => {
-        if (window.confirm(ui('هل أنت متأكد من حذف هذه الشهادة؟', 'Delete this certificate?'))) {
-            await deleteProjectRecord('jilco_warranties_archive', id);
+        if (deletingId || !window.confirm(ui('هل أنت متأكد من حذف هذه الشهادة؟', 'Delete this certificate?'))) return;
+        setDeletingId(id);
+        setError('');
+        try {
+            if (!await deleteProjectRecord('jilco_warranties_archive', id)) setError(ui('تعذر حذف الشهادة. أعد المحاولة.', 'Could not delete the certificate. Please retry.'));
+        } catch {
+            setError(ui('تعذر حذف الشهادة. أعد المحاولة.', 'Could not delete the certificate. Please retry.'));
+        } finally {
+            setDeletingId(null);
         }
     };
 
@@ -176,71 +200,118 @@ export const WarrantyModule: React.FC = () => {
     // --- Views ---
 
     if (viewMode === 'list') {
+        const today = localDay();
+        const statusOf = (warranty: WarrantyData) => {
+            if (!/^\d{4}-\d{2}-\d{2}$/.test(warranty.warrantyStartDate || '') ||
+                !/^\d{4}-\d{2}-\d{2}$/.test(warranty.warrantyEndDate || '') ||
+                warranty.warrantyEndDate < warranty.warrantyStartDate) return 'unknown';
+            if (warranty.warrantyEndDate < today) return 'expired';
+            return warranty.warrantyStartDate > today ? 'upcoming' : 'active';
+        };
+        const statuses = [
+            { value: 'all', label: ui('الكل', 'All'), style: 'bg-gray-100 text-gray-700' },
+            { value: 'active', label: ui('ساري', 'Active'), style: 'bg-emerald-50 text-emerald-700' },
+            { value: 'upcoming', label: ui('لم يبدأ', 'Upcoming'), style: 'bg-blue-50 text-blue-700' },
+            { value: 'expired', label: ui('منتهي', 'Expired'), style: 'bg-red-50 text-red-700' },
+            { value: 'unknown', label: ui('تواريخ غير مكتملة', 'Incomplete dates'), style: 'bg-amber-50 text-amber-700' }
+        ];
+        const normalize = (value: string) => value.toLocaleLowerCase().trim().replace(/[٠-٩]/g, digit => String('٠١٢٣٤٥٦٧٨٩'.indexOf(digit)));
+        const query = normalize(searchTerm);
+        const filteredWarranties = warranties.filter((warranty: WarrantyData) =>
+            (statusFilter === 'all' || statusOf(warranty) === statusFilter) &&
+            [warranty.certificateNumber, warranty.customerName, warranty.projectName, warranty.location, warranty.machineNumber]
+                .some(value => normalize(value || '').includes(query))
+        ).sort((left: WarrantyData, right: WarrantyData) =>
+            (right.date || '').localeCompare(left.date || '') || (right.certificateNumber || '').localeCompare(left.certificateNumber || '')
+        );
+        const badge = (warranty: WarrantyData) => {
+            const status = statuses.find(item => item.value === statusOf(warranty))!;
+            return <span className={'inline-flex rounded-full px-2.5 py-1 text-xs font-bold ' + status.style}>{status.label}</span>;
+        };
+        const actions = (warranty: WarrantyData) => (
+            <div className="flex flex-wrap items-center gap-1.5">
+                <button onClick={() => { handleEdit(warranty); setReadOnly(true); setMobilePanel('preview'); }} className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 px-3 py-2 text-xs font-bold text-jilco-900 hover:bg-jilco-50">
+                    <Printer size={15} /> {ui('معاينة وطباعة', 'Preview & print')}
+                </button>
+                <button onClick={() => handleEdit(warranty)} title={ui('تعديل الشهادة', 'Edit certificate')} aria-label={ui('تعديل شهادة ', 'Edit certificate ') + warranty.certificateNumber} className="rounded-lg border border-gray-200 p-2 text-gray-600 hover:bg-gray-50"><Edit size={15} /></button>
+                <button disabled={Boolean(deletingId)} onClick={() => handleDelete(warranty.id)} title={ui('حذف الشهادة', 'Delete certificate')} aria-label={ui('حذف شهادة ', 'Delete certificate ') + warranty.certificateNumber} className="rounded-lg p-2 text-red-500 hover:bg-red-50 disabled:opacity-40"><Trash2 size={15} /></button>
+            </div>
+        );
+
         return (
-            <div className="flex-1 bg-gray-100 p-8 overflow-auto h-full animate-fade-in">
-                <div className="max-w-6xl mx-auto">
-                    <div className="flex justify-between items-center mb-8">
+            <div dir={language === 'en' ? 'ltr' : 'rtl'} className="h-full flex-1 overflow-auto bg-gray-50 p-4 sm:p-6 lg:p-8 animate-fade-in">
+                <div className="mx-auto max-w-7xl space-y-5">
+                    <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
                         <div>
-                            <h1 className="text-2xl font-bold text-jilco-900 flex items-center gap-2">
-                                <ShieldCheck className="text-gold-500" /> {ui('شهادات الضمان', 'Warranty certificates')}
-                            </h1>
-                            <p className="text-gray-500 text-sm mt-1">{ui('إصدار ومتابعة شهادات ضمان المصاعد للعملاء', 'Issue and track elevator warranty certificates')}</p>
+                            <h1 className="flex items-center gap-2 text-2xl font-bold text-jilco-900"><ShieldCheck className="text-gold-500" /> {ui('أرشيف الضمانات', 'Warranty archive')}</h1>
+                            <p className="mt-1 text-sm text-gray-500">{ui('شهادات المصاعد وفترات تغطيتها', 'Elevator certificates and coverage periods')}</p>
                         </div>
-                        <button onClick={handleCreateNew} className="bg-jilco-600 text-white px-6 py-2.5 rounded-lg font-bold flex items-center gap-2 hover:bg-jilco-700 shadow-md">
-                            <Plus size={20} /> {ui('إصدار شهادة جديدة', 'New certificate')}
+                        <button disabled={creating} onClick={handleCreateNew} className="inline-flex items-center justify-center gap-2 rounded-xl bg-jilco-900 px-4 py-3 text-sm font-bold text-white shadow-sm hover:bg-jilco-800 disabled:opacity-50 disabled:cursor-wait">
+                            <Plus size={18} /> {creating ? ui('جارٍ تجهيز الشهادة…', 'Preparing certificate…') : ui('شهادة جديدة', 'New certificate')}
                         </button>
                     </div>
-
-                    <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
-                        <div className="p-4 border-b border-gray-100">
-                            <div className="relative max-w-md">
-                                <Search className="absolute right-3 top-2.5 text-gray-400" size={18} />
-                                <input
-                                    title="Search Warranty Certificates"
-                                    type="text"
-                                    placeholder={ui('بحث برقم الشهادة، العميل...', 'Search by certificate or customer')}
-                                    value={searchTerm}
-                                    onChange={(e) => setSearchTerm(e.target.value)}
-                                    className="w-full pr-10 pl-4 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-jilco-500 outline-none"
-                                />
+                    {error && <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-700">{error}</p>}
+                    <div className="rounded-2xl border border-gray-200 bg-white shadow-sm">
+                        <div className="space-y-4 p-4 sm:p-5">
+                            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                                <label className="relative block w-full sm:max-w-lg">
+                                    <span className="sr-only">{ui('البحث في الضمانات', 'Search warranties')}</span>
+                                    <Search size={18} className="pointer-events-none absolute top-3 text-gray-400" style={{ insetInlineStart: 12 }} />
+                                    <input type="search" value={searchTerm} onChange={event => setSearchTerm(event.target.value)} placeholder={ui('رقم الشهادة، العميل، المشروع أو الماكينة', 'Certificate, customer, project or machine')} className="w-full rounded-xl border border-gray-200 py-2.5 text-sm outline-none focus:border-jilco-500 focus:ring-2 focus:ring-jilco-100" style={{ paddingInlineStart: 38, paddingInlineEnd: 12 }} />
+                                </label>
+                                <p aria-live="polite" className="shrink-0 text-xs text-gray-500">{filteredWarranties.length} {ui('من', 'of')} {warranties.length} {ui('شهادة', 'certificates')}</p>
+                            </div>
+                            <div role="group" aria-label={ui('تصفية حسب الحالة', 'Filter by status')} className="flex flex-wrap gap-2">
+                                {statuses.filter(status => status.value !== 'unknown' || warranties.some(warranty => statusOf(warranty) === 'unknown')).map(status => (
+                                    <button key={status.value} aria-pressed={statusFilter === status.value} onClick={() => setStatusFilter(status.value)} className={'rounded-full border px-3 py-1.5 text-xs font-bold transition-colors ' + (statusFilter === status.value ? 'border-jilco-900 bg-jilco-900 text-white' : 'border-gray-200 text-gray-600 hover:bg-gray-50')}>
+                                        {status.label} <span className="ms-1 opacity-70">{status.value === 'all' ? warranties.length : warranties.filter(warranty => statusOf(warranty) === status.value).length}</span>
+                                    </button>
+                                ))}
                             </div>
                         </div>
-                        <div className="overflow-x-auto"><table className="w-full text-sm text-right">
-                            <thead className="bg-gray-50 text-gray-500 font-medium">
-                                <tr>
-                                    <th className="p-4">{ui('رقم الشهادة', 'Certificate number')}</th>
-                                    <th className="p-4">{ui('العميل', 'Customer')}</th>
-                                    <th className="p-4">{ui('المشروع', 'Project')}</th>
-                                    <th className="p-4">{ui('نهاية المتابعة', 'Tracking end')}</th>
-                                    <th className="p-4">{ui('الحالة', 'Status')}</th>
-                                    <th className="p-4 text-center">{ui('إجراءات', 'Actions')}</th>
-                                </tr>
-                            </thead>
-                            <tbody className="divide-y divide-gray-100">
-                                {warranties.filter(w => w.certificateNumber.includes(searchTerm) || w.customerName.includes(searchTerm)).map(w => {
-                                    const isExpired = w.warrantyEndDate < localDay();
-                                    return (
-                                        <tr key={w.id} className="hover:bg-gray-50">
-                                            <td className="p-4 font-mono font-bold text-jilco-900">{w.certificateNumber}</td>
-                                            <td className="p-4 font-bold text-gray-800">{w.customerName}</td>
-                                            <td className="p-4 text-gray-600">{w.projectName || '-'}</td>
-                                            <td className="p-4 font-mono text-xs">{w.warrantyEndDate}</td>
-                                            <td className="p-4">
-                                                <span className={`px-2 py-1 rounded text-xs font-bold ${isExpired ? 'bg-red-100 text-red-700' : 'bg-green-100 text-green-700'}`}>
-                                                    {isExpired ? ui('منتهي', 'Expired') : w.warrantyStartDate > localDay() ? ui('لم يبدأ', 'Not started') : ui('ساري المفعول', 'Active')}
-                                                </span>
-                                            </td>
-                                            <td className="p-4 flex justify-center gap-2">
-                                                <button title="Edit" onClick={() => handleEdit(w)} className="p-2 text-blue-600 hover:bg-blue-50 rounded-full"><Edit size={16} /></button>
-                                                <button title="Print" onClick={() => { handleEdit(w); setReadOnly(true); setMobilePanel('preview'); }} className="p-2 text-gray-600 hover:bg-gray-50 rounded-full"><Printer size={16} /></button>
-                                                <button title="Delete" onClick={() => handleDelete(w.id)} className="p-2 text-red-500 hover:bg-red-50 rounded-full"><Trash2 size={16} /></button>
-                                            </td>
+                        {filteredWarranties.length === 0 ? (
+                            <div className="border-t border-gray-100 px-4 py-14 text-center">
+                                <ShieldCheck size={32} className="mx-auto mb-3 text-gray-300" />
+                                <p className="font-bold text-gray-700">{warranties.length === 0 ? ui('أصدر أول شهادة ضمان', 'Issue your first warranty certificate') : ui('لا توجد نتائج مطابقة', 'No matching certificates')}</p>
+                                <p className="mt-1 text-sm text-gray-500">{warranties.length === 0 ? ui('ستجد هنا شهادات العملاء بعد حفظها.', 'Saved customer certificates will appear here.') : ui('غيّر كلمات البحث أو تصفية الحالة.', 'Try another search or status filter.')}</p>
+                                {warranties.length > 0 && <button onClick={() => { setSearchTerm(''); setStatusFilter('all'); }} className="mt-4 text-sm font-bold text-jilco-700 underline">{ui('مسح التصفية', 'Clear filters')}</button>}
+                            </div>
+                        ) : <>
+                            <div className="hidden overflow-x-auto border-t border-gray-100 md:block">
+                                <table className="w-full text-start text-sm">
+                                    <thead className="bg-gray-50 text-xs text-gray-500">
+                                        <tr>
+                                            <th scope="col" className="px-5 py-3 text-start">{ui('الشهادة', 'Certificate')}</th>
+                                            <th scope="col" className="px-5 py-3 text-start">{ui('العميل والمشروع', 'Customer & project')}</th>
+                                            <th scope="col" className="px-5 py-3 text-start">{ui('فترة المتابعة', 'Tracking period')}</th>
+                                            <th scope="col" className="px-5 py-3 text-start">{ui('الحالة', 'Status')}</th>
+                                            <th scope="col" className="px-5 py-3 text-start">{ui('الإجراءات', 'Actions')}</th>
                                         </tr>
-                                    );
-                                })}
-                                {warranties.filter(w => w.certificateNumber.includes(searchTerm) || w.customerName.includes(searchTerm)).length === 0 && <tr><td colSpan={6} className="p-12 text-center text-gray-400">{ui('لا توجد شهادات ضمان مصدرة.', 'No matching certificates.')}</td></tr>}
-                            </tbody>
-                        </table></div>
+                                    </thead>
+                                    <tbody className="divide-y divide-gray-100">
+                                        {filteredWarranties.map((warranty: WarrantyData) => (
+                                            <tr key={warranty.id} className="hover:bg-gray-50/70">
+                                                <td className="px-5 py-4"><p dir="ltr" className="inline-block break-all font-mono text-xs font-bold text-jilco-900">{warranty.certificateNumber}</p><p className="mt-1 text-xs text-gray-400">{warranty.date || '—'}</p></td>
+                                                <td className="px-5 py-4"><p className="font-bold text-gray-800">{warranty.customerName || '—'}</p><p className="mt-1 text-xs text-gray-500">{[warranty.projectName, warranty.location].filter(Boolean).join(' · ') || '—'}</p></td>
+                                                <td className="px-5 py-4"><span dir="ltr" className="whitespace-nowrap font-mono text-xs text-gray-600">{warranty.warrantyStartDate || '—'} → {warranty.warrantyEndDate || '—'}</span></td>
+                                                <td className="px-5 py-4">{badge(warranty)}</td>
+                                                <td className="px-5 py-4">{actions(warranty)}</td>
+                                            </tr>
+                                        ))}
+                                    </tbody>
+                                </table>
+                            </div>
+                            <div className="divide-y divide-gray-100 border-t border-gray-100 md:hidden">
+                                {filteredWarranties.map((warranty: WarrantyData) => (
+                                    <article key={warranty.id} className="space-y-3 p-4">
+                                        <div className="flex items-start justify-between gap-3"><p dir="ltr" className="break-all font-mono text-xs font-bold text-jilco-900">{warranty.certificateNumber}</p>{badge(warranty)}</div>
+                                        <div><h2 className="font-bold text-gray-800">{warranty.customerName || '—'}</h2><p className="mt-1 text-xs text-gray-500">{[warranty.projectName, warranty.location].filter(Boolean).join(' · ') || '—'}</p></div>
+                                        <dl className="flex flex-wrap justify-between gap-2 text-xs"><dt className="text-gray-500">{ui('فترة المتابعة', 'Tracking period')}</dt><dd dir="ltr" className="font-mono text-gray-700">{warranty.warrantyStartDate || '—'} → {warranty.warrantyEndDate || '—'}</dd></dl>
+                                        {actions(warranty)}
+                                    </article>
+                                ))}
+                            </div>
+                        </>}
                     </div>
                 </div>
             </div>

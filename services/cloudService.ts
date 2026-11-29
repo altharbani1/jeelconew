@@ -177,6 +177,15 @@ export const cloudService = {
     }
   },
 
+  async reserveWarrantyNumber(year: number): Promise<string> {
+    const { data, error } = await supabase.rpc('reserve_warranty_number', { p_year: year });
+    if (error) throw error;
+    if (typeof data !== 'string' || !/^WR-\d{2}-\d{4,}$/.test(data)) {
+      throw new Error('Invalid warranty certificate number');
+    }
+    return data;
+  },
+
   async reserveInvoiceNumber(year: number): Promise<string> {
     const { data, error } = await supabase.rpc('reserve_invoice_number', { p_year: year });
     if (error) throw error;
