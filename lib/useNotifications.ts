@@ -96,7 +96,7 @@ export const useNotifications = (): { notifications: AppNotification[]; count: n
         warranties.forEach((w: any) => {
             if (!w.warrantyEndDate) return;
             const endDate = new Date(w.warrantyEndDate);
-            const daysLeft = Math.floor((endDate.getTime() - today.getTime()) / 86400000);
+            const daysLeft = Math.round((Date.UTC(endDate.getUTCFullYear(), endDate.getUTCMonth(), endDate.getUTCDate()) - Date.UTC(today.getFullYear(), today.getMonth(), today.getDate())) / 86400000);
             if (daysLeft >= 0 && daysLeft <= 60) {
                 result.push({
                     id: `wx-${w.id}`,

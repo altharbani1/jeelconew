@@ -1,0 +1,12 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import ts from 'typescript';
+import vm from 'node:vm';
+const source = readFileSync(new URL('../components/WarrantyModule.tsx', import.meta.url), 'utf8');
+const helper = source.slice(source.indexOf('const warrantyEnd ='), source.indexOf('const localDay ='));
+const context = {};
+vm.runInNewContext(ts.transpile(helper) + '\nthis.end = warrantyEnd;', context);
+assert.equal(context.end('', 2), '');
+assert.equal(context.end('2026-11-29', 2), '2028-11-29');
+assert.equal(context.end('2024-02-29', 1), '2025-03-01');
+console.log('PASS: warranty empty dates, duration and leap-day handling');

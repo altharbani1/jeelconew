@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useState, ReactNode } from 'react';
+import { useSupabaseAuth } from './SupabaseAuthContext';
 import { useCloudSync } from '../lib/useCloudSync';
 
 interface ProjectContextType {
@@ -24,6 +25,7 @@ interface ProjectContextType {
 const ProjectContext = createContext<ProjectContextType | undefined>(undefined);
 
 export const ProjectProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
+    const { user } = useSupabaseAuth();
     const [projects, setProjects] = useState<any[]>([]);
     const [phases, setPhases] = useState<any[]>([]);
     const [contracts, setContracts] = useState<any[]>([]);
@@ -42,7 +44,7 @@ export const ProjectProvider: React.FC<{ children: ReactNode }> = ({ children })
         { collection: 'jilco_warranties_archive', stateSetter: setWarranties }
     ];
 
-    const { syncStatus, saveRecord, deleteRecord } = useCloudSync(modules);
+    const { syncStatus, saveRecord, deleteRecord } = useCloudSync(modules, user?.id);
 
     return (
         <ProjectContext.Provider value={{
