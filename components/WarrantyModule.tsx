@@ -38,10 +38,11 @@ export const WarrantyModule: React.FC = () => {
     const [viewMode, setViewMode] = useState<'list' | 'editor'>('list');
     const [searchTerm, setSearchTerm] = useState('');
     const [readOnly, setReadOnly] = useState(false);
+    const [mobilePanel, setMobilePanel] = useState<'edit' | 'preview'>('edit');
     const [snapshot, setSnapshot] = useState('');
     const leaveEditor = () => {
         if (saving) return;
-        if (!readOnly && snapshot && snapshot !== JSON.stringify(currentWarranty) && !window.confirm('توجد تعديلات غير محفوظة. هل تريد الخروج؟')) return;
+        if (!readOnly && snapshot && snapshot !== JSON.stringify(currentWarranty) && !window.confirm(ui('توجد تعديلات غير محفوظة. هل تريد الخروج؟', 'Discard unsaved changes?'))) return;
         setViewMode('list');
     };
     const { config } = useData();
@@ -105,16 +106,33 @@ export const WarrantyModule: React.FC = () => {
     };
 
     const handleDelete = async (id: string) => {
-        if (window.confirm('هل أنت متأكد من حذف هذه الشهادة؟')) {
+        if (window.confirm(ui('هل أنت متأكد من حذف هذه الشهادة؟', 'Delete this certificate?'))) {
             await deleteProjectRecord('jilco_warranties_archive', id);
         }
     };
 
     const handleSave = async () => {
-        if (!currentWarranty.customerName) return alert('اسم العميل مطلوب');
-
-        await saveProjectRecord('jilco_warranties_archive', currentWarranty.id, currentWarranty);
-        setViewMode('list');
+        if (saving || readOnly) return;
+        if (!currentWarranty.customerName.trim()) return setError(ui('اسم العميل مطلوب', 'Customer name is required'));
+        if (!warrantyEnd(currentWarranty.warrantyStartDate, currentWarranty.periodYears) ||
+            !currentWarranty.warrantyEndDate || currentWarranty.warrantyEndDate < currentWarranty.warrantyStartDate) {
+            return setError(ui('تحقق من تواريخ الضمان', 'Check the warranty dates'));
+        }
+        if ([currentWarranty.maintenanceYears, currentWarranty.machineYears, currentWarranty.installationYears]
+            .some(years => years != null && (!Number.isInteger(years) || years < 1 || years > 30))) {
+            return setError(ui('مدة التغطية من ١ إلى ٣٠ سنة', 'Coverage must be between 1 and 30 whole years'));
+        }
+        setSaving(true);
+        setError('');
+        try {
+            const saved = await saveProjectRecord('jilco_warranties_archive', currentWarranty.id, currentWarranty);
+            if (!saved) return setError(ui('تعذر حفظ الشهادة. أعد المحاولة.', 'Could not save the certificate. Please retry.'));
+            setViewMode('list');
+        } catch {
+            setError(ui('تعذر حفظ الشهادة. أعد المحاولة.', 'Could not save the certificate. Please retry.'));
+        } finally {
+            setSaving(false);
+        }
     };
 
     const handleCustomerSelect = (e: React.ChangeEvent<HTMLSelectElement>) => {
@@ -143,12 +161,12 @@ export const WarrantyModule: React.FC = () => {
                     <div className="flex justify-between items-center mb-8">
                         <div>
                             <h1 className="text-2xl font-bold text-jilco-900 flex items-center gap-2">
-                                <ShieldCheck className="text-gold-500" /> شهادات الضمان
+                                <ShieldCheck className="text-gold-500" /> {ui('شهادات الضمان', 'Warranty certificates')}
                             </h1>
-                            <p className="text-gray-500 text-sm mt-1">إصدار ومتابعة شهادات ضمان المصاعد للعملاء</p>
+                            <p className="text-gray-500 text-sm mt-1">{ui('إصدار ومتابعة شهادات ضمان المصاعد للعملاء', 'Issue and track elevator warranty certificates')}</p>
                         </div>
                         <button onClick={handleCreateNew} className="bg-jilco-600 text-white px-6 py-2.5 rounded-lg font-bold flex items-center gap-2 hover:bg-jilco-700 shadow-md">
-                            <Plus size={20} /> إصدار شهادة جديدة
+                            <Plus size={20} /> {ui('إصدار شهادة جديدة', 'New certificate')}
                         </button>
                     </div>
 
@@ -159,7 +177,7 @@ export const WarrantyModule: React.FC = () => {
                                 <input
                                     title="Search Warranty Certificates"
                                     type="text"
-                                    placeholder="بحث برقم الشهادة، العميل..."
+                                    placeholder={ui('بحث برقم الشهادة، العميل...', 'Search by certificate or customer')}
                                     value={searchTerm}
                                     onChange={(e) => setSearchTerm(e.target.value)}
                                     className="w-full pr-10 pl-4 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-jilco-500 outline-none"
@@ -169,12 +187,12 @@ export const WarrantyModule: React.FC = () => {
                         <div className="overflow-x-auto"><table className="w-full text-sm text-right">
                             <thead className="bg-gray-50 text-gray-500 font-medium">
                                 <tr>
-                                    <th className="p-4">رقم الشهادة</th>
-                                    <th className="p-4">العميل</th>
-                                    <th className="p-4">المشروع</th>
-                                    <th className="p-4">تاريخ الانتهاء</th>
-                                    <th className="p-4">الحالة</th>
-                                    <th className="p-4 text-center">إجراءات</th>
+                                    <th className="p-4">{ui('رقم الشهادة', 'Certificate number')}</th>
+                                    <th className="p-4">{ui('العميل', 'Customer')}</th>
+                                    <th className="p-4">{ui('المشروع', 'Project')}</th>
+                                    <th className="p-4">{ui('تاريخ الانتهاء', 'End date')}</th>
+                                    <th className="p-4">{ui('الحالة', 'Status')}</th>
+                                    <th className="p-4 text-center">{ui('إجراءات', 'Actions')}</th>
                                 </tr>
                             </thead>
                             <tbody className="divide-y divide-gray-100">
@@ -188,18 +206,18 @@ export const WarrantyModule: React.FC = () => {
                                             <td className="p-4 font-mono text-xs">{w.warrantyEndDate}</td>
                                             <td className="p-4">
                                                 <span className={`px-2 py-1 rounded text-xs font-bold ${isExpired ? 'bg-red-100 text-red-700' : 'bg-green-100 text-green-700'}`}>
-                                                    {isExpired ? 'منتهي' : w.warrantyStartDate > localDay() ? 'لم يبدأ' : 'ساري المفعول'}
+                                                    {isExpired ? ui('منتهي', 'Expired') : w.warrantyStartDate > localDay() ? ui('لم يبدأ', 'Not started') : ui('ساري المفعول', 'Active')}
                                                 </span>
                                             </td>
                                             <td className="p-4 flex justify-center gap-2">
                                                 <button title="Edit" onClick={() => handleEdit(w)} className="p-2 text-blue-600 hover:bg-blue-50 rounded-full"><Edit size={16} /></button>
-                                                <button title="Print" onClick={() => { handleEdit(w); setReadOnly(true); }} className="p-2 text-gray-600 hover:bg-gray-50 rounded-full"><Printer size={16} /></button>
+                                                <button title="Print" onClick={() => { handleEdit(w); setReadOnly(true); setMobilePanel('preview'); }} className="p-2 text-gray-600 hover:bg-gray-50 rounded-full"><Printer size={16} /></button>
                                                 <button title="Delete" onClick={() => handleDelete(w.id)} className="p-2 text-red-500 hover:bg-red-50 rounded-full"><Trash2 size={16} /></button>
                                             </td>
                                         </tr>
                                     );
                                 })}
-                                {warranties.filter(w => w.certificateNumber.includes(searchTerm) || w.customerName.includes(searchTerm)).length === 0 && <tr><td colSpan={6} className="p-12 text-center text-gray-400">لا توجد شهادات ضمان مصدرة.</td></tr>}
+                                {warranties.filter(w => w.certificateNumber.includes(searchTerm) || w.customerName.includes(searchTerm)).length === 0 && <tr><td colSpan={6} className="p-12 text-center text-gray-400">{ui('لا توجد شهادات ضمان مصدرة.', 'No matching certificates.')}</td></tr>}
                             </tbody>
                         </table></div>
                     </div>
@@ -212,11 +230,15 @@ export const WarrantyModule: React.FC = () => {
     return (
         <div className="flex flex-col lg:flex-row h-full w-full overflow-auto animate-fade-in print:h-auto print:overflow-visible print:block">
 
+            <div className="flex gap-2 p-2 lg:hidden print:hidden">
+                <button onClick={() => setMobilePanel('edit')} aria-pressed={mobilePanel === 'edit'}>{ui('تحرير', 'Edit')}</button>
+                <button onClick={() => setMobilePanel('preview')} aria-pressed={mobilePanel === 'preview'}>{ui('معاينة', 'Preview')}</button>
+            </div>
             {/* Editor Sidebar */}
-            <div className="w-full lg:w-72 bg-white border-l border-gray-200 lg:h-full overflow-y-auto p-4 print:hidden shadow-lg z-10 sidebar-container shrink-0">
+            <div className={`${mobilePanel === 'edit' ? 'block' : 'hidden'} lg:block w-full lg:w-72 bg-white border-l border-gray-200 lg:h-full overflow-y-auto p-4 print:hidden shadow-lg z-10 sidebar-container shrink-0`}>
                 <div className="flex justify-between items-center mb-4 border-b border-gray-100 pb-3">
                     <h2 className="text-base font-bold text-jilco-900 flex items-center gap-2">
-                        <ShieldCheck size={16} className="text-gold-500" /> محرر الشهادة
+                        <ShieldCheck size={16} className="text-gold-500" /> {ui('محرر الشهادة', 'Certificate editor')}
                     </h2>
                     <button title="Close Editor" onClick={leaveEditor} className="p-1.5 hover:bg-gray-100 rounded-full text-gray-600"><ArrowLeft size={18} /></button>
                 </div>
@@ -235,21 +257,21 @@ export const WarrantyModule: React.FC = () => {
                     <div className="space-y-2">
                         <h3 className="font-bold text-xs text-jilco-800 flex items-center gap-1.5 uppercase tracking-wide"><User size={12} /> {ui('بيانات العميل', 'Customer details')}</h3>
                         <select disabled={readOnly} title="Select Customer" onChange={handleCustomerSelect} className="w-full p-2 border rounded text-xs" defaultValue="">
-                            <option value="" disabled>-- اختر عميل مسجل --</option>
+                            <option value="" disabled>{ui('-- اختر عميل مسجل --', 'Select a customer')}</option>
                             {customers.map(c => <option key={c.id} value={c.id}>{c.fullName}</option>)}
                         </select>
-                        <input readOnly={readOnly} title="Customer Name" type="text" placeholder="اسم العميل" value={currentWarranty.customerName} onChange={e => setCurrentWarranty({ ...currentWarranty, customerName: e.target.value })} className="w-full p-2 border rounded text-xs" />
-                        <input readOnly={readOnly} title="Project Name" type="text" placeholder="اسم المشروع / المبنى" value={currentWarranty.projectName} onChange={e => setCurrentWarranty({ ...currentWarranty, projectName: e.target.value })} className="w-full p-2 border rounded text-xs" />
-                        <input readOnly={readOnly} title="Location" type="text" placeholder="الموقع" value={currentWarranty.location} onChange={e => setCurrentWarranty({ ...currentWarranty, location: e.target.value })} className="w-full p-2 border rounded text-xs" />
+                        <label htmlFor="warranty-input-1" className="block text-xs">{ui('اسم العميل', 'Customer name')}<input id="warranty-input-1" readOnly={readOnly} title="Customer Name" type="text" placeholder={ui('اسم العميل', 'Customer name')} value={currentWarranty.customerName} onChange={e => setCurrentWarranty({ ...currentWarranty, customerName: e.target.value })} className="w-full p-2 border rounded text-xs" /></label>
+                        <label htmlFor="warranty-input-2" className="block text-xs">{ui('اسم المشروع / المبنى', 'Project / building')}<input id="warranty-input-2" readOnly={readOnly} title="Project Name" type="text" placeholder={ui('اسم المشروع / المبنى', 'Project / building')} value={currentWarranty.projectName} onChange={e => setCurrentWarranty({ ...currentWarranty, projectName: e.target.value })} className="w-full p-2 border rounded text-xs" /></label>
+                        <label htmlFor="warranty-input-3" className="block text-xs">{ui('الموقع', 'Location')}<input id="warranty-input-3" readOnly={readOnly} title="Location" type="text" placeholder={ui('الموقع', 'Location')} value={currentWarranty.location} onChange={e => setCurrentWarranty({ ...currentWarranty, location: e.target.value })} className="w-full p-2 border rounded text-xs" /></label>
                     </div>
 
                     <div className="space-y-2">
                         <h3 className="font-bold text-xs text-jilco-800 flex items-center gap-1.5 uppercase tracking-wide"><Award size={12} /> {ui('تفاصيل المصعد', 'Elevator details')}</h3>
                         <div className="grid grid-cols-2 gap-1.5">
-                            <input readOnly={readOnly} title="Elevator Type" type="text" placeholder="نوع المصعد" value={currentWarranty.elevatorType} onChange={e => setCurrentWarranty({ ...currentWarranty, elevatorType: e.target.value })} className="w-full p-2 border rounded text-xs" />
-                            <input readOnly={readOnly} title="Machine Number" type="text" placeholder="رقم الماكينة" value={currentWarranty.machineNumber} onChange={e => setCurrentWarranty({ ...currentWarranty, machineNumber: e.target.value })} className="w-full p-2 border rounded text-xs" />
-                            <input readOnly={readOnly} title="Capacity" type="text" placeholder="الحمولة" value={currentWarranty.capacity} onChange={e => setCurrentWarranty({ ...currentWarranty, capacity: e.target.value })} className="w-full p-2 border rounded text-xs" />
-                            <input readOnly={readOnly} title="Stops" type="text" placeholder="عدد الوقفات" value={currentWarranty.stops} onChange={e => setCurrentWarranty({ ...currentWarranty, stops: e.target.value })} className="w-full p-2 border rounded text-xs" />
+                            <label htmlFor="warranty-input-4" className="block text-xs">{ui('نوع المصعد', 'Elevator type')}<input id="warranty-input-4" readOnly={readOnly} title="Elevator Type" type="text" placeholder={ui('نوع المصعد', 'Elevator type')} value={currentWarranty.elevatorType} onChange={e => setCurrentWarranty({ ...currentWarranty, elevatorType: e.target.value })} className="w-full p-2 border rounded text-xs" /></label>
+                            <label htmlFor="warranty-input-5" className="block text-xs">{ui('رقم الماكينة', 'Machine number')}<input id="warranty-input-5" readOnly={readOnly} title="Machine Number" type="text" placeholder={ui('رقم الماكينة', 'Machine number')} value={currentWarranty.machineNumber} onChange={e => setCurrentWarranty({ ...currentWarranty, machineNumber: e.target.value })} className="w-full p-2 border rounded text-xs" /></label>
+                            <label htmlFor="warranty-input-6" className="block text-xs">{ui('الحمولة', 'Capacity')}<input id="warranty-input-6" readOnly={readOnly} title="Capacity" type="text" placeholder={ui('الحمولة', 'Capacity')} value={currentWarranty.capacity} onChange={e => setCurrentWarranty({ ...currentWarranty, capacity: e.target.value })} className="w-full p-2 border rounded text-xs" /></label>
+                            <label htmlFor="warranty-input-7" className="block text-xs">{ui('عدد الوقفات', 'Stops')}<input id="warranty-input-7" readOnly={readOnly} title="Stops" type="text" placeholder={ui('عدد الوقفات', 'Stops')} value={currentWarranty.stops} onChange={e => setCurrentWarranty({ ...currentWarranty, stops: e.target.value })} className="w-full p-2 border rounded text-xs" /></label>
                         </div>
                     </div>
 
@@ -257,31 +279,45 @@ export const WarrantyModule: React.FC = () => {
                         <h3 className="font-bold text-xs text-jilco-800 flex items-center gap-1.5 uppercase tracking-wide"><Calendar size={12} /> {ui('فترة الضمان', 'Warranty period')}</h3>
                         <div className="grid grid-cols-2 gap-1.5">
                             <div>
-                                <label className="text-[10px] text-gray-500 block mb-0.5">المدة (سنوات)</label>
+                                <label className="text-[10px] text-gray-500 block mb-0.5">{ui('المدة (سنوات)', 'Duration (years)')}</label>
                                 <select disabled={readOnly} title="Warranty Period" value={currentWarranty.periodYears} onChange={handlePeriodChange} className="w-full p-2 border rounded text-xs">
                                     {Array.from({ length: 10 }, (_, i) => i + 1).map(n => <option key={n} value={n}>{n} سنة</option>)}
                                 </select>
                             </div>
                             <div>
-                                <label className="text-[10px] text-gray-500 block mb-0.5">بداية الضمان</label>
+                                <label className="text-[10px] text-gray-500 block mb-0.5">{ui('بداية الضمان', 'Start date')}</label>
                                 <input readOnly={readOnly} title="Start Date" type="date" value={currentWarranty.warrantyStartDate} onChange={e => setCurrentWarranty({ ...currentWarranty, warrantyStartDate: e.target.value, warrantyEndDate: warrantyEnd(e.target.value, currentWarranty.periodYears) })} className="w-full p-2 border rounded text-xs" />
                             </div>
                             <div className="col-span-2">
-                                <label className="text-[10px] text-gray-500 block mb-0.5">نهاية الضمان</label>
+                                <label className="text-[10px] text-gray-500 block mb-0.5">{ui('نهاية الضمان', 'End date')}</label>
                                 <input readOnly={readOnly} title="End Date" type="date" value={currentWarranty.warrantyEndDate} onChange={e => setCurrentWarranty({ ...currentWarranty, warrantyEndDate: e.target.value })} className="w-full p-2 border rounded text-xs bg-gray-50" />
                             </div>
                         </div>
                     </div>
 
+                    <fieldset disabled={readOnly}>
+                        {([
+                            ['maintenanceYears', 'الصيانة', 'Maintenance'],
+                            ['machineYears', 'الماكينة', 'Machine'],
+                            ['installationYears', 'التركيبات', 'Installation']
+                        ] as const).map(([key, ar, en]) => (
+                            <label key={key} className="block text-xs mb-2">
+                                {ui(ar, en)} — {ui('سنوات التغطية', 'coverage years')}
+                                <input type="number" min={1} max={30} step={1} className="w-full border rounded p-2"
+                                    value={currentWarranty[key] ?? currentWarranty.periodYears}
+                                    onChange={event => setCurrentWarranty({ ...currentWarranty, [key]: Number(event.target.value) })} />
+                            </label>
+                        ))}
+                    </fieldset>
                     <div>
-                        <label className="text-[10px] font-bold text-gray-700 block mb-1">الشروط والأحكام</label>
+                        <label className="text-[10px] font-bold text-gray-700 block mb-1">{ui('الشروط والأحكام', 'Terms and conditions')}</label>
                         <textarea readOnly={readOnly} title="Terms" value={currentWarranty.notes} onChange={e => setCurrentWarranty({ ...currentWarranty, notes: e.target.value })} className="w-full p-2 border rounded text-xs h-20 resize-none leading-relaxed" />
                     </div>
                 </fieldset>
             </div>
 
             {/* Certificate Preview - screen wrapper (hidden during print) */}
-            <div className="flex-1 bg-gray-300 overflow-auto flex justify-center items-start p-6 print:hidden">
+            <div className={`${mobilePanel === 'preview' ? 'flex' : 'hidden'} lg:flex flex-1 bg-gray-300 overflow-auto justify-start lg:justify-center items-start p-2 lg:p-6 print:hidden`}>
                 {/* On-screen preview: scaled-down A4 visual */}
                 <CertificateContent
                     currentWarranty={currentWarranty}
@@ -450,15 +486,15 @@ const CertificateContent: React.FC<{
                         <tbody style={{ color: '#374151', fontWeight: 700 }}>
                             <tr>
                                 <td style={{ border: '1px solid #fde68a', padding: '1.5mm' }}>صيانة دورية</td>
-                                <td style={{ border: '1px solid #fde68a', padding: '1.5mm', color: '#0c4a6e' }}>{currentWarranty.periodYears} سنة — {currentWarranty.warrantyStartDate} إلى {currentWarranty.warrantyEndDate}</td>
+                                <td style={{ border: '1px solid #fde68a', padding: '1.5mm', color: '#0c4a6e' }}>{currentWarranty.maintenanceYears ?? currentWarranty.periodYears} سنة — {currentWarranty.warrantyStartDate} إلى {warrantyEnd(currentWarranty.warrantyStartDate, currentWarranty.maintenanceYears ?? currentWarranty.periodYears)}</td>
                             </tr>
                             <tr>
                                 <td style={{ border: '1px solid #fde68a', padding: '1.5mm' }}>ضمان الماكينة</td>
-                                <td style={{ border: '1px solid #fde68a', padding: '1.5mm', color: '#0c4a6e' }}>{currentWarranty.periodYears} سنة</td>
+                                <td style={{ border: '1px solid #fde68a', padding: '1.5mm', color: '#0c4a6e' }}>{currentWarranty.machineYears ?? currentWarranty.periodYears} سنة</td>
                             </tr>
                             <tr>
                                 <td style={{ border: '1px solid #fde68a', padding: '1.5mm' }}>ضمان التركيبات</td>
-                                <td style={{ border: '1px solid #fde68a', padding: '1.5mm', color: '#0c4a6e' }}>{currentWarranty.periodYears} سنة</td>
+                                <td style={{ border: '1px solid #fde68a', padding: '1.5mm', color: '#0c4a6e' }}>{currentWarranty.installationYears ?? currentWarranty.periodYears} سنة</td>
                             </tr>
                         </tbody>
                     </table>

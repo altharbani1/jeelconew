@@ -151,6 +151,9 @@ export interface FinancialClaim {
 
 // --- WARRANTY SYSTEM TYPES ---
 export interface WarrantyData {
+    maintenanceYears?: number;
+    machineYears?: number;
+    installationYears?: number;
   id: string;
   certificateNumber: string;
   date: string;
