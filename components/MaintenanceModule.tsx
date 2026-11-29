@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Wrench, Calendar, CalendarDays, FileText, AlertTriangle, Plus, Search, Filter, CheckCircle2, Factory, Trash2, Edit, Printer, Share2, Clock, MapPin, UserRound, BarChart3 } from 'lucide-react';
 import { useMaintenance } from '../contexts/MaintenanceContext';
 import { useData } from '../contexts/DataContext';
+import { cloudService } from '../services/cloudService';
 import { useProject } from '../contexts/ProjectContext';
 import { useSales } from '../contexts/SalesContext';
 import { useHR } from '../contexts/HRContext';
@@ -183,7 +184,7 @@ export const MaintenanceModule: React.FC = () => {
     const [contractSnapshot, setContractSnapshot] = useState('');
     const newContractIdentity = () => {
         const random = Array.from(crypto.getRandomValues(new Uint8Array(12)), byte => byte.toString(16).padStart(2, '0')).join('');
-        return { id: 'MC-' + random, number: 'MC-' + new Date().getFullYear() + '-' + random };
+        return { id: 'MC-' + random, number: '' };
     };
     const closeContract = () => {
         if (savingContract) return;
@@ -225,12 +226,14 @@ export const MaintenanceModule: React.FC = () => {
             !Number.isFinite(Date.parse(currentContract.startDate)) || !Number.isFinite(Date.parse(currentContract.endDate)) ||
             currentContract.endDate <= currentContract.startDate) return fail('يجب أن يكون تاريخ الانتهاء بعد تاريخ البداية');
         if (!Number.isInteger(currentContract.visitsPerYear) || (currentContract.visitsPerYear ?? 0) < 1 || (currentContract.visitsPerYear ?? 0) > 366) return fail('عدد الزيارات السنوية يجب أن يكون عددًا صحيحًا من ١ إلى ٣٦٦');
-        if (!currentContract.number?.trim()) return fail('رقم العقد مطلوب');
-        if (contracts.some(contract => contract.id !== currentContract.id && contract.number.trim() === currentContract.number?.trim())) return fail('رقم العقد مستخدم بالفعل');
+
+        if (contracts.some(contract => contract.id !== currentContract.id && currentContract.number && contract.number.trim() === currentContract.number.trim())) return fail('رقم العقد مستخدم بالفعل');
         setSavingContract(true);
         setContractError('');
         try {
-            const savedContract = { ...currentContract, number: currentContract.number.trim() };
+            const number = currentContract.number?.trim() || await cloudService.reserveMaintenanceNumber(new Date().getFullYear());
+            setCurrentContract(previous => ({ ...previous, number }));
+            const savedContract = { ...currentContract, number };
             if (contracts.some(contract => contract.id === currentContract.id)) {
                 await updateContract(currentContract.id!, savedContract);
             } else {
@@ -696,7 +699,7 @@ export const MaintenanceModule: React.FC = () => {
 <label className="block text-xs font-bold">عدد الوقفات<select className="w-full p-3 border rounded-xl" value={currentContract.stops || ''} onChange={event => setCurrentContract({ ...currentContract, stops: event.target.value })}><option value="">اختر</option>{Array.from(new Set([...["2 وقفات","3 وقفات","4 وقفات","5 وقفات","6 وقفات","7 وقفات","8 وقفات","9 وقفات","10 وقفات","11 وقفات","12 وقفات","13 وقفات","14 وقفات","15 وقفات","16 وقفات","17 وقفات","18 وقفات","19 وقفات","20 وقفات","21 وقفات","22 وقفات","23 وقفات","24 وقفات","25 وقفات","26 وقفات","27 وقفات","28 وقفات","29 وقفات","30 وقفات","31 وقفات","32 وقفات","33 وقفات","34 وقفات","35 وقفات","36 وقفات","37 وقفات","38 وقفات","39 وقفات","40 وقفات","41 وقفات","42 وقفات","43 وقفات","44 وقفات","45 وقفات","46 وقفات","47 وقفات","48 وقفات","49 وقفات","50 وقفات","51 وقفات"], currentContract.stops])).filter(Boolean).map(option => <option key={option} value={option}>{option}</option>)}</select></label>
 <label className="block text-xs font-bold">عدد المصاعد<input type="number" min={1} step={1} value={currentContract.elevatorCount ?? 1} onChange={event => setCurrentContract({ ...currentContract, elevatorCount: Number(event.target.value) })} className="w-full p-3 border rounded-xl" /></label></div>
                             <div className="grid grid-cols-2 gap-4">
-                                <div><label className="block text-xs font-bold text-gray-700 mb-1">رقم العقد</label><input title="رقم العقد" type="text" placeholder="رقم العقد" value={currentContract.number} onChange={e => setCurrentContract({ ...currentContract, number: e.target.value })} className="w-full p-3 border rounded-xl font-mono text-sm" /></div>
+                                <div><label className="block text-xs font-bold text-gray-700 mb-1">رقم العقد</label><input readOnly title="رقم العقد" type="text" placeholder="يُخصّص تلقائيًا عند الحفظ" value={currentContract.number} onChange={e => setCurrentContract({ ...currentContract, number: e.target.value })} className="w-full p-3 border rounded-xl font-mono text-sm" /></div>
                                 <div><label className="block text-xs font-bold text-gray-700 mb-1">حالة العقد</label><select title="حالة العقد" value={currentContract.status} onChange={e => setCurrentContract({ ...currentContract, status: e.target.value as any })} className="w-full p-3 border rounded-xl text-sm font-bold"><option value="active">ساري</option><option value="expired">منتهي</option><option value="cancelled">ملغي</option></select></div>
                             </div>
                             <div className="grid grid-cols-2 gap-4">
