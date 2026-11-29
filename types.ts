@@ -797,6 +797,14 @@ export const ALL_PERMISSIONS: { id: Permission, label: string, type: 'view' | 'a
 
 // --- Maintenance & Ticketing Types ---
 export interface MaintenanceContract {
+  warrantyId?: string;
+  projectName?: string;
+  location?: string;
+  elevatorType?: string;
+  elevatorCount?: number;
+  machineNumber?: string;
+  capacity?: string;
+  stops?: string;
   id: string;
   number: string;          // e.g. MC-2023-001
   customerId: string;      // Related Customer ID

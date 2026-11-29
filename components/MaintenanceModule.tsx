@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Wrench, Calendar, CalendarDays, FileText, AlertTriangle, Plus, Search, Filter, CheckCircle2, Factory, Trash2, Edit, Printer, Share2, Clock, MapPin, UserRound, BarChart3 } from 'lucide-react';
 import { useMaintenance } from '../contexts/MaintenanceContext';
+import { useProject } from '../contexts/ProjectContext';
 import { useSales } from '../contexts/SalesContext';
 import { useHR } from '../contexts/HRContext';
 import { useAuth } from '../contexts/AuthContext';
@@ -18,6 +19,7 @@ const ticketSlaDueDate = (reportedDate: string, priority: TicketPriority) => add
 
 export const MaintenanceModule: React.FC = () => {
     const { contracts, tickets, visits, addContract, updateContract, deleteContract, addTicket, updateTicket, deleteTicket, updateVisit, addVisit, getTicketEvents } = useMaintenance();
+    const { warranties } = useProject();
     const { customers = [] } = useSales();
     const { hrEmployees: employees = [] } = useHR();
     const { hasPermission } = useAuth();
@@ -109,6 +111,7 @@ export const MaintenanceModule: React.FC = () => {
     </div>
   </div>
 
+<div class="info-box"><p>المشروع: ${escapeHtml(contract.projectName || '-')}</p><p>الموقع: ${escapeHtml(contract.location || '-')}</p><p>نوع المصعد: ${escapeHtml(contract.elevatorType || '-')}</p><p>رقم الماكينة: ${escapeHtml(contract.machineNumber || '-')}</p><p>الحمولة: ${escapeHtml(contract.capacity || '-')}</p><p>عدد الوقفات: ${escapeHtml(contract.stops || '-')}</p><p>عدد المصاعد: ${contract.elevatorCount ?? 1}</p></div>
   <h3 class="section-title">بنود وشروط العقد:</h3>
   <div class="terms">
     <p>1. يلتزم الطرف الأول (شركة جيلكو للمصاعد) بإجراء الصيانة الوقائية الدورية للمصعد التابع للطرف الثاني حسب عدد الزيارات المحددة أعلاه.</p>
@@ -193,6 +196,7 @@ export const MaintenanceModule: React.FC = () => {
     const technicians = employees.filter(isMaintenanceTechnician);
 
     const handleSaveContract = () => {
+        if (!Number.isInteger(currentContract.elevatorCount ?? 1) || (currentContract.elevatorCount ?? 1) < 1) return alert('أدخل عدد مصاعد صحيحًا موجبًا');
         if (!currentContract.customerId || !currentContract.amount) return alert('يرجى تعبئة العميل والتكلفة');
         if (!currentContract.startDate || !currentContract.endDate || currentContract.endDate <= currentContract.startDate) return alert('يجب أن يكون تاريخ الانتهاء بعد تاريخ البداية');
         if (!currentContract.visitsPerYear || currentContract.visitsPerYear < 1) return alert('يجب إدخال زيارة دورية واحدة على الأقل');
@@ -619,6 +623,7 @@ export const MaintenanceModule: React.FC = () => {
                                     {customers.map(c => <option key={c.id} value={c.id}>{c.fullName}</option>)}
                                 </select>
                             </div>
+<label className="block text-xs font-bold">استيراد من شهادة ضمان<select className="w-full p-3 border rounded-xl" defaultValue="" onChange={event => { const w = warranties.find(item => item.id === event.target.value); if (w) setCurrentContract(previous => ({ ...previous, warrantyId: w.id, projectName: w.projectName, location: w.location, elevatorType: w.elevatorType, machineNumber: w.machineNumber, capacity: w.capacity, stops: w.stops, elevatorCount: w.elevatorCount ?? 1 })); }}><option value="">اختر شهادة</option>{warranties.map(w => <option key={w.id} value={w.id}>{w.certificateNumber} — {w.customerName}</option>)}</select></label><div className="grid grid-cols-1 sm:grid-cols-2 gap-4"><label className="block text-xs font-bold">المشروع<input className="w-full p-3 border rounded-xl" value={currentContract.projectName || ''} onChange={e => setCurrentContract({ ...currentContract, projectName: e.target.value })} /></label><label className="block text-xs font-bold">الموقع<input className="w-full p-3 border rounded-xl" value={currentContract.location || ''} onChange={e => setCurrentContract({ ...currentContract, location: e.target.value })} /></label><label className="block text-xs font-bold">نوع المصعد<input className="w-full p-3 border rounded-xl" value={currentContract.elevatorType || ''} onChange={e => setCurrentContract({ ...currentContract, elevatorType: e.target.value })} /></label><label className="block text-xs font-bold">رقم الماكينة<input className="w-full p-3 border rounded-xl" value={currentContract.machineNumber || ''} onChange={e => setCurrentContract({ ...currentContract, machineNumber: e.target.value })} /></label><label className="block text-xs font-bold">الحمولة<input className="w-full p-3 border rounded-xl" value={currentContract.capacity || ''} onChange={e => setCurrentContract({ ...currentContract, capacity: e.target.value })} /></label><label className="block text-xs font-bold">عدد الوقفات<input className="w-full p-3 border rounded-xl" value={currentContract.stops || ''} onChange={e => setCurrentContract({ ...currentContract, stops: e.target.value })} /></label><label className="block text-xs font-bold">عدد المصاعد<input type="number" min={1} step={1} value={currentContract.elevatorCount ?? 1} onChange={e => setCurrentContract({ ...currentContract, elevatorCount: Number(e.target.value) })} className="w-full p-3 border rounded-xl" /></label></div>
                             <div className="grid grid-cols-2 gap-4">
                                 <div><label className="block text-xs font-bold text-gray-700 mb-1">رقم العقد</label><input title="رقم العقد" type="text" placeholder="رقم العقد" value={currentContract.number} onChange={e => setCurrentContract({ ...currentContract, number: e.target.value })} className="w-full p-3 border rounded-xl font-mono text-sm" /></div>
                                 <div><label className="block text-xs font-bold text-gray-700 mb-1">حالة العقد</label><select title="حالة العقد" value={currentContract.status} onChange={e => setCurrentContract({ ...currentContract, status: e.target.value as any })} className="w-full p-3 border rounded-xl text-sm font-bold"><option value="active">ساري</option><option value="expired">منتهي</option><option value="cancelled">ملغي</option></select></div>
