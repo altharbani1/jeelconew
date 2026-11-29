@@ -1,5 +1,5 @@
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { ShieldCheck, Plus, Search, Edit, Trash2, Printer, ArrowLeft, Save, User, Calendar, MapPin, Award } from 'lucide-react';
 import { WarrantyData, CompanyConfig, Customer } from '../types';
 import { useData } from '../contexts/DataContext.tsx';
@@ -39,6 +39,18 @@ export const WarrantyModule: React.FC = () => {
     const [searchTerm, setSearchTerm] = useState('');
     const [readOnly, setReadOnly] = useState(false);
     const [mobilePanel, setMobilePanel] = useState<'edit' | 'preview'>('edit');
+    const [previewScale, setPreviewScale] = useState(1);
+    const [actualSize, setActualSize] = useState(false);
+    const previewRef = useRef<HTMLDivElement>(null);
+    useEffect(() => {
+        const element = previewRef.current;
+        if (!element || viewMode !== 'editor') return;
+        const observer = new ResizeObserver(([entry]) => {
+            if (entry.contentRect.width > 0) setPreviewScale(Math.min(1, entry.contentRect.width / 794));
+        });
+        observer.observe(element);
+        return () => observer.disconnect();
+    }, [viewMode, mobilePanel]);
     const [snapshot, setSnapshot] = useState('');
     const leaveEditor = () => {
         if (saving) return;
@@ -92,12 +104,16 @@ export const WarrantyModule: React.FC = () => {
             status: 'active'
         });
         setReadOnly(false);
+        setMobilePanel('edit');
+        setActualSize(false);
         setSnapshot('new');
         setViewMode('editor');
     };
 
     const handleEdit = (warranty: WarrantyData) => {
         setReadOnly(false);
+        setMobilePanel('edit');
+        setActualSize(false);
         setSnapshot(JSON.stringify({ ...warranty, location: warranty.location || '' }));
         // Ensure location exists for backward compatibility with old data
         setCurrentWarranty({
@@ -195,7 +211,7 @@ export const WarrantyModule: React.FC = () => {
                                     <th className="p-4">{ui('رقم الشهادة', 'Certificate number')}</th>
                                     <th className="p-4">{ui('العميل', 'Customer')}</th>
                                     <th className="p-4">{ui('المشروع', 'Project')}</th>
-                                    <th className="p-4">{ui('تاريخ الانتهاء', 'End date')}</th>
+                                    <th className="p-4">{ui('نهاية المتابعة', 'Tracking end')}</th>
                                     <th className="p-4">{ui('الحالة', 'Status')}</th>
                                     <th className="p-4 text-center">{ui('إجراءات', 'Actions')}</th>
                                 </tr>
@@ -233,31 +249,37 @@ export const WarrantyModule: React.FC = () => {
 
     // --- EDITOR VIEW (Form & Preview) ---
     return (
-        <div className="flex flex-col lg:flex-row h-full w-full overflow-auto animate-fade-in print:h-auto print:overflow-visible print:block">
+        <div className="flex flex-col h-full min-h-0 w-full overflow-hidden animate-fade-in print:h-auto print:overflow-visible print:block">
 
-            <div className="flex gap-2 p-2 lg:hidden print:hidden">
-                <button onClick={() => setMobilePanel('edit')} aria-pressed={mobilePanel === 'edit'}>{ui('تحرير', 'Edit')}</button>
-                <button onClick={() => setMobilePanel('preview')} aria-pressed={mobilePanel === 'preview'}>{ui('معاينة', 'Preview')}</button>
+            <div className="flex flex-wrap items-center gap-2 border-b bg-white p-3 print:hidden">
+                <button disabled={saving} onClick={leaveEditor} className="flex items-center gap-1 rounded-lg border px-3 py-2 text-sm font-bold hover:bg-gray-50 disabled:cursor-wait disabled:opacity-50">
+                    <ArrowLeft size={16} /> {ui('رجوع', 'Back')}
+                </button>
+                <div className="flex gap-1 rounded-lg bg-gray-100 p-1 lg:hidden">
+                    <button onClick={() => setMobilePanel('edit')} aria-pressed={mobilePanel === 'edit'} className={`rounded-md px-3 py-1.5 text-sm font-bold ${mobilePanel === 'edit' ? 'bg-jilco-900 text-white shadow-sm' : 'text-gray-600 hover:bg-white'}`}>{ui('تحرير', 'Edit')}</button>
+                    <button onClick={() => setMobilePanel('preview')} aria-pressed={mobilePanel === 'preview'} className={`rounded-md px-3 py-1.5 text-sm font-bold ${mobilePanel === 'preview' ? 'bg-jilco-900 text-white shadow-sm' : 'text-gray-600 hover:bg-white'}`}>{ui('معاينة', 'Preview')}</button>
+                </div>
+                <button disabled={readOnly || saving} onClick={handleSave} className="flex items-center gap-1.5 rounded-lg bg-green-600 px-3 py-2 text-sm font-bold text-white hover:bg-green-700 disabled:cursor-not-allowed disabled:bg-gray-200 disabled:text-gray-500">
+                    <Save size={15} /> {saving ? ui('جارٍ الحفظ…', 'Saving…') : ui('حفظ', 'Save')}
+                </button>
+                <button disabled={!readOnly || saving} onClick={() => window.print()} className="flex items-center gap-1.5 rounded-lg bg-jilco-900 px-3 py-2 text-sm font-bold text-white hover:bg-jilco-800 disabled:cursor-not-allowed disabled:bg-gray-200 disabled:text-gray-500">
+                    <Printer size={15} /> {ui('طباعة', 'Print')}
+                </button>
+                <button onClick={() => setActualSize(value => !value)} aria-pressed={actualSize} className="rounded-lg border px-3 py-2 text-sm hover:bg-gray-50">
+                    {actualSize ? ui('ملاءمة العرض', 'Fit width') : ui('الحجم الفعلي', 'Actual size')}
+                </button>
             </div>
+            {error && <p role="alert" className="bg-red-50 px-3 py-2 text-sm text-red-700 print:hidden">{error}</p>}
+            <div className="flex min-h-0 flex-1 flex-col lg:flex-row print:block">
             {/* Editor Sidebar */}
-            <div className={`${mobilePanel === 'edit' ? 'block' : 'hidden'} lg:block w-full lg:w-72 bg-white border-l border-gray-200 lg:h-full overflow-y-auto p-4 print:hidden shadow-lg z-10 sidebar-container shrink-0`}>
+            <div className={`${mobilePanel === 'edit' ? 'block' : 'hidden'} lg:block min-h-0 flex-1 lg:flex-none w-full lg:w-72 bg-white border-l border-gray-200 lg:h-full overflow-y-auto p-4 print:hidden shadow-lg z-10 sidebar-container shrink-0`}>
                 <div className="flex justify-between items-center mb-4 border-b border-gray-100 pb-3">
                     <h2 className="text-base font-bold text-jilco-900 flex items-center gap-2">
                         <ShieldCheck size={16} className="text-gold-500" /> {ui('محرر الشهادة', 'Certificate editor')}
                     </h2>
-                    <button title="Close Editor" onClick={leaveEditor} className="p-1.5 hover:bg-gray-100 rounded-full text-gray-600"><ArrowLeft size={18} /></button>
                 </div>
 
-                {error && <p role="alert" className="text-red-700 mb-3">{error}</p>}
                 <fieldset disabled={saving} className="space-y-4">
-                    <div className="grid grid-cols-2 gap-2">
-                        <button disabled={readOnly || saving} onClick={handleSave} className="bg-green-600 text-white py-2 rounded-lg font-bold flex items-center justify-center gap-1.5 hover:bg-green-700 text-sm">
-                            <Save size={15} /> {ui('حفظ', 'Save')}
-                        </button>
-                        <button disabled={!readOnly} onClick={() => window.print()} className="bg-jilco-900 text-white py-2 rounded-lg font-bold flex items-center justify-center gap-1.5 hover:bg-jilco-800 text-sm">
-                            <Printer size={15} /> {ui('طباعة', 'Print')}
-                        </button>
-                    </div>
 
                     <div className="space-y-2">
                         <h3 className="font-bold text-xs text-jilco-800 flex items-center gap-1.5 uppercase tracking-wide"><User size={12} /> {ui('بيانات العميل', 'Customer details')}</h3>
@@ -277,8 +299,10 @@ export const WarrantyModule: React.FC = () => {
                                 <select id="warranty-select-elevatorType" disabled={readOnly} value={currentWarranty.elevatorType}
                                     onChange={event => setCurrentWarranty({ ...currentWarranty, elevatorType: event.target.value })}
                                     className="w-full p-2 border rounded text-xs">
-                                    {Array.from(new Set([currentWarranty.elevatorType, ...["مصعد ركاب (Passenger)","مصعد بضائع (Goods)","مصعد مستشفى (Hospital)","مصعد بانورامي (Panoramic)","مصعد منزلي (Home)","مصعد طعام (Dumbwaiter)"]])).filter(Boolean).map(option => (
-                                        <option key={option} value={option}>{option}</option>
+                                    {Array.from(new Set([["مصعد ركاب (Passenger)","مصعد بضائع (Goods)","مصعد مستشفى (Hospital)","مصعد بانورامي (Panoramic)","مصعد منزلي (Home)","مصعد طعام (Dumbwaiter)"].flat(), currentWarranty.elevatorType])).filter(Boolean).map(option => (
+                                        <option key={option} value={option}>{language === 'en'
+                                            ? option.replace(/مصعد .+?\(([^)]+)\)/, '$1').replace('كجم', 'kg').replace('وقفات', 'stops')
+                                            : option}</option>
                                     ))}
                                 </select>
                             </label>
@@ -287,8 +311,10 @@ export const WarrantyModule: React.FC = () => {
                                 <select id="warranty-select-capacity" disabled={readOnly} value={currentWarranty.capacity}
                                     onChange={event => setCurrentWarranty({ ...currentWarranty, capacity: event.target.value })}
                                     className="w-full p-2 border rounded text-xs">
-                                    {Array.from(new Set([currentWarranty.capacity, ...["100 كجم","250 كجم","320 كجم","450 كجم","630 كجم","800 كجم","1000 كجم","1275 كجم","1600 كجم","2000 كجم","2500 كجم","3000 كجم"]])).filter(Boolean).map(option => (
-                                        <option key={option} value={option}>{option}</option>
+                                    {Array.from(new Set([["100 كجم","250 كجم","320 كجم","450 كجم","630 كجم","800 كجم","1000 كجم","1275 كجم","1600 كجم","2000 كجم","2500 كجم","3000 كجم"].flat(), currentWarranty.capacity])).filter(Boolean).map(option => (
+                                        <option key={option} value={option}>{language === 'en'
+                                            ? option.replace(/مصعد .+?\(([^)]+)\)/, '$1').replace('كجم', 'kg').replace('وقفات', 'stops')
+                                            : option}</option>
                                     ))}
                                 </select>
                             </label>
@@ -302,8 +328,10 @@ export const WarrantyModule: React.FC = () => {
                                 <select id="warranty-select-stops" disabled={readOnly} value={currentWarranty.stops}
                                     onChange={event => setCurrentWarranty({ ...currentWarranty, stops: event.target.value })}
                                     className="w-full p-2 border rounded text-xs">
-                                    {Array.from(new Set([currentWarranty.stops, ...["2 وقفات","3 وقفات","4 وقفات","5 وقفات","6 وقفات","7 وقفات","8 وقفات","9 وقفات","10 وقفات","11 وقفات","12 وقفات","13 وقفات","14 وقفات","15 وقفات","16 وقفات","17 وقفات","18 وقفات","19 وقفات","20 وقفات","21 وقفات","22 وقفات","23 وقفات","24 وقفات","25 وقفات","26 وقفات","27 وقفات","28 وقفات","29 وقفات","30 وقفات","31 وقفات","32 وقفات","33 وقفات","34 وقفات","35 وقفات","36 وقفات","37 وقفات","38 وقفات","39 وقفات","40 وقفات","41 وقفات","42 وقفات","43 وقفات","44 وقفات","45 وقفات","46 وقفات","47 وقفات","48 وقفات","49 وقفات","50 وقفات","51 وقفات"]])).filter(Boolean).map(option => (
-                                        <option key={option} value={option}>{option}</option>
+                                    {Array.from(new Set([["2 وقفات","3 وقفات","4 وقفات","5 وقفات","6 وقفات","7 وقفات","8 وقفات","9 وقفات","10 وقفات","11 وقفات","12 وقفات","13 وقفات","14 وقفات","15 وقفات","16 وقفات","17 وقفات","18 وقفات","19 وقفات","20 وقفات","21 وقفات","22 وقفات","23 وقفات","24 وقفات","25 وقفات","26 وقفات","27 وقفات","28 وقفات","29 وقفات","30 وقفات","31 وقفات","32 وقفات","33 وقفات","34 وقفات","35 وقفات","36 وقفات","37 وقفات","38 وقفات","39 وقفات","40 وقفات","41 وقفات","42 وقفات","43 وقفات","44 وقفات","45 وقفات","46 وقفات","47 وقفات","48 وقفات","49 وقفات","50 وقفات","51 وقفات"].flat(), currentWarranty.stops])).filter(Boolean).map(option => (
+                                        <option key={option} value={option}>{language === 'en'
+                                            ? option.replace(/مصعد .+?\(([^)]+)\)/, '$1').replace('كجم', 'kg').replace('وقفات', 'stops')
+                                            : option}</option>
                                     ))}
                                 </select>
                             </label>
@@ -311,7 +339,7 @@ export const WarrantyModule: React.FC = () => {
                     </div>
 
                     <div className="space-y-2">
-                        <h3 className="font-bold text-xs text-jilco-800 flex items-center gap-1.5 uppercase tracking-wide"><Calendar size={12} /> {ui('فترة الضمان', 'Warranty period')}</h3>
+                        <h3 className="font-bold text-xs text-jilco-800 flex items-center gap-1.5 uppercase tracking-wide"><Calendar size={12} /> {ui('فترة متابعة الشهادة', 'Certificate tracking period')}</h3>
                         <div className="grid grid-cols-2 gap-1.5">
                             <div>
                                 <label className="text-[10px] text-gray-500 block mb-0.5">{ui('المدة (سنوات)', 'Duration (years)')}</label>
@@ -324,12 +352,13 @@ export const WarrantyModule: React.FC = () => {
                                 <input readOnly={readOnly} title="Start Date" type="date" value={currentWarranty.warrantyStartDate} onChange={e => setCurrentWarranty({ ...currentWarranty, warrantyStartDate: e.target.value, warrantyEndDate: warrantyEnd(e.target.value, currentWarranty.periodYears) })} className="w-full p-2 border rounded text-xs" />
                             </div>
                             <div className="col-span-2">
-                                <label className="text-[10px] text-gray-500 block mb-0.5">{ui('نهاية الضمان', 'End date')}</label>
+                                <label className="text-[10px] text-gray-500 block mb-0.5">{ui('نهاية متابعة الشهادة', 'Certificate tracking end')}</label>
                                 <input readOnly={readOnly} title="End Date" type="date" value={currentWarranty.warrantyEndDate} onChange={e => setCurrentWarranty({ ...currentWarranty, warrantyEndDate: e.target.value })} className="w-full p-2 border rounded text-xs bg-gray-50" />
                             </div>
                         </div>
                     </div>
 
+                    <p className="text-xs text-gray-600">{ui('تاريخ نهاية المتابعة يحدد حالة الشهادة والتنبيهات. مدد التغطية أدناه مستقلة.', 'The tracking end date controls archive status and reminders. Coverage durations below are independent.')}</p>
                     <fieldset disabled={readOnly}>
                         {([
                             ['maintenanceYears', 'الصيانة', 'Maintenance'],
@@ -341,6 +370,7 @@ export const WarrantyModule: React.FC = () => {
                                 <input type="number" min={1} max={30} step={1} className="w-full border rounded p-2"
                                     value={currentWarranty[key] ?? currentWarranty.periodYears}
                                     onChange={event => setCurrentWarranty({ ...currentWarranty, [key]: Number(event.target.value) })} />
+                                <span className="block text-gray-500">{currentWarranty.warrantyStartDate} — {warrantyEnd(currentWarranty.warrantyStartDate, currentWarranty[key] ?? currentWarranty.periodYears)}</span>
                             </label>
                         ))}
                     </fieldset>
@@ -352,13 +382,16 @@ export const WarrantyModule: React.FC = () => {
             </div>
 
             {/* Certificate Preview - screen wrapper (hidden during print) */}
-            <div className={`${mobilePanel === 'preview' ? 'flex' : 'hidden'} lg:flex flex-1 bg-gray-300 overflow-auto justify-start lg:justify-center items-start p-2 lg:p-6 print:hidden`}>
+            <div ref={previewRef} className={`${mobilePanel === 'preview' ? 'block' : 'hidden'} lg:block min-h-0 min-w-0 flex-1 bg-gray-300 overflow-auto p-2 lg:p-6 print:hidden`}>
                 {/* On-screen preview: scaled-down A4 visual */}
+                <div style={{ zoom: actualSize ? 1 : previewScale, width: '210mm', margin: '0 auto' }}>
                 <CertificateContent
                     currentWarranty={currentWarranty}
                     config={config || INITIAL_CONFIG}
                     isPreview={true}
                 />
+                </div>
+            </div>
             </div>
 
             {/* Hidden actual print target - shown ONLY during print via CSS */}
@@ -378,22 +411,20 @@ const CertificateContent: React.FC<{
     isPreview: boolean;
 }> = ({ currentWarranty, config, isPreview }) => {
     const wrapperClass = isPreview
-        ? 'bg-white relative'
-        : 'warranty-certificate-page bg-white relative hidden print:flex print:shadow-none';
+        ? 'warranty-certificate-preview bg-white relative flex'
+        : 'warranty-certificate-page bg-white relative hidden print:block print:shadow-none';
 
     const wrapperStyle: React.CSSProperties = {
         width: '210mm',
         minHeight: '297mm',
         overflow: 'visible',
         boxShadow: isPreview ? '0 4px 32px rgba(0,0,0,0.18)' : 'none',
-        display: 'flex',
         flexDirection: 'column',
         boxSizing: 'border-box',
         position: 'relative',
         flexShrink: 0,
         margin: '0 auto',
-        pageBreakAfter: 'always',
-        pageBreakInside: 'avoid',
+        pageBreakInside: 'auto',
         backgroundColor: 'white',
         WebkitPrintColorAdjust: 'exact',
         printColorAdjust: 'exact'
@@ -402,7 +433,7 @@ const CertificateContent: React.FC<{
     return (
         <div dir="rtl" className={wrapperClass} style={wrapperStyle}>
             {/* ═══ OUTER GOLD BORDER FRAME (absolute, inside edge 5mm) ═══ */}
-            <div style={{
+            <div className="warranty-decoration" style={{
                 position: 'absolute',
                 inset: '6mm',
                 border: '2px solid #d97706',
@@ -415,7 +446,7 @@ const CertificateContent: React.FC<{
             }} />
             {/* Corner accents */}
             {([['top', 'right'], ['top', 'left'], ['bottom', 'right'], ['bottom', 'left']] as const).map(([v, h], i) => (
-                <div key={i} style={{
+                <div className="warranty-decoration" key={i} style={{
                     position: 'absolute',
                     [v]: '4mm',
                     [h]: '4mm',
@@ -430,11 +461,11 @@ const CertificateContent: React.FC<{
             ))}
 
             {/* ═══ MAIN CONTENT — padding inside the border ═══ */}
-            <div style={{
+            <div className="warranty-certificate-content" style={{
                 flex: 1,
                 display: 'flex',
                 flexDirection: 'column',
-                padding: '14mm 14mm 0mm 14mm',
+                padding: '14mm 14mm 4mm 14mm',
                 overflow: 'visible',
                 gap: '3mm',
             }}>
@@ -474,14 +505,14 @@ const CertificateContent: React.FC<{
                     </p>
                 </div>
 
-                {/* ── TECHNICAL DETAILS (4 cards) ── */}
+                {/* ── TECHNICAL DETAILS ── */}
                 <div>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '2mm', marginBottom: '2mm' }}>
                         <div style={{ flex: 1, height: '0.5px', background: '#f59e0b' }} />
                         <span style={{ fontSize: '2.3mm', fontWeight: 900, color: '#d97706', letterSpacing: '1.5px', textTransform: 'uppercase' }}>بيانات المصعد الفنية</span>
                         <div style={{ flex: 1, height: '0.5px', background: '#f59e0b' }} />
                     </div>
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4,1fr)', gap: '2mm' }}>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5,minmax(0,1fr))', gap: '2mm' }}>
                         {[
                             { label: 'نوع المصعد', value: currentWarranty.elevatorType },
                             { label: 'عدد المصاعد', value: currentWarranty.elevatorCount ?? 1 },
@@ -491,7 +522,7 @@ const CertificateContent: React.FC<{
                         ].map(({ label, value }) => (
                             <div key={label} style={{ background: '#f9fafb', border: '1px solid #e5e7eb', borderRadius: '2px', padding: '2mm', textAlign: 'center' }}>
                                 <p style={{ fontSize: '2.2mm', color: '#6b7280', margin: '0 0 1mm' }}>{label}</p>
-                                <p style={{ fontWeight: 900, color: '#0c4a6e', fontSize: '3mm', margin: 0 }}>{value}</p>
+                                <p style={{ fontWeight: 900, color: '#0c4a6e', fontSize: '3mm', margin: 0, overflowWrap: 'anywhere' }}>{value}</p>
                             </div>
                         ))}
                     </div>
@@ -526,11 +557,11 @@ const CertificateContent: React.FC<{
                             </tr>
                             <tr>
                                 <td style={{ border: '1px solid #fde68a', padding: '1.5mm' }}>ضمان الماكينة</td>
-                                <td style={{ border: '1px solid #fde68a', padding: '1.5mm', color: '#0c4a6e' }}>{currentWarranty.machineYears ?? currentWarranty.periodYears} سنة</td>
+                                <td style={{ border: '1px solid #fde68a', padding: '1.5mm', color: '#0c4a6e' }}>{currentWarranty.machineYears ?? currentWarranty.periodYears} سنة — {currentWarranty.warrantyStartDate} إلى {warrantyEnd(currentWarranty.warrantyStartDate, currentWarranty.machineYears ?? currentWarranty.periodYears)}</td>
                             </tr>
                             <tr>
                                 <td style={{ border: '1px solid #fde68a', padding: '1.5mm' }}>ضمان التركيبات</td>
-                                <td style={{ border: '1px solid #fde68a', padding: '1.5mm', color: '#0c4a6e' }}>{currentWarranty.installationYears ?? currentWarranty.periodYears} سنة</td>
+                                <td style={{ border: '1px solid #fde68a', padding: '1.5mm', color: '#0c4a6e' }}>{currentWarranty.installationYears ?? currentWarranty.periodYears} سنة — {currentWarranty.warrantyStartDate} إلى {warrantyEnd(currentWarranty.warrantyStartDate, currentWarranty.installationYears ?? currentWarranty.periodYears)}</td>
                             </tr>
                         </tbody>
                     </table>
@@ -559,17 +590,17 @@ const CertificateContent: React.FC<{
                 </div> */}
 
                 {/* ── TERMS ── */}
-                <div style={{ flex: 1, minHeight: 0 }}>
+                <div className="warranty-terms" style={{ flex: 1, minHeight: 0 }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '2mm', marginBottom: '2mm' }}>
                         <div style={{ flex: 1, height: '0.5px', background: '#d1d5db' }} />
                         <span style={{ fontSize: '2.3mm', fontWeight: 900, color: '#6b7280', letterSpacing: '1.5px', textTransform: 'uppercase' }}>الشروط والأحكام</span>
                         <div style={{ flex: 1, height: '0.5px', background: '#d1d5db' }} />
                     </div>
-                    <p style={{ fontSize: '2.8mm', color: '#4b5563', lineHeight: 1.7, textAlign: 'justify', margin: 0 }}>{currentWarranty.notes}</p>
+                    <p style={{ fontSize: '2.8mm', color: '#4b5563', lineHeight: 1.7, textAlign: 'justify', margin: 0, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', orphans: 3, widows: 3 }}>{currentWarranty.notes}</p>
                 </div>
 
                 {/* ── SIGNATURES ── */}
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3,1fr)', gap: '4mm', borderTop: '1px solid #e5e7eb', paddingTop: '3mm' }}>
+                <div className="warranty-signatures" style={{ display: 'grid', gridTemplateColumns: 'repeat(3,1fr)', gap: '4mm', borderTop: '1px solid #e5e7eb', paddingTop: '3mm' }}>
                     <div style={{ textAlign: 'center' }}>
                         <div style={{ height: '12mm' }} />
                         <div style={{ borderBottom: '2px solid #374151', width: '32mm', margin: '0 auto' }} />
