@@ -370,7 +370,7 @@ export const WarrantyModule: React.FC = () => {
                                 <select id="warranty-select-elevatorType" disabled={readOnly} value={currentWarranty.elevatorType}
                                     onChange={event => setCurrentWarranty({ ...currentWarranty, elevatorType: event.target.value })}
                                     className="w-full p-2 border rounded text-xs">
-                                    {Array.from(new Set([["مصعد ركاب (Passenger)","مصعد بضائع (Goods)","مصعد مستشفى (Hospital)","مصعد بانورامي (Panoramic)","مصعد منزلي (Home)","مصعد طعام (Dumbwaiter)"].flat(), currentWarranty.elevatorType])).filter(Boolean).map(option => (
+                                    {Array.from(new Set(["مصعد ركاب (Passenger)","مصعد بضائع (Goods)","مصعد مستشفى (Hospital)","مصعد بانورامي (Panoramic)","مصعد منزلي (Home)","مصعد طعام (Dumbwaiter)", currentWarranty.elevatorType])).filter(Boolean).map(option => (
                                         <option key={option} value={option}>{language === 'en'
                                             ? option.replace(/مصعد .+?\(([^)]+)\)/, '$1').replace('كجم', 'kg').replace('وقفات', 'stops')
                                             : option}</option>
@@ -382,7 +382,7 @@ export const WarrantyModule: React.FC = () => {
                                 <select id="warranty-select-capacity" disabled={readOnly} value={currentWarranty.capacity}
                                     onChange={event => setCurrentWarranty({ ...currentWarranty, capacity: event.target.value })}
                                     className="w-full p-2 border rounded text-xs">
-                                    {Array.from(new Set([["100 كجم","250 كجم","320 كجم","450 كجم","630 كجم","800 كجم","1000 كجم","1275 كجم","1600 كجم","2000 كجم","2500 كجم","3000 كجم"].flat(), currentWarranty.capacity])).filter(Boolean).map(option => (
+                                    {Array.from(new Set(["100 كجم","250 كجم","320 كجم","450 كجم","630 كجم","800 كجم","1000 كجم","1275 كجم","1600 كجم","2000 كجم","2500 كجم","3000 كجم", currentWarranty.capacity])).filter(Boolean).map(option => (
                                         <option key={option} value={option}>{language === 'en'
                                             ? option.replace(/مصعد .+?\(([^)]+)\)/, '$1').replace('كجم', 'kg').replace('وقفات', 'stops')
                                             : option}</option>
@@ -399,7 +399,7 @@ export const WarrantyModule: React.FC = () => {
                                 <select id="warranty-select-stops" disabled={readOnly} value={currentWarranty.stops}
                                     onChange={event => setCurrentWarranty({ ...currentWarranty, stops: event.target.value })}
                                     className="w-full p-2 border rounded text-xs">
-                                    {Array.from(new Set([["2 وقفات","3 وقفات","4 وقفات","5 وقفات","6 وقفات","7 وقفات","8 وقفات","9 وقفات","10 وقفات","11 وقفات","12 وقفات","13 وقفات","14 وقفات","15 وقفات","16 وقفات","17 وقفات","18 وقفات","19 وقفات","20 وقفات","21 وقفات","22 وقفات","23 وقفات","24 وقفات","25 وقفات","26 وقفات","27 وقفات","28 وقفات","29 وقفات","30 وقفات","31 وقفات","32 وقفات","33 وقفات","34 وقفات","35 وقفات","36 وقفات","37 وقفات","38 وقفات","39 وقفات","40 وقفات","41 وقفات","42 وقفات","43 وقفات","44 وقفات","45 وقفات","46 وقفات","47 وقفات","48 وقفات","49 وقفات","50 وقفات","51 وقفات"].flat(), currentWarranty.stops])).filter(Boolean).map(option => (
+                                    {Array.from(new Set(["2 وقفات","3 وقفات","4 وقفات","5 وقفات","6 وقفات","7 وقفات","8 وقفات","9 وقفات","10 وقفات","11 وقفات","12 وقفات","13 وقفات","14 وقفات","15 وقفات","16 وقفات","17 وقفات","18 وقفات","19 وقفات","20 وقفات","21 وقفات","22 وقفات","23 وقفات","24 وقفات","25 وقفات","26 وقفات","27 وقفات","28 وقفات","29 وقفات","30 وقفات","31 وقفات","32 وقفات","33 وقفات","34 وقفات","35 وقفات","36 وقفات","37 وقفات","38 وقفات","39 وقفات","40 وقفات","41 وقفات","42 وقفات","43 وقفات","44 وقفات","45 وقفات","46 وقفات","47 وقفات","48 وقفات","49 وقفات","50 وقفات","51 وقفات", currentWarranty.stops])).filter(Boolean).map(option => (
                                         <option key={option} value={option}>{language === 'en'
                                             ? option.replace(/مصعد .+?\(([^)]+)\)/, '$1').replace('كجم', 'kg').replace('وقفات', 'stops')
                                             : option}</option>
