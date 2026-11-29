@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, ReactNode } from 'react';
 import { MaintenanceContract, MaintenanceTicket, MaintenanceTicketEvent, MaintenanceVisit, MaintenancePartUsage, TicketEventType } from '../types';
+import { maintenanceVisitDates, canReplaceMaintenanceVisit } from '../lib/maintenanceSchedule';
 import { useCloudSync } from '../lib/useCloudSync';
 
 interface MaintenanceContextType {
@@ -75,138 +76,92 @@ export const MaintenanceProvider: React.FC<{ children: ReactNode }> = ({ childre
         { collection: 'jilco_maintenance_part_usages', stateSetter: setPartUsages as React.Dispatch<React.SetStateAction<any[]>> },
         { collection: 'jilco_maintenance_visits', stateSetter: setNormalizedVisits }
     ];
-    const { syncStatus, saveRecord, deleteRecord } = useCloudSync(modules);
+    const { syncStatus, saveRecord, deleteRecord, loadAll } = useCloudSync(modules);
 
-    const generateVisitsForContract = async (contract: MaintenanceContract) => {
-        const newVisits: MaintenanceVisit[] = [];
-        const startDate = new Date(contract.startDate);
-        const endDate = new Date(contract.endDate);
-        const visitsCount = contract.visitsPerYear;
-        
-        if (visitsCount <= 0) return;
-
-        const totalTime = endDate.getTime() - startDate.getTime();
-        const totalDays = Math.floor(totalTime / (1000 * 3600 * 24));
-        const intervalDays = totalDays / visitsCount;
-
-        for (let i = 1; i <= visitsCount; i++) {
-            const scheduledDate = new Date(startDate.getTime() + (intervalDays * i * 24 * 3600 * 1000));
-            newVisits.push({
-                // Deterministic IDs make retries and schedule regeneration
-                // idempotent instead of creating duplicate appointments.
-                id: `VISIT-${contract.id}-${i}`,
-                contractId: contract.id,
-                scheduledDate: scheduledDate.toISOString().split('T')[0],
-                sequenceNumber: i,
-                recurrenceKey: `${contract.id}:${i}`,
-                visitType: 'preventive',
-                plannedDurationMinutes: 60,
-                priority: 'medium',
-                status: 'pending',
-                workOrderStatus: 'not_started'
-            });
-        }
-
-        setVisits(prev => {
-            const byId = new Map(prev.map(visit => [visit.id, visit]));
-            newVisits.forEach(visit => byId.set(visit.id, visit));
-            return [...byId.values()];
-        });
-        const results = await Promise.all(newVisits.map(visit => saveRecord('jilco_maintenance_visits', visit.id, visit)));
-        if (results.some(result => !result)) throw new Error('تعذر حفظ مواعيد الصيانة');
-    };
-
-    /**
-     * Reconcile a contract's future schedule without rewriting completed visits.
-     * This keeps the service history intact when dates or visit frequency change.
-     */
     const reconcileVisitsForContract = async (contract: MaintenanceContract) => {
-        const existing = visits
-            .filter(visit => visit.contractId === contract.id)
-            .sort((a, b) => a.scheduledDate.localeCompare(b.scheduledDate));
-        const start = new Date(`${contract.startDate}T00:00:00`);
-        const end = new Date(`${contract.endDate}T00:00:00`);
-        const totalDays = Math.max(1, Math.floor((end.getTime() - start.getTime()) / 86400000));
-        const targets = Array.from({ length: Math.max(0, contract.visitsPerYear) }, (_, index) => {
-            const date = new Date(start.getTime() + (totalDays * (index + 1) / contract.visitsPerYear) * 86400000);
-            return date.toISOString().split('T')[0];
-        });
-
-        const nextVisits: MaintenanceVisit[] = [];
-        const writes: Promise<boolean>[] = [];
-        targets.forEach((scheduledDate, index) => {
-            const current = existing[index];
-            if (current) {
-                const next = (current.status === 'pending' || current.status === 'rescheduled')
-                    ? { ...current, scheduledDate }
-                    : current;
-                nextVisits.push(next);
-                if (next !== current) writes.push(saveRecord('jilco_maintenance_visits', next.id, next));
-            } else {
-                const next: MaintenanceVisit = {
-                    id: `VISIT-${contract.id}-${index + 1}`,
-                    contractId: contract.id,
-                    scheduledDate,
-                    sequenceNumber: index + 1,
-                    recurrenceKey: `${contract.id}:${index + 1}`,
-                    visitType: 'preventive',
-                    plannedDurationMinutes: 60,
-                    priority: 'medium',
-                    status: 'pending',
-                    workOrderStatus: 'not_started'
-                };
-                nextVisits.push(next);
-                writes.push(saveRecord('jilco_maintenance_visits', next.id, next));
+        const today = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+        const existing = visits.filter(visit => visit.contractId === contract.id && !visit.ticketId && (!visit.visitType || visit.visitType === 'preventive'));
+        const targets = maintenanceVisitDates(contract);
+        const retained = new Set<string>();
+        for (const [index, scheduledDate] of targets.entries()) {
+            const id = 'VISIT-' + contract.id + '-' + (index + 1);
+            const current = existing.find(visit => visit.id === id || visit.sequenceNumber === index + 1);
+            if (current) retained.add(current.id);
+            if (current && !canReplaceMaintenanceVisit(current, today)) continue;
+            const next: MaintenanceVisit = current
+                ? { ...current, scheduledDate }
+                : { id, contractId: contract.id, scheduledDate, sequenceNumber: index + 1,
+                    recurrenceKey: contract.id + ':' + (index + 1), visitType: 'preventive',
+                    plannedDurationMinutes: 60, priority: 'medium', status: 'pending', workOrderStatus: 'not_started' };
+            if (!await saveRecord('jilco_maintenance_visits', next.id, next)) {
+                throw new Error('حُفظ العقد، لكن لم تكتمل جدولة الزيارات. أعد حفظ العقد لإكمال الجدولة.');
             }
-        });
-
-        // Never delete completed/missed history; only remove excess future slots.
-        const retainedIds = new Set(nextVisits.map(visit => visit.id));
-        const removable = existing.filter(visit => !retainedIds.has(visit.id) && (visit.status === 'pending' || visit.status === 'rescheduled'));
-        removable.forEach(visit => writes.push(deleteRecord('jilco_maintenance_visits', visit.id)));
-        setVisits(prev => {
-            const removedIds = new Set(removable.map(visit => visit.id));
-            const nextById = new Map(prev.filter(visit => !removedIds.has(visit.id)).map(visit => [visit.id, visit]));
-            nextVisits.forEach(visit => nextById.set(visit.id, visit));
-            return Array.from(nextById.values());
-        });
-        const results = await Promise.all(writes);
-        if (results.some(result => !result)) throw new Error('تعذر تحديث جدول مواعيد الصيانة');
+        }
+        for (const visit of existing) {
+            if (!retained.has(visit.id) && canReplaceMaintenanceVisit(visit, today)) {
+                if (!await deleteRecord('jilco_maintenance_visits', visit.id)) {
+                    throw new Error('حُفظ العقد، لكن تعذر حذف موعد زائد. أعد حفظ العقد لإكمال الجدولة.');
+                }
+            }
+        }
     };
 
-    // Actions
-    const addContract = async (contract: MaintenanceContract) => {
-        setContracts(prev => [...prev, contract]);
-        const saved = await saveRecord('jilco_maintenance_contracts', contract.id, contract);
-        if (!saved) {
-            setContracts(prev => prev.filter(existing => existing.id !== contract.id));
-            throw new Error('تعذر حفظ عقد الصيانة');
+    const validateContract = (contract: MaintenanceContract) => {
+        maintenanceVisitDates(contract);
+        if (!contract.customerId || !contract.number.trim() || !Number.isFinite(contract.amount) || contract.amount <= 0) {
+            throw new Error('تحقق من العميل ورقم العقد وقيمته');
         }
-        await generateVisitsForContract(contract);
+        if (!Number.isInteger(contract.elevatorCount ?? 1) || (contract.elevatorCount ?? 1) < 1) {
+            throw new Error('عدد المصاعد يجب أن يكون عددًا صحيحًا موجبًا');
+        }
+    };
+
+    const addContract = async (contract: MaintenanceContract) => {
+        validateContract(contract);
+        try {
+            if (!await saveRecord('jilco_maintenance_contracts', contract.id, contract)) throw new Error('تعذر حفظ عقد الصيانة');
+            await reconcileVisitsForContract(contract);
+        } catch (error) {
+            await loadAll();
+            throw error;
+        }
     };
 
     const updateContract = async (id: string, updatedFields: Partial<MaintenanceContract>) => {
         const current = contracts.find(contract => contract.id === id);
-        if (!current) return;
+        if (!current) throw new Error('العقد غير موجود. حدّث البيانات ثم أعد المحاولة.');
         const updated = { ...current, ...updatedFields };
-        const saved = await saveRecord('jilco_maintenance_contracts', id, updated);
-        if (!saved) throw new Error('تعذر تحديث عقد الصيانة');
-        setContracts(prev => prev.map(contract => contract.id === id ? updated : contract));
-
-        const scheduleChanged = updated.startDate !== current.startDate
-            || updated.endDate !== current.endDate
-            || updated.visitsPerYear !== current.visitsPerYear;
-        if (scheduleChanged) {
-            await reconcileVisitsForContract(updated);
+        validateContract(updated);
+        try {
+            if (!await saveRecord('jilco_maintenance_contracts', id, updated)) throw new Error('تعذر تحديث عقد الصيانة');
+            // Reconciliation is repeatable even after a previously interrupted save.
+            if (updated.status !== 'cancelled') await reconcileVisitsForContract(updated);
+        } catch (error) {
+            await loadAll();
+            throw error;
         }
     };
 
     const deleteContract = async (id: string) => {
+        const current = contracts.find(contract => contract.id === id);
+        if (!current) throw new Error('العقد غير موجود');
+        const today = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
         const linkedVisits = visits.filter(visit => visit.contractId === id);
-        setContracts(prev => prev.filter(c => c.id !== id));
-        setVisits(prev => prev.filter(visit => visit.contractId !== id));
-        await deleteRecord('jilco_maintenance_contracts', id);
-        await Promise.all(linkedVisits.map(visit => deleteRecord('jilco_maintenance_visits', visit.id)));
+        const hasHistory = linkedVisits.some(visit => !canReplaceMaintenanceVisit(visit, today))
+            || tickets.some(ticket => ticket.contractId === id);
+        try {
+            // Keep the contract available as the parent of historical work.
+            if (hasHistory && !await saveRecord('jilco_maintenance_contracts', id, { ...current, status: 'cancelled' })) {
+                throw new Error('تعذر أرشفة عقد الصيانة');
+            }
+            for (const visit of linkedVisits.filter(visit => canReplaceMaintenanceVisit(visit, today))) {
+                if (!await deleteRecord('jilco_maintenance_visits', visit.id)) throw new Error('تعذر إلغاء بعض مواعيد العقد. أعد المحاولة.');
+            }
+            if (!hasHistory && !await deleteRecord('jilco_maintenance_contracts', id)) throw new Error('تعذر حذف عقد الصيانة');
+        } catch (error) {
+            await loadAll();
+            throw error;
+        }
     };
 
     const saveTicketEvent = async (ticketId: string, type: TicketEventType, description: string, details: Partial<MaintenanceTicketEvent> = {}) => {
