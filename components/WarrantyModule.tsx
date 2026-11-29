@@ -57,6 +57,7 @@ export const WarrantyModule: React.FC = () => {
         projectName: '',
         location: '', // Use location field internally for filtering/display
         elevatorType: 'مصعد ركاب (Passenger)',
+        elevatorCount: 1,
         machineNumber: '',
         capacity: '630 كجم - 8 أشخاص',
         stops: '4 وقفات',
@@ -80,7 +81,8 @@ export const WarrantyModule: React.FC = () => {
             projectName: '',
             location: '',
             elevatorType: 'مصعد ركاب (Passenger)',
-            machineNumber: '',
+            elevatorCount: 1,
+        machineNumber: '',
             capacity: '630 كجم',
             stops: '4 وقفات',
             warrantyStartDate: today,
@@ -113,6 +115,9 @@ export const WarrantyModule: React.FC = () => {
 
     const handleSave = async () => {
         if (saving || readOnly) return;
+        if (!Number.isInteger(currentWarranty.elevatorCount ?? 1) || (currentWarranty.elevatorCount ?? 1) < 1) {
+            return setError(ui('أدخل عدد مصاعد صحيحًا أكبر من صفر', 'Enter a positive whole number of elevators'));
+        }
         if (!currentWarranty.customerName.trim()) return setError(ui('اسم العميل مطلوب', 'Customer name is required'));
         if (!warrantyEnd(currentWarranty.warrantyStartDate, currentWarranty.periodYears) ||
             !currentWarranty.warrantyEndDate || currentWarranty.warrantyEndDate < currentWarranty.warrantyStartDate) {
@@ -268,10 +273,40 @@ export const WarrantyModule: React.FC = () => {
                     <div className="space-y-2">
                         <h3 className="font-bold text-xs text-jilco-800 flex items-center gap-1.5 uppercase tracking-wide"><Award size={12} /> {ui('تفاصيل المصعد', 'Elevator details')}</h3>
                         <div className="grid grid-cols-2 gap-1.5">
-                            <label htmlFor="warranty-input-4" className="block text-xs">{ui('نوع المصعد', 'Elevator type')}<input id="warranty-input-4" readOnly={readOnly} title="Elevator Type" type="text" placeholder={ui('نوع المصعد', 'Elevator type')} value={currentWarranty.elevatorType} onChange={e => setCurrentWarranty({ ...currentWarranty, elevatorType: e.target.value })} className="w-full p-2 border rounded text-xs" /></label>
+                            <label htmlFor="warranty-select-elevatorType" className="block text-xs">{ui('نوع المصعد', 'Elevator type')}
+                                <select id="warranty-select-elevatorType" disabled={readOnly} value={currentWarranty.elevatorType}
+                                    onChange={event => setCurrentWarranty({ ...currentWarranty, elevatorType: event.target.value })}
+                                    className="w-full p-2 border rounded text-xs">
+                                    {Array.from(new Set([currentWarranty.elevatorType, ...["مصعد ركاب (Passenger)","مصعد بضائع (Goods)","مصعد مستشفى (Hospital)","مصعد بانورامي (Panoramic)","مصعد منزلي (Home)","مصعد طعام (Dumbwaiter)"]])).filter(Boolean).map(option => (
+                                        <option key={option} value={option}>{option}</option>
+                                    ))}
+                                </select>
+                            </label>
                             <label htmlFor="warranty-input-5" className="block text-xs">{ui('رقم الماكينة', 'Machine number')}<input id="warranty-input-5" readOnly={readOnly} title="Machine Number" type="text" placeholder={ui('رقم الماكينة', 'Machine number')} value={currentWarranty.machineNumber} onChange={e => setCurrentWarranty({ ...currentWarranty, machineNumber: e.target.value })} className="w-full p-2 border rounded text-xs" /></label>
-                            <label htmlFor="warranty-input-6" className="block text-xs">{ui('الحمولة', 'Capacity')}<input id="warranty-input-6" readOnly={readOnly} title="Capacity" type="text" placeholder={ui('الحمولة', 'Capacity')} value={currentWarranty.capacity} onChange={e => setCurrentWarranty({ ...currentWarranty, capacity: e.target.value })} className="w-full p-2 border rounded text-xs" /></label>
-                            <label htmlFor="warranty-input-7" className="block text-xs">{ui('عدد الوقفات', 'Stops')}<input id="warranty-input-7" readOnly={readOnly} title="Stops" type="text" placeholder={ui('عدد الوقفات', 'Stops')} value={currentWarranty.stops} onChange={e => setCurrentWarranty({ ...currentWarranty, stops: e.target.value })} className="w-full p-2 border rounded text-xs" /></label>
+                            <label htmlFor="warranty-select-capacity" className="block text-xs">{ui('الحمولة', 'Capacity')}
+                                <select id="warranty-select-capacity" disabled={readOnly} value={currentWarranty.capacity}
+                                    onChange={event => setCurrentWarranty({ ...currentWarranty, capacity: event.target.value })}
+                                    className="w-full p-2 border rounded text-xs">
+                                    {Array.from(new Set([currentWarranty.capacity, ...["100 كجم","250 كجم","320 كجم","450 كجم","630 كجم","800 كجم","1000 كجم","1275 كجم","1600 كجم","2000 كجم","2500 كجم","3000 كجم"]])).filter(Boolean).map(option => (
+                                        <option key={option} value={option}>{option}</option>
+                                    ))}
+                                </select>
+                            </label>
+                            <label htmlFor="warranty-elevator-count" className="block text-xs">{ui('عدد المصاعد', 'Number of elevators')}
+                                <input id="warranty-elevator-count" readOnly={readOnly} type="number" min={1} step={1}
+                                    value={currentWarranty.elevatorCount ?? 1}
+                                    onChange={event => setCurrentWarranty({ ...currentWarranty, elevatorCount: Number(event.target.value) })}
+                                    className="w-full p-2 border rounded text-xs" />
+                            </label>
+                            <label htmlFor="warranty-select-stops" className="block text-xs">{ui('عدد الوقفات', 'Stops')}
+                                <select id="warranty-select-stops" disabled={readOnly} value={currentWarranty.stops}
+                                    onChange={event => setCurrentWarranty({ ...currentWarranty, stops: event.target.value })}
+                                    className="w-full p-2 border rounded text-xs">
+                                    {Array.from(new Set([currentWarranty.stops, ...["2 وقفات","3 وقفات","4 وقفات","5 وقفات","6 وقفات","7 وقفات","8 وقفات","9 وقفات","10 وقفات","11 وقفات","12 وقفات","13 وقفات","14 وقفات","15 وقفات","16 وقفات","17 وقفات","18 وقفات","19 وقفات","20 وقفات","21 وقفات","22 وقفات","23 وقفات","24 وقفات","25 وقفات","26 وقفات","27 وقفات","28 وقفات","29 وقفات","30 وقفات","31 وقفات","32 وقفات","33 وقفات","34 وقفات","35 وقفات","36 وقفات","37 وقفات","38 وقفات","39 وقفات","40 وقفات","41 وقفات","42 وقفات","43 وقفات","44 وقفات","45 وقفات","46 وقفات","47 وقفات","48 وقفات","49 وقفات","50 وقفات","51 وقفات"]])).filter(Boolean).map(option => (
+                                        <option key={option} value={option}>{option}</option>
+                                    ))}
+                                </select>
+                            </label>
                         </div>
                     </div>
 
@@ -449,6 +484,7 @@ const CertificateContent: React.FC<{
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4,1fr)', gap: '2mm' }}>
                         {[
                             { label: 'نوع المصعد', value: currentWarranty.elevatorType },
+                            { label: 'عدد المصاعد', value: currentWarranty.elevatorCount ?? 1 },
                             { label: 'رقم الماكينة', value: currentWarranty.machineNumber || 'N/A' },
                             { label: 'الحمولة', value: currentWarranty.capacity },
                             { label: 'عدد الوقفات', value: currentWarranty.stops },

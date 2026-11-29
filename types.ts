@@ -151,6 +151,7 @@ export interface FinancialClaim {
 
 // --- WARRANTY SYSTEM TYPES ---
 export interface WarrantyData {
+    elevatorCount?: number;
     maintenanceYears?: number;
     machineYears?: number;
     installationYears?: number;
