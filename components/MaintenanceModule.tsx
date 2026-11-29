@@ -152,6 +152,7 @@ export const MaintenanceModule: React.FC = () => {
     </div>
   </div>
 
+<h3 class="section-title">بيانات المصعد والموقع</h3>
 <div class="info-box"><p>المشروع: ${escapeHtml(contract.projectName || '-')}</p><p>الموقع: ${escapeHtml(contract.location || '-')}</p><p>نوع المصعد: ${escapeHtml(contract.elevatorType || '-')}</p><p>رقم الماكينة: ${escapeHtml(contract.machineNumber || '-')}</p><p>الحمولة: ${escapeHtml(contract.capacity || '-')}</p><p>عدد الوقفات: ${escapeHtml(contract.stops || '-')}</p><p>عدد المصاعد: ${escapeHtml(contract.elevatorCount ?? 1)}</p></div>
   <h3 class="section-title">بنود وشروط العقد:</h3>
   <div class="terms">
@@ -226,6 +227,8 @@ export const MaintenanceModule: React.FC = () => {
     useEffect(() => {
         if (!showContractCreator) return;
         const previous = document.activeElement as HTMLElement | null;
+        const previousOverflow = document.body.style.overflow;
+        document.body.style.overflow = 'hidden';
         const dialog = contractDialog.current;
         dialog?.focus();
         const onKey = (event: KeyboardEvent) => {
@@ -242,7 +245,11 @@ export const MaintenanceModule: React.FC = () => {
             else if (!event.shiftKey && (document.activeElement === last || document.activeElement === dialog)) { event.preventDefault(); first.focus(); }
         };
         document.addEventListener('keydown', onKey);
-        return () => { document.removeEventListener('keydown', onKey); previous?.focus(); };
+        return () => {
+            document.removeEventListener('keydown', onKey);
+            document.body.style.overflow = previousOverflow;
+            previous?.focus();
+        };
     }, [showContractCreator]);
 
     // --- Ticket State ---
@@ -274,7 +281,7 @@ export const MaintenanceModule: React.FC = () => {
         setSavingContract(true);
         setContractError('');
         try {
-            const number = currentContract.number?.trim() || await cloudService.reserveMaintenanceNumber(new Date().getFullYear());
+            const number = currentContract.number?.trim() || await cloudService.reserveMaintenanceNumber(new Date().getFullYear(), currentContract.id || newContractIdentity().id);
             setCurrentContract(previous => ({ ...previous, number }));
             const savedContract = { ...currentContract, number };
             if (contracts.some(contract => contract.id === currentContract.id)) {
@@ -531,7 +538,7 @@ export const MaintenanceModule: React.FC = () => {
                 <span className="text-sm text-gray-500">{contracts.length} عقد إجمالًا</span>
                 <button className="text-sm text-jilco-700" onClick={() => { setSearchTerm(''); setContractFilter('all'); }}>مسح البحث والتصفية</button>
             </div>
-            <style>{"@media(max-width:639px){.maintenance-contract-table{min-width:0;display:block}.maintenance-contract-table thead{display:none}.maintenance-contract-table tbody{display:grid;gap:12px;padding:12px}.maintenance-contract-table tr{display:block;border:1px solid #e5e7eb;border-radius:12px;padding:8px}.maintenance-contract-table td{display:flex;justify-content:space-between;gap:12px;padding:8px}.maintenance-contract-table td[data-label]::before{content:attr(data-label);color:#6b7280;font-size:12px}}"}</style><div className="overflow-x-auto">
+            <style>{"@media(max-width:639px){.maintenance-contract-table{min-width:0;display:block}.maintenance-contract-table thead{display:none}.maintenance-contract-table tbody{display:grid;gap:12px;padding:12px}.maintenance-contract-table tr{display:block;border:1px solid #e5e7eb;border-radius:12px;padding:8px}.maintenance-contract-table td{display:flex;justify-content:space-between;gap:12px;padding:8px;overflow-wrap:anywhere}.maintenance-contract-table td[data-label=\"الإجراءات\"]{flex-wrap:wrap;justify-content:flex-end}.maintenance-contract-table td button{min-width:40px;min-height:40px}.maintenance-contract-table td[data-label]::before{content:attr(data-label);color:#6b7280;font-size:12px}}"}</style><div className="overflow-x-auto">
             <table className="maintenance-contract-table w-full min-w-[860px] text-sm text-right">
                 <thead className="bg-gray-100 text-gray-600">
                     <tr><th className="p-4">رقم العقد</th><th className="p-4">العميل</th><th className="p-4">من - إلى</th><th className="p-4">زيارات سنويًا</th><th className="p-4">القيمة (ر.س)</th><th className="p-4">الحالة</th><th className="p-4 text-center">الإجراءات</th></tr>
@@ -708,13 +715,15 @@ export const MaintenanceModule: React.FC = () => {
             {/* Contract Modal */}
             {showContractCreator && (
                 <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4 backdrop-blur-sm">
-                    <div ref={contractDialog} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="maintenance-contract-title" className="bg-white rounded-xl shadow-2xl w-full max-w-xl max-h-[88dvh] overflow-y-auto animate-in zoom-in-95">
-                        <div className="sticky top-0 z-10 bg-jilco-900 p-4 flex justify-between items-center text-white">
+                    <div ref={contractDialog} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="maintenance-contract-title" className="bg-white rounded-xl shadow-2xl w-full max-w-xl max-h-[92dvh] flex flex-col overflow-hidden animate-in zoom-in-95">
+                        <div className="shrink-0 bg-jilco-900 p-4 flex justify-between items-center gap-3 text-white">
                             <h2 id="maintenance-contract-title" className="text-xl font-bold flex items-center gap-2"><FileText /> {contracts.some(contract => contract.id === currentContract.id) ? 'تعديل عقد' : 'إنشاء عقد صيانة جديد'}</h2>
-                            <button title="إغلاق" onClick={closeContract} className="hover:bg-white/10 p-2 rounded-full"><Plus className="rotate-45" /></button>
+                            <button title="إغلاق" aria-label="إغلاق نافذة العقد" disabled={savingContract} onClick={closeContract} className="hover:bg-white/10 disabled:opacity-50 p-2 rounded-full"><Plus className="rotate-45" /></button>
                         </div>
-                        <fieldset disabled={savingContract} className="p-4 space-y-3">
+                        <fieldset disabled={savingContract} className="min-h-0 overflow-y-auto p-4 space-y-4">
+                            <legend className="sr-only">بيانات عقد الصيانة</legend>
                             {contractError && <p role="alert" className="text-sm text-red-700">{contractError}</p>}
+                            <h3 className="font-bold text-sm text-jilco-900 border-b pb-2">العميل ومرجع الضمان</h3>
                             <div>
                                 <label htmlFor="maintenance-contract-field-1" className="block text-xs font-bold text-gray-700 mb-1">العميل</label><select id="maintenance-contract-field-1" title="العميل" value={currentContract.customerId || ''} onChange={(e) => setCurrentContract({ ...currentContract, customerId: e.target.value, warrantyId: undefined, ...(currentContract.warrantyId ? { projectName: '', location: '', elevatorType: '', machineNumber: '', capacity: '', stops: '', elevatorCount: 1 } : {}) })} className="w-full p-3 border border-gray-200 rounded-xl font-bold text-sm outline-none focus:border-jilco-500">
                                     <option value="">-- اختر عميلاً مسجلاً --</option>
@@ -735,7 +744,7 @@ export const MaintenanceModule: React.FC = () => {
                                         projectName: warranty.projectName, location: warranty.location, elevatorType: warranty.elevatorType,
                                         machineNumber: warranty.machineNumber, capacity: warranty.capacity, stops: warranty.stops, elevatorCount: warranty.elevatorCount ?? 1 }));
                                 }}>
-                                    <option value="">اختر شهادة</option>
+                                    <option value="">اختر شهادة ضمان اختيارية</option>
                                     {warranties.filter(warranty => !currentContract.customerId || warranty.customerName?.trim().replace(/\s+/g, ' ') === customers.find(customer => customer.id === currentContract.customerId)?.fullName.trim().replace(/\s+/g, ' ')).map(warranty => <option key={warranty.id} value={warranty.id}>{warranty.certificateNumber} — {warranty.customerName}</option>)}
                                 </select>
                             </label>
@@ -747,23 +756,28 @@ export const MaintenanceModule: React.FC = () => {
 <label className="block text-xs font-bold">الحمولة<select className="w-full p-3 border rounded-xl" value={currentContract.capacity || ''} onChange={event => setCurrentContract({ ...currentContract, capacity: event.target.value })}><option value="">اختر</option>{Array.from(new Set([...["100 كجم","250 كجم","320 كجم","450 كجم","630 كجم","800 كجم","1000 كجم","1275 كجم","1600 كجم","2000 كجم","2500 كجم","3000 كجم"], currentContract.capacity])).filter(Boolean).map(option => <option key={option} value={option}>{option}</option>)}</select></label>
 <label className="block text-xs font-bold">عدد الوقفات<select className="w-full p-3 border rounded-xl" value={currentContract.stops || ''} onChange={event => setCurrentContract({ ...currentContract, stops: event.target.value })}><option value="">اختر</option>{Array.from(new Set([...["2 وقفات","3 وقفات","4 وقفات","5 وقفات","6 وقفات","7 وقفات","8 وقفات","9 وقفات","10 وقفات","11 وقفات","12 وقفات","13 وقفات","14 وقفات","15 وقفات","16 وقفات","17 وقفات","18 وقفات","19 وقفات","20 وقفات","21 وقفات","22 وقفات","23 وقفات","24 وقفات","25 وقفات","26 وقفات","27 وقفات","28 وقفات","29 وقفات","30 وقفات","31 وقفات","32 وقفات","33 وقفات","34 وقفات","35 وقفات","36 وقفات","37 وقفات","38 وقفات","39 وقفات","40 وقفات","41 وقفات","42 وقفات","43 وقفات","44 وقفات","45 وقفات","46 وقفات","47 وقفات","48 وقفات","49 وقفات","50 وقفات","51 وقفات"], currentContract.stops])).filter(Boolean).map(option => <option key={option} value={option}>{option}</option>)}</select></label>
 <label className="block text-xs font-bold">عدد المصاعد<input type="number" min={1} step={1} value={currentContract.elevatorCount ?? 1} onChange={event => setCurrentContract({ ...currentContract, elevatorCount: Number(event.target.value) })} className="w-full p-3 border rounded-xl" /></label></div>
-                            <div className="grid grid-cols-2 gap-4">
+                            <h3 className="font-bold text-sm text-jilco-900 border-b pb-2">المدة والقيمة والزيارات</h3>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                                 <div><label htmlFor="maintenance-contract-field-2" className="block text-xs font-bold text-gray-700 mb-1">رقم العقد</label><input id="maintenance-contract-field-2" readOnly title="رقم العقد" type="text" placeholder="يُخصّص تلقائيًا عند الحفظ" value={currentContract.number} onChange={e => setCurrentContract({ ...currentContract, number: e.target.value })} className="w-full p-3 border rounded-xl font-mono text-sm" /></div>
                                 <div><label htmlFor="maintenance-contract-field-3" className="block text-xs font-bold text-gray-700 mb-1">حالة العقد</label><select id="maintenance-contract-field-3" title="حالة العقد" value={currentContract.status} onChange={e => setCurrentContract({ ...currentContract, status: e.target.value as any })} className="w-full p-3 border rounded-xl text-sm font-bold"><option value="active">ساري</option><option value="expired">منتهي</option><option value="cancelled">ملغي</option></select></div>
                             </div>
-                            <div className="grid grid-cols-2 gap-4">
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                                 <div><label htmlFor="maintenance-contract-field-4" className="block text-xs font-bold text-gray-700 mb-1">تاريخ البداية</label><input id="maintenance-contract-field-4" title="تاريخ البداية" type="date" placeholder="تاريخ البداية" value={currentContract.startDate} onChange={e => setCurrentContract({ ...currentContract, startDate: e.target.value })} className="w-full p-3 border rounded-xl text-sm" /></div>
                                 <div><label htmlFor="maintenance-contract-field-5" className="block text-xs font-bold text-gray-700 mb-1">تاريخ الانتهاء</label><input id="maintenance-contract-field-5" title="تاريخ الانتهاء" type="date" placeholder="تاريخ الانتهاء" value={currentContract.endDate} onChange={e => setCurrentContract({ ...currentContract, endDate: e.target.value })} className="w-full p-3 border rounded-xl text-sm" /></div>
                             </div>
-                            <div className="grid grid-cols-2 gap-4">
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                                 <div><label htmlFor="maintenance-contract-field-6" className="block text-xs font-bold text-gray-700 mb-1">عدد الزيارات السنوية (روتينية)</label><input id="maintenance-contract-field-6" title="عدد الزيارات السنوية" type="number" placeholder="عدد الزيارات" min="1" max="366" step="1" value={currentContract.visitsPerYear} onChange={e => setCurrentContract({ ...currentContract, visitsPerYear: Number(e.target.value) })} className="w-full p-3 border rounded-xl text-sm font-bold" /></div>
                                 <div><label htmlFor="maintenance-contract-field-7" className="block text-xs font-bold text-gray-700 mb-1">قيمة العقد قبل الضريبة (﷼)</label><input id="maintenance-contract-field-7" title="قيمة العقد" type="number" min="0.01" step="0.01" placeholder="قيمة العقد" value={currentContract.amount} onChange={e => setCurrentContract({ ...currentContract, amount: parseFloat(e.target.value) || 0 })} className="w-full p-3 border rounded-xl font-black text-green-700 text-lg" /></div>
                             </div>
                             <div>
                                 <label htmlFor="maintenance-contract-field-8" className="block text-xs font-bold text-gray-700 mb-1">ملاحظات العقد</label><textarea id="maintenance-contract-field-8" title="ملاحظات العقد" value={currentContract.notes || ''} onChange={e => setCurrentContract({ ...currentContract, notes: e.target.value })} className="w-full p-3 border rounded-xl text-sm h-24 resize-none" placeholder="اكتب أي ملاحظات أو شروط خاصة..."></textarea>
                             </div>
-                            <button disabled={savingContract} onClick={handleSaveContract} className="sticky bottom-0 w-full bg-jilco-600 hover:bg-jilco-700 disabled:opacity-50 disabled:cursor-wait text-white font-bold py-3.5 rounded-xl shadow-lg transition-all active:scale-95">{savingContract ? 'جارٍ حفظ العقد...' : 'حفظ بيانات العقد'}</button>
+
                         </fieldset>
+                        <div className="shrink-0 border-t bg-white p-4 flex gap-3">
+                            <button disabled={savingContract} onClick={closeContract} className="px-4 py-3 border rounded-xl font-bold text-sm disabled:opacity-50">إلغاء</button>
+                            <button disabled={savingContract} onClick={handleSaveContract} className="w-full bg-jilco-600 hover:bg-jilco-700 disabled:opacity-50 disabled:cursor-wait text-white font-bold py-3.5 rounded-xl shadow-lg transition-all active:scale-95">{savingContract ? 'جارٍ حفظ العقد...' : 'حفظ بيانات العقد'}</button>
+                        </div>
                     </div>
                 </div>
             )}

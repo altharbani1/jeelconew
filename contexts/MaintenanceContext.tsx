@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useState, ReactNode } from 'react';
 import { MaintenanceContract, MaintenanceTicket, MaintenanceTicketEvent, MaintenanceVisit, MaintenancePartUsage, TicketEventType } from '../types';
 import { maintenanceVisitDates, canReplaceMaintenanceVisit } from '../lib/maintenanceSchedule';
+import { cloudService } from '../services/cloudService';
 import { useCloudSync } from '../lib/useCloudSync';
 
 interface MaintenanceContextType {
@@ -93,17 +94,14 @@ export const MaintenanceProvider: React.FC<{ children: ReactNode }> = ({ childre
                 : { id, contractId: contract.id, scheduledDate, sequenceNumber: index + 1,
                     recurrenceKey: contract.id + ':' + (index + 1), visitType: 'preventive',
                     plannedDurationMinutes: 60, priority: 'medium', status: 'pending', workOrderStatus: 'not_started' };
-            if (!await saveRecord('jilco_maintenance_visits', next.id, next)) {
-                throw new Error('حُفظ العقد، لكن لم تكتمل جدولة الزيارات. أعد حفظ العقد لإكمال الجدولة.');
-            }
+            await cloudService.reconcileMaintenanceVisit(next.id, current || null, next);
         }
         for (const visit of existing) {
             if (!retained.has(visit.id) && canReplaceMaintenanceVisit(visit, today)) {
-                if (!await deleteRecord('jilco_maintenance_visits', visit.id)) {
-                    throw new Error('حُفظ العقد، لكن تعذر حذف موعد زائد. أعد حفظ العقد لإكمال الجدولة.');
-                }
+                await cloudService.reconcileMaintenanceVisit(visit.id, visit, null);
             }
         }
+        await loadAll();
     };
 
     const validateContract = (contract: MaintenanceContract) => {
@@ -155,7 +153,7 @@ export const MaintenanceProvider: React.FC<{ children: ReactNode }> = ({ childre
                 throw new Error('تعذر أرشفة عقد الصيانة');
             }
             for (const visit of linkedVisits.filter(visit => canReplaceMaintenanceVisit(visit, today))) {
-                if (!await deleteRecord('jilco_maintenance_visits', visit.id)) throw new Error('تعذر إلغاء بعض مواعيد العقد. أعد المحاولة.');
+                await cloudService.reconcileMaintenanceVisit(visit.id, visit, null);
             }
             if (!hasHistory && !await deleteRecord('jilco_maintenance_contracts', id)) throw new Error('تعذر حذف عقد الصيانة');
         } catch (error) {

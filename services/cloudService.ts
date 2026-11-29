@@ -177,8 +177,15 @@ export const cloudService = {
     }
   },
 
-  async reserveMaintenanceNumber(year: number): Promise<string> {
-    const { data, error } = await supabase.rpc('reserve_maintenance_number', { p_year: year });
+  async reconcileMaintenanceVisit(id: string, expected: unknown, replacement: unknown): Promise<void> {
+    const { error } = await supabase.rpc('reconcile_maintenance_visit', {
+      p_id: id, p_expected: expected, p_replacement: replacement
+    });
+    if (error) throw error;
+  },
+
+  async reserveMaintenanceNumber(year: number, draftId: string): Promise<string> {
+    const { data, error } = await supabase.rpc('reserve_maintenance_number_for_draft', { p_year: year, p_draft_id: draftId });
     if (error) throw error;
     if (typeof data !== 'string' || !/^MC-\d{2}-\d{5,}$/.test(data)) throw new Error('Invalid maintenance contract number');
     return data;
