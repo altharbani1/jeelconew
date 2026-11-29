@@ -89,6 +89,7 @@ export const MaintenanceProvider: React.FC<{ children: ReactNode }> = ({ childre
             const current = existing.find(visit => visit.id === id || visit.sequenceNumber === index + 1);
             if (current) retained.add(current.id);
             if (current && !canReplaceMaintenanceVisit(current, today)) continue;
+            if (current?.scheduledDate === scheduledDate) continue;
             const next: MaintenanceVisit = current
                 ? { ...current, scheduledDate }
                 : { id, contractId: contract.id, scheduledDate, sequenceNumber: index + 1,

@@ -267,7 +267,8 @@ export const MaintenanceModule: React.FC = () => {
     const technicians = employees.filter(isMaintenanceTechnician);
 
     const handleSaveContract = async () => {
-        if (savingContract || !hasPermission('manage_maintenance_schedule')) return;
+        if (savingContract) return;
+        if (!hasPermission('manage_maintenance_schedule')) { setContractError('لا يملك حسابك صلاحية إدارة عقود وجدولة الصيانة.'); return; }
         const fail = (message: string) => setContractError(message);
         if (!Number.isInteger(currentContract.elevatorCount ?? 1) || (currentContract.elevatorCount ?? 1) < 1) return fail('أدخل عدد مصاعد صحيحًا موجبًا');
         if (!customers.some(customer => customer.id === currentContract.customerId)) return fail('اختر عميلًا مسجلًا');
@@ -292,7 +293,10 @@ export const MaintenanceModule: React.FC = () => {
             }
             setShowContractCreator(false);
         } catch (error) {
-            setContractError(error instanceof Error ? error.message : 'تعذر حفظ العقد. أعد المحاولة.');
+            const details = error as { message?: string; code?: string };
+            setContractError(details?.code === 'PGRST202'
+                ? 'إجراء الحفظ غير متاح في قاعدة البيانات. طبّق ترحيل إصلاح حفظ الصيانة ثم حدّث الصفحة.'
+                : details?.message || 'تعذر حفظ العقد. تحقق من الاتصال ثم أعد المحاولة.');
         } finally {
             setSavingContract(false);
         }
@@ -723,7 +727,7 @@ export const MaintenanceModule: React.FC = () => {
                         </div>
                         <fieldset disabled={savingContract} className="flex-1 min-h-0 min-w-0 w-full overflow-y-auto overflow-x-hidden bg-slate-50 p-4 sm:p-5 space-y-4">
                             <legend className="sr-only">بيانات عقد الصيانة</legend>
-                            {contractError && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-bold text-red-800">{contractError}</p>}
+                            
                             <section aria-labelledby="contract-customer-heading" className="rounded-2xl border border-gray-200 bg-white p-4 sm:p-5 space-y-4"><h3 id="contract-customer-heading" className="font-bold text-sm text-jilco-900">العميل وشهادة الضمان</h3><div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                             <div>
                                 <label htmlFor="maintenance-contract-field-1" className="block text-xs font-bold text-gray-700 mb-1">العميل</label><select id="maintenance-contract-field-1" title="العميل" value={currentContract.customerId || ''} onChange={(e) => setCurrentContract({ ...currentContract, customerId: e.target.value, warrantyId: undefined, ...(currentContract.warrantyId ? { projectName: '', location: '', elevatorType: '', machineNumber: '', capacity: '', stops: '', elevatorCount: 1 } : {}) })} className="w-full p-3 border border-gray-200 rounded-xl font-bold text-sm outline-none focus:border-jilco-500">
@@ -776,6 +780,7 @@ export const MaintenanceModule: React.FC = () => {
 
                             </section>
                         </fieldset>
+                        {contractError && <p role="alert" className="shrink-0 border-t border-red-200 bg-red-50 px-4 py-3 text-sm font-bold text-red-800">{contractError}</p>}
                         <div className="shrink-0 border-t border-gray-200 bg-white px-4 py-3 sm:px-5 flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
                             <button disabled={savingContract} onClick={closeContract} className="px-6 py-3 border border-gray-300 rounded-xl font-bold text-sm hover:bg-gray-50 disabled:opacity-50">إلغاء</button>
                             <button disabled={savingContract} onClick={handleSaveContract} className="w-full sm:w-auto sm:min-w-48 px-6 bg-jilco-600 hover:bg-jilco-700 disabled:opacity-50 disabled:cursor-wait text-white font-bold py-3.5 rounded-xl shadow-lg transition-all active:scale-95">{savingContract ? 'جارٍ حفظ العقد...' : 'حفظ بيانات العقد'}</button>
