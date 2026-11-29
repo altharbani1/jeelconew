@@ -815,7 +815,7 @@ export const cloudService = {
             updated_at: new Date().toISOString()
           },
           { onConflict: 'collection, record_id' }
-        );
+        ).abortSignal(AbortSignal.timeout(20000));
 
       if (error) {
         console.error(`Supabase Upsert Error in ${collection}:`, error);

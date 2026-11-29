@@ -102,7 +102,7 @@ export const MaintenanceProvider: React.FC<{ children: ReactNode }> = ({ childre
                 await cloudService.reconcileMaintenanceVisit(visit.id, visit, null);
             }
         }
-        await loadAll();
+        void loadAll().catch(error => console.error('Maintenance refresh failed', error));
     };
 
     const validateContract = (contract: MaintenanceContract) => {
@@ -121,7 +121,7 @@ export const MaintenanceProvider: React.FC<{ children: ReactNode }> = ({ childre
             if (!await saveRecord('jilco_maintenance_contracts', contract.id, contract)) throw new Error('تعذر حفظ عقد الصيانة');
             await reconcileVisitsForContract(contract);
         } catch (error) {
-            await loadAll();
+            void loadAll().catch(error => console.error('Maintenance refresh failed', error));
             throw error;
         }
     };
@@ -136,7 +136,7 @@ export const MaintenanceProvider: React.FC<{ children: ReactNode }> = ({ childre
             // Reconciliation is repeatable even after a previously interrupted save.
             await reconcileVisitsForContract(updated);
         } catch (error) {
-            await loadAll();
+            void loadAll().catch(error => console.error('Maintenance refresh failed', error));
             throw error;
         }
     };
@@ -158,7 +158,7 @@ export const MaintenanceProvider: React.FC<{ children: ReactNode }> = ({ childre
             }
             if (!hasHistory && !await deleteRecord('jilco_maintenance_contracts', id)) throw new Error('تعذر حذف عقد الصيانة');
         } catch (error) {
-            await loadAll();
+            void loadAll().catch(error => console.error('Maintenance refresh failed', error));
             throw error;
         }
     };
