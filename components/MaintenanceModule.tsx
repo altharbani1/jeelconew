@@ -216,7 +216,7 @@ export const MaintenanceModule: React.FC = () => {
     const technicians = employees.filter(isMaintenanceTechnician);
 
     const handleSaveContract = async () => {
-        if (savingContract) return;
+        if (savingContract || !hasPermission('manage_maintenance_schedule')) return;
         const fail = (message: string) => setContractError(message);
         if (!Number.isInteger(currentContract.elevatorCount ?? 1) || (currentContract.elevatorCount ?? 1) < 1) return fail('أدخل عدد مصاعد صحيحًا موجبًا');
         if (!customers.some(customer => customer.id === currentContract.customerId)) return fail('اختر عميلًا مسجلًا');
@@ -464,7 +464,7 @@ export const MaintenanceModule: React.FC = () => {
 
     const renderContracts = () => (
         <div className="bg-white rounded-2xl shadow-sm border border-gray-200 overflow-hidden animate-fade-in">
-            <div className="p-4 border-b border-gray-100 flex justify-between items-center bg-gray-50">
+            <div className="p-4 border-b border-gray-100 flex flex-wrap gap-3 justify-between items-center bg-gray-50">
                 <div className="relative w-64">
                     <Search className="absolute right-3 top-2.5 text-gray-400" size={18} />
                     <input title="بحث باسم العميل او رقم العقد" type="text" placeholder="بحث باسم العميل او رقم العقد..." value={searchTerm} onChange={e => setSearchTerm(e.target.value)} className="w-full pr-10 pl-4 py-2 border border-gray-200 rounded-lg text-sm focus:ring-2 focus:ring-jilco-500 outline-none" />
@@ -484,7 +484,7 @@ export const MaintenanceModule: React.FC = () => {
             <div className="overflow-x-auto">
             <table className="w-full min-w-[860px] text-sm text-right">
                 <thead className="bg-gray-100 text-gray-600">
-                    <tr><th className="p-4">رقم العقد</th><th className="p-4">العميل</th><th className="p-4">من - إلى</th><th className="p-4">عدد الزيارات</th><th className="p-4">القيمة (ر.س)</th><th className="p-4">الحالة</th><th className="p-4 text-center">الإجراءات</th></tr>
+                    <tr><th className="p-4">رقم العقد</th><th className="p-4">العميل</th><th className="p-4">من - إلى</th><th className="p-4">زيارات سنويًا</th><th className="p-4">القيمة (ر.س)</th><th className="p-4">الحالة</th><th className="p-4 text-center">الإجراءات</th></tr>
                 </thead>
                 <tbody className="divide-y divide-gray-100">
                     {contracts.filter(c => c.number.includes(searchTerm) || getCustomerName(c.customerId).includes(searchTerm)).map(contract => (
@@ -494,7 +494,7 @@ export const MaintenanceModule: React.FC = () => {
                             <td className="p-4 text-xs font-mono">{contract.startDate} / {contract.endDate}</td>
                             <td className="p-4 text-center font-bold">{contract.visitsPerYear}</td>
                             <td className="p-4 font-black text-green-700">{contract.amount.toLocaleString()}</td>
-                            <td className="p-4"><span className={`px-2 py-1 rounded text-[10px] font-bold ${contract.status === 'active' ? 'bg-green-100 text-green-700' : contract.status === 'expired' ? 'bg-red-100 text-red-700' : 'bg-gray-100 text-gray-700'}`}>{contract.status === 'active' ? 'ساري' : contract.status === 'expired' ? 'منتهي' : 'ملغي'}</span></td>
+                            <td className="p-4"><span className={`px-2 py-1 rounded text-[10px] font-bold ${contract.status === 'active' ? 'bg-green-100 text-green-700' : contract.status === 'expired' ? 'bg-red-100 text-red-700' : 'bg-gray-100 text-gray-700'}`}>{contract.status === 'cancelled' ? 'ملغي' : contract.endDate < new Date().toLocaleDateString('en-CA') ? 'منتهي' : contract.startDate > new Date().toLocaleDateString('en-CA') ? 'لم يبدأ' : 'ساري'}</span></td>
                             <td className="p-4 flex gap-2 justify-center">
                                 <button onClick={() => setSelectedContractForVisits(contract.id)} className="p-1.5 text-purple-600 hover:bg-purple-50 rounded" title="جدول الزيارات"><Calendar size={16} /></button>
                                 <button onClick={() => handlePrintContract(contract as MaintenanceContract)} className="p-1.5 text-gray-600 hover:bg-gray-50 rounded" title="طباعة العقد"><Printer size={16} /></button>
@@ -503,7 +503,7 @@ export const MaintenanceModule: React.FC = () => {
                             </td>
                         </tr>
                     ))}
-                    {contracts.length === 0 && <tr><td colSpan={7} className="p-8 text-center text-gray-400">لا توجد عقود صيانة مسجلة حالياً</td></tr>}
+                    {contracts.filter(c => c.number.includes(searchTerm) || getCustomerName(c.customerId).includes(searchTerm)).length === 0 && <tr><td colSpan={7} className="p-8 text-center text-gray-400">لا توجد عقود مطابقة للبحث</td></tr>}
                 </tbody>
             </table>
             </div>
@@ -667,7 +667,7 @@ export const MaintenanceModule: React.FC = () => {
                             {contractError && <p role="alert" className="text-sm text-red-700">{contractError}</p>}
                             <div>
                                 <label className="block text-xs font-bold text-gray-700 mb-1">العميل</label>
-                                <select title="العميل" value={currentContract.customerId || ''} onChange={(e) => setCurrentContract({ ...currentContract, customerId: e.target.value, warrantyId: undefined })} className="w-full p-3 border border-gray-200 rounded-xl font-bold text-sm outline-none focus:border-jilco-500">
+                                <select title="العميل" value={currentContract.customerId || ''} onChange={(e) => setCurrentContract({ ...currentContract, customerId: e.target.value, warrantyId: undefined, ...(currentContract.warrantyId ? { projectName: '', location: '', elevatorType: '', machineNumber: '', capacity: '', stops: '', elevatorCount: 1 } : {}) })} className="w-full p-3 border border-gray-200 rounded-xl font-bold text-sm outline-none focus:border-jilco-500">
                                     <option value="">-- اختر عميلاً مسجلاً --</option>
                                     {customers.map(c => <option key={c.id} value={c.id}>{c.fullName}</option>)}
                                 </select>
@@ -708,7 +708,7 @@ export const MaintenanceModule: React.FC = () => {
                             </div>
                             <div className="grid grid-cols-2 gap-4">
                                 <div><label className="block text-xs font-bold text-gray-700 mb-1">عدد الزيارات السنوية (روتينية)</label><input title="عدد الزيارات السنوية" type="number" placeholder="عدد الزيارات" min="1" max="366" step="1" value={currentContract.visitsPerYear} onChange={e => setCurrentContract({ ...currentContract, visitsPerYear: Number(e.target.value) })} className="w-full p-3 border rounded-xl text-sm font-bold" /></div>
-                                <div><label className="block text-xs font-bold text-gray-700 mb-1">قيمة العقد (﷼)</label><input title="قيمة العقد" type="number" min="0.01" step="0.01" placeholder="قيمة العقد" value={currentContract.amount} onChange={e => setCurrentContract({ ...currentContract, amount: parseFloat(e.target.value) || 0 })} className="w-full p-3 border rounded-xl font-black text-green-700 text-lg" /></div>
+                                <div><label className="block text-xs font-bold text-gray-700 mb-1">قيمة العقد قبل الضريبة (﷼)</label><input title="قيمة العقد" type="number" min="0.01" step="0.01" placeholder="قيمة العقد" value={currentContract.amount} onChange={e => setCurrentContract({ ...currentContract, amount: parseFloat(e.target.value) || 0 })} className="w-full p-3 border rounded-xl font-black text-green-700 text-lg" /></div>
                             </div>
                             <div>
                                 <label className="block text-xs font-bold text-gray-700 mb-1">ملاحظات العقد</label>

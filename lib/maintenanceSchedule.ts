@@ -33,6 +33,7 @@ export const maintenanceVisitDates = (contract: Pick<MaintenanceContract, 'start
 };
 
 export const canReplaceMaintenanceVisit = (visit: MaintenanceVisit, today: string) =>
-    (visit.status === 'pending' || visit.status === 'rescheduled')
+    !visit.ticketId
+    && (visit.status === 'pending' || visit.status === 'rescheduled')
     && (!visit.workOrderStatus || visit.workOrderStatus === 'not_started')
     && visit.scheduledDate >= today;

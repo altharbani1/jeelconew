@@ -80,8 +80,8 @@ export const MaintenanceProvider: React.FC<{ children: ReactNode }> = ({ childre
 
     const reconcileVisitsForContract = async (contract: MaintenanceContract) => {
         const today = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
-        const existing = visits.filter(visit => visit.contractId === contract.id && !visit.ticketId && (!visit.visitType || visit.visitType === 'preventive'));
-        const targets = maintenanceVisitDates(contract);
+        const existing = visits.filter(visit => visit.contractId === contract.id);
+        const targets = contract.status === 'cancelled' ? [] : maintenanceVisitDates(contract);
         const retained = new Set<string>();
         for (const [index, scheduledDate] of targets.entries()) {
             const id = 'VISIT-' + contract.id + '-' + (index + 1);
@@ -135,7 +135,7 @@ export const MaintenanceProvider: React.FC<{ children: ReactNode }> = ({ childre
         try {
             if (!await saveRecord('jilco_maintenance_contracts', id, updated)) throw new Error('تعذر تحديث عقد الصيانة');
             // Reconciliation is repeatable even after a previously interrupted save.
-            if (updated.status !== 'cancelled') await reconcileVisitsForContract(updated);
+            await reconcileVisitsForContract(updated);
         } catch (error) {
             await loadAll();
             throw error;
