@@ -420,7 +420,7 @@ export const cloudService = {
             if (payload.eventType === 'DELETE' && payload.old) {
                 onUpdate({ eventType: 'DELETE', old: { record_id: payload.old.legacy_id || payload.old.id } });
             } else if (payload.new && payload.new.legacy_id) {
-                const quoteAll = await cloudService.loadCollection('jilco_quotes_archive');
+                const quoteAll = await cloudService.loadCollection('jilco_quotes_archive', payload.new.legacy_id);
                 const fullQuoteData = quoteAll?.find((q:any) => q.record_id === payload.new.legacy_id);
                 if (fullQuoteData) {
                     onUpdate({ eventType: payload.eventType, new: fullQuoteData });
@@ -464,7 +464,7 @@ export const cloudService = {
   },
 
   // 10. تحميل مجموعة كاملة (مثل: جميع عروض الأسعار)
-  async loadCollection(collection: string) {
+  async loadCollection(collection: string, quoteLegacyId?: string) {
     try {
       if (collection === 'jilco_customers') {
         const { data, error } = await supabase.from('customers').select('*');
@@ -489,7 +489,9 @@ export const cloudService = {
       }
 
       if (collection === 'jilco_quotes_archive') {
-         const { data: quotes, error: qErr } = await supabase.from('quotes').select('*, quote_items(*), quote_specs(*)');
+         let query = supabase.from('quotes').select('*, quote_items(*), quote_specs(*)');
+         if (quoteLegacyId) query = query.eq('legacy_id', quoteLegacyId);
+         const { data: quotes, error: qErr } = await query;
          if (qErr) throw qErr;
          return (quotes || []).map((row: any) => ({
              record_id: row.legacy_id || row.id,
@@ -1010,15 +1012,20 @@ export const cloudService = {
           .select('record_id, data')
           .eq('collection', 'jilco_quotes_archive');
         
-        if (error || !data) return false;
+        if (error || !data) throw error || new Error('تعذر قراءة عروض الأسعار القديمة');
 
         let migrated = 0;
+        const failed: string[] = [];
         for (const row of data) {
-           await this.saveRecord('jilco_quotes_archive', row.record_id, row.data);
-           migrated++;
+           const saved = await this.saveRecord('jilco_quotes_archive', row.record_id, row.data);
+           if (saved) migrated++;
+           else failed.push(String(row.data?.details?.number || row.record_id));
         }
-        return migrated;
-      } catch { return -1; }
+        return { migrated, failed };
+      } catch (error) {
+        console.error('Failed to migrate legacy quotes', error);
+        throw error;
+      }
   },
 
   // 15. Data Migration Tool for Contracts

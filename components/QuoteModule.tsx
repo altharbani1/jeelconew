@@ -103,8 +103,10 @@ export const QuoteModule: React.FC = () => {
     const { config: globalConfig } = useData();
     const [viewMode, setViewMode] = useState<'list' | 'editor'>('list');
     const [searchTerm, setSearchTerm] = useState('');
+    const [archivePage, setArchivePage] = useState(1);
     const [currentQuoteId, setCurrentQuoteId] = useState<string | null>(null);
     const [items, setItems] = useState<QuoteItem[]>([]);
+    const [itemError, setItemError] = useState<{ index: number; message: string } | null>(null);
     const [details, setDetails] = useState<QuoteDetails>({
         number: '', date: '', customerName: '', customerAddress: '', projectName: '', validity: '', taxRate: 15, warrantyInstallation: '2', warrantyMotor: '5',
         paymentTerms: [],
@@ -129,7 +131,9 @@ export const QuoteModule: React.FC = () => {
     }, [globalConfig]);
 
     const handleCreateNew = () => {
+        setItemError(null);
         setItems([]);
+        setTechSpecs({ elevatorType: '', capacity: '', speed: '', stops: '', driveType: '', controlSystem: '', powerSupply: '', cabin: '', doors: '', externalDoors: '', machineRoom: '', rails: '', ropes: '', safety: '', emergency: '' });
         const currentYear = new Date().getFullYear();
         const quoteNumberPattern = new RegExp(`^Q-${currentYear}-(\\d+)$`);
         const nextQuoteSequence = quotes.reduce((max, quote) => {
@@ -164,28 +168,18 @@ export const QuoteModule: React.FC = () => {
     };
 
     const handleEdit = (quote: SavedQuote) => {
-        const termsAndConditions = (quote.details.termsAndConditions || DEFAULT_TERMS)
-            .replace('1. مدة صلاحية هذا العرض (15) يوماً من تاريخه.', '1. مدة صلاحية هذا العرض وفق المدة الموضحة في بيانات العرض.');
-        const handoverAndWarranty = (quote.details.handoverAndWarranty || DEFAULT_HANDOVER)
-            .replace('4. مدة الضمان والصيانة المجانية (عامين) من تاريخ تسليم المصعد شاملاً قطع الغيار ضد عيوب الصنع بواقع زيارة كل شهرين.', '4. مدة ضمان أعمال التركيب وفق المدة الموضحة في بيانات العرض. وتُحدد مدة الصيانة المجانية وتغطية قطع الغيار في العقد النهائي.');
         setCurrentQuoteId(quote.id);
+        setItemError(null);
         setItems(Array.isArray(quote.items) ? quote.items : []);
         setDetails({
             ...quote.details,
-            termsAndConditions,
-            features: quote.details.features || DEFAULT_FEATURES,
-            handoverAndWarranty,
-            firstPartyObligations: quote.details.firstPartyObligations || DEFAULT_FIRST_PARTY,
-            secondPartyObligations: quote.details.secondPartyObligations || DEFAULT_SECOND_PARTY,
-            worksDuration: quote.details.worksDuration || DEFAULT_DURATION,
-            paymentTerms: quote.details.paymentTerms && quote.details.paymentTerms.length > 0
-                ? quote.details.paymentTerms
-                : [
-                    { name: 'الدفعة الأولى (عند توقيع العقد)', percentage: 40 },
-                    { name: 'الدفعة الثانية (عند تركيب السكك والأبواب)', percentage: 30 },
-                    { name: 'الدفعة الثالثة (قبل تركيب الكهرباء والمحرك)', percentage: 20 },
-                    { name: 'الدفعة الرابعة (عند التسليم والتشغيل)', percentage: 10 }
-                ]
+            termsAndConditions: quote.details.termsAndConditions ?? '',
+            features: quote.details.features ?? [],
+            handoverAndWarranty: quote.details.handoverAndWarranty ?? '',
+            firstPartyObligations: quote.details.firstPartyObligations ?? '',
+            secondPartyObligations: quote.details.secondPartyObligations ?? '',
+            worksDuration: quote.details.worksDuration ?? '',
+            paymentTerms: Array.isArray(quote.details.paymentTerms) ? quote.details.paymentTerms : []
         });
         setTechSpecs(quote.techSpecs || {
             elevatorType: '', capacity: '', speed: '', stops: '', driveType: '', controlSystem: '', powerSupply: '', cabin: '', doors: '', externalDoors: '', machineRoom: '', rails: '', ropes: '', safety: '', emergency: ''
@@ -207,14 +201,21 @@ export const QuoteModule: React.FC = () => {
             alert('أضف بنداً واحداً على الأقل قبل حفظ العرض.');
             return;
         }
-        if (items.some(item => !item.description?.trim()
+        const invalidItemIndex = items.findIndex(item => !item.description?.trim()
             || !Number.isInteger(item.quantity) || item.quantity <= 0
             || !Number.isFinite(item.unitPrice) || item.unitPrice < 0
             || !Number.isFinite(item.total) || item.total < 0
-            || Math.abs(item.total - item.quantity * item.unitPrice) > 0.01)) {
-            alert('راجع البنود؛ يجب أن يحتوي كل بند على وصف وكمية موجبة وسعر وإجمالي صحيحين.');
+            || Math.abs(item.total - item.quantity * item.unitPrice) > 0.01);
+        if (invalidItemIndex >= 0) {
+            const item = items[invalidItemIndex];
+            const message = !item.description?.trim() ? 'أدخل وصف البند.'
+                : !Number.isInteger(item.quantity) || item.quantity <= 0 ? 'أدخل كمية صحيحة أكبر من صفر.'
+                : !Number.isFinite(item.unitPrice) || item.unitPrice < 0 ? 'أدخل سعراً صحيحاً غير سالب.'
+                : 'راجع إجمالي البند والسعر والكمية.';
+            setItemError({ index: invalidItemIndex, message });
             return;
         }
+        setItemError(null);
         if (!Number.isFinite(details.taxRate) || details.taxRate < 0 || details.taxRate > 100) {
             alert('أدخل نسبة ضريبة صحيحة بين 0 و100%.');
             return;
@@ -258,6 +259,14 @@ export const QuoteModule: React.FC = () => {
         }
     };
 
+    const search = searchTerm.trim().toLocaleLowerCase();
+    const filteredQuotes = quotes.filter(quote => !search || [quote.details?.number, quote.details?.customerName, quote.details?.projectName]
+        .some(value => String(value || '').toLocaleLowerCase().includes(search)));
+    const pageSize = 25;
+    const pageCount = Math.max(1, Math.ceil(filteredQuotes.length / pageSize));
+    const currentPage = Math.min(archivePage, pageCount);
+    const visibleQuotes = filteredQuotes.slice((currentPage - 1) * pageSize, currentPage * pageSize);
+
     if (viewMode === 'list') {
         return (
             <div className="flex-1 bg-gray-100 p-8 overflow-auto h-full animate-fade-in">
@@ -270,10 +279,17 @@ export const QuoteModule: React.FC = () => {
                         <div className="flex items-center gap-3">
                             <button onClick={async () => {
                                 if(window.confirm('هل أنت متأكد من ترحيل العروض من قاعدة البيانات القديمة للجديدة؟')) {
-                                    import('../services/cloudService').then(async m => {
-                                        const count = await m.cloudService.migrateLegacyQuotes();
-                                        alert(`✅ تم ترحيل ${count} عرض سعر بنجاح للجدول الجديد! يرجى تحديث الصفحة.`);
-                                    });
+                                    try {
+                                        const { cloudService } = await import('../services/cloudService');
+                                        const { migrated, failed } = await cloudService.migrateLegacyQuotes();
+                                        if (failed.length > 0) {
+                                            alert(`تم ترحيل ${migrated} عرض. تعذر ترحيل العروض التالية: ${failed.join('، ')}. تحقق من بياناتها ثم أعد المحاولة.`);
+                                        } else {
+                                            alert(`تم ترحيل ${migrated} عرض سعر بنجاح. يرجى تحديث الصفحة.`);
+                                        }
+                                    } catch {
+                                        alert('تعذر قراءة عروض الأسعار القديمة أو ترحيلها. تحقق من الاتصال والصلاحيات ثم أعد المحاولة.');
+                                    }
                                 }
                             }} className="bg-orange-500 text-white px-4 py-2 rounded-lg font-bold flex items-center gap-2 hover:bg-orange-600 shadow-sm text-sm">ترحيل البيانات للجدول الجديد</button>
                             <button onClick={handleCreateNew} className="bg-jilco-600 text-white px-6 py-2 rounded-lg font-bold flex items-center gap-2 hover:bg-jilco-700 shadow-md">
@@ -286,7 +302,7 @@ export const QuoteModule: React.FC = () => {
                         <input
                             type="search"
                             value={searchTerm}
-                            onChange={e => setSearchTerm(e.target.value)}
+                            onChange={e => { setSearchTerm(e.target.value); setArchivePage(1); }}
                             placeholder="ابحث برقم العرض أو العميل أو المشروع"
                             aria-label="البحث في عروض الأسعار"
                             className="w-full rounded-lg border border-gray-200 bg-white py-2.5 pr-10 pl-3 text-sm outline-none focus:border-jilco-500"
@@ -304,12 +320,7 @@ export const QuoteModule: React.FC = () => {
                                 </tr>
                             </thead>
                             <tbody className="divide-y divide-gray-100">
-                                {quotes.filter(quote => {
-                                    const term = searchTerm.trim().toLocaleLowerCase();
-                                    if (!term) return true;
-                                    return [quote.details?.number, quote.details?.customerName, quote.details?.projectName]
-                                        .some(value => String(value || '').toLocaleLowerCase().includes(term));
-                                }).map(quote => (
+                                {visibleQuotes.map(quote => (
                                     <tr key={quote.id} className="hover:bg-gray-50">
                                         <td className="p-4 font-bold">{quote.details.number}</td>
                                         <td className="p-4">{quote.details.customerName || 'عميل نقدي'}</td>
@@ -347,13 +358,16 @@ export const QuoteModule: React.FC = () => {
                                     </tr>
                                 ))}
                                 {quotes.length === 0 && <tr><td colSpan={5} className="p-8 text-center text-gray-400">لا توجد عروض محفوظة</td></tr>}
-                                {quotes.length > 0 && !quotes.some(quote => {
-                                    const term = searchTerm.trim().toLocaleLowerCase();
-                                    return [quote.details?.number, quote.details?.customerName, quote.details?.projectName]
-                                        .some(value => String(value || '').toLocaleLowerCase().includes(term));
-                                }) && <tr><td colSpan={5} className="p-8 text-center text-gray-400">لا توجد نتائج مطابقة</td></tr>}
+                                {quotes.length > 0 && filteredQuotes.length === 0 && <tr><td colSpan={5} className="p-8 text-center text-gray-400">لا توجد نتائج مطابقة</td></tr>}
                             </tbody>
                         </table>
+                        {filteredQuotes.length > pageSize && (
+                            <nav aria-label="صفحات عروض الأسعار" className="flex items-center justify-between gap-3 border-t p-4 text-sm">
+                                <button type="button" disabled={currentPage === 1} onClick={() => setArchivePage(currentPage - 1)} className="rounded border px-3 py-2 disabled:opacity-40">السابق</button>
+                                <span>صفحة {currentPage} من {pageCount} · {filteredQuotes.length} عرض</span>
+                                <button type="button" disabled={currentPage === pageCount} onClick={() => setArchivePage(currentPage + 1)} className="rounded border px-3 py-2 disabled:opacity-40">التالي</button>
+                            </nav>
+                        )}
                     </div>
                 </div>
             </div>
@@ -371,7 +385,7 @@ export const QuoteModule: React.FC = () => {
             )}
             <div className="flex min-h-0 flex-1 flex-col lg:flex-row overflow-hidden print:block">
                 <Sidebar
-                    items={items} setItems={setItems}
+                    items={items} setItems={setItems} itemError={itemError}
                     details={details} setDetails={setDetails}
                     techSpecs={techSpecs} setTechSpecs={setTechSpecs}
                     config={config} setConfig={setConfig}

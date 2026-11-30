@@ -68,13 +68,18 @@ interface SidebarProps {
     setConfig: React.Dispatch<React.SetStateAction<CompanyConfig>>;
     onPrint: () => void;
     onSave: () => void;
+    itemError?: { index: number; message: string } | null;
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({
-    items, setItems, details, setDetails, techSpecs, setTechSpecs, config, setConfig, onPrint, onSave
+    items, setItems, details, setDetails, techSpecs, setTechSpecs, config, setConfig, onPrint, onSave, itemError
 }) => {
     const { currentUser } = useAuth();
     const [activeTab, setActiveTab] = useState<'details' | 'specs' | 'items' | 'features' | 'obligations' | 'handover' | 'terms' | 'gallery'>('details');
+
+    useEffect(() => {
+        if (itemError) setActiveTab('items');
+    }, [itemError]);
 
     // صلاحيات الموديولات حسب الدور — مُشتق من AuthContext
     const role = currentUser?.role;
@@ -382,10 +387,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         </div>
 
                         <div className="space-y-3">
-                            {items.map(item => (
-                                <div key={item.id} className="p-4 bg-white border border-gray-200 rounded-xl shadow-sm flex justify-between items-center group">
+                            {items.map((item, index) => (
+                                <div key={item.id} className={`p-4 bg-white border rounded-xl shadow-sm flex justify-between items-center group ${itemError?.index === index ? "border-red-500" : "border-gray-200"}`}>
                                     <div className="flex-1">
-                                        <p className="font-black text-sm text-gray-900">{item.description}</p>
+                                        <p className="font-black text-sm text-gray-900">البند {index + 1} — {item.description}</p>
+                                        {itemError?.index === index && <p role="alert" className="text-sm text-red-700 font-bold">{itemError.message} احذف البند وأضفه مجدداً بعد تصحيحه.</p>}
                                         <p className="text-xs font-mono text-jilco-600 font-bold">{formatMoney(item.total)} SAR</p>
                                     </div>
                                     <button title="حذف البند" onClick={() => setItems(items.filter(i => i.id !== item.id))} className="text-red-300 hover:text-red-600 p-2"><Trash2 size={18} /></button>
