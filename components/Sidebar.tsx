@@ -68,11 +68,12 @@ interface SidebarProps {
     setConfig: React.Dispatch<React.SetStateAction<CompanyConfig>>;
     onPrint: () => void;
     onSave: () => void;
+    isSaving?: boolean;
     itemError?: { index: number; message: string } | null;
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({
-    items, setItems, details, setDetails, techSpecs, setTechSpecs, config, setConfig, onPrint, onSave, itemError
+    items, setItems, details, setDetails, techSpecs, setTechSpecs, config, setConfig, onPrint, onSave, isSaving, itemError
 }) => {
     const { currentUser } = useAuth();
     const [activeTab, setActiveTab] = useState<'details' | 'specs' | 'items' | 'features' | 'obligations' | 'handover' | 'terms' | 'gallery'>('details');
@@ -100,6 +101,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     const [specsDb, setSpecsDb] = useState<SpecsDatabase>(DEFAULT_SPECS_DB);
     const [productsDb, setProductsDb] = useState<SupplierProduct[]>([]);
 
+    const [editingItemId, setEditingItemId] = useState<string | null>(null);
     const [newItemDesc, setNewItemDesc] = useState('');
     const [newItemDetails, setNewItemDetails] = useState('');
     const [newItemPrice, setNewItemPrice] = useState(0);
@@ -109,7 +111,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     const taxRateForPricing = Number.isFinite(details.taxRate) && details.taxRate >= 0 && details.taxRate <= 100 ? details.taxRate : 15;
     const inclusivePrice = priceIncludesTax && Number.isFinite(newItemPrice) && newItemPrice > 0
         && Number.isInteger(newItemQty) && newItemQty > 0
-        ? priceFromTaxInclusiveInput(newItemPrice, newItemQty, taxRateForPricing, items)
+        ? priceFromTaxInclusiveInput(newItemPrice, newItemQty, taxRateForPricing, items.filter(item => item.id !== editingItemId))
         : null;
 
     useEffect(() => {
@@ -145,14 +147,19 @@ export const Sidebar: React.FC<SidebarProps> = ({
         }
 
         const item: QuoteItem = {
-            id: Date.now().toString(),
+            id: editingItemId ?? crypto.randomUUID(),
             description: newItemDesc,
             details: newItemDetails,
             quantity: newItemQty,
             unitPrice: finalUnitPrice,
             total: roundMoney(finalUnitPrice * newItemQty)
         };
-        setItems([...items, item]);
+        setItems(previous => editingItemId ? previous.map(existing => existing.id === editingItemId ? item : existing) : [...previous, item]);
+        resetItemForm();
+    };
+
+    const resetItemForm = () => {
+        setEditingItemId(null);
         setNewItemDesc('');
         setNewItemDetails('');
         setNewItemPrice(0);
@@ -249,7 +256,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     <p className="text-[10px] opacity-60">نظام عروض الأسعار الذكي</p>
                 </div>
                 <div className="flex gap-2 items-center">
-                    <button onClick={onSave} className="bg-green-600 p-2.5 rounded-xl hover:bg-green-700 shadow-lg transition-all" title="حفظ العرض"><Save size={18} /></button>
+                    <button onClick={onSave} disabled={isSaving} aria-busy={isSaving} className="bg-green-600 p-2.5 rounded-xl hover:bg-green-700 shadow-lg transition-all" title="حفظ العرض"><Save size={18} />{isSaving && <span role="status">جارٍ الحفظ</span>}</button>
                     <button onClick={onPrint} className="bg-gold-500 p-2.5 rounded-xl hover:bg-gold-600 shadow-lg transition-all" title="تحميل PDF / طباعة"><Printer size={18} /></button>
                     <ShareButton
                         elementId="printable-area"
@@ -382,7 +389,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
                                         <input title="الكمية" type="number" min="1" step="1" value={newItemQty} onChange={e => setNewItemQty(parseFloat(e.target.value) || 1)} className="w-full p-3 border border-gray-300 rounded-xl text-center font-black bg-white text-gray-900 focus:border-jilco-500 outline-none" />
                                     </div>
                                 </div>
-                                <button title="إدراج البند" onClick={handleAddItem} className="w-full bg-jilco-600 text-white py-3 rounded-xl font-black text-sm hover:bg-jilco-700 transition-all shadow-lg">+ إدراج البند</button>
+                                <button title="إدراج البند" onClick={handleAddItem} className="w-full bg-jilco-600 text-white py-3 rounded-xl font-black text-sm hover:bg-jilco-700 transition-all shadow-lg">{editingItemId ? 'تحديث البند' : '+ إدراج البند'}</button>
+                                {editingItemId && <button type="button" onClick={resetItemForm}>إلغاء تعديل البند</button>}
                             </div>
                         </div>
 
@@ -391,9 +399,17 @@ export const Sidebar: React.FC<SidebarProps> = ({
                                 <div key={item.id} className={`p-4 bg-white border rounded-xl shadow-sm flex justify-between items-center group ${itemError?.index === index ? "border-red-500" : "border-gray-200"}`}>
                                     <div className="flex-1">
                                         <p className="font-black text-sm text-gray-900">البند {index + 1} — {item.description}</p>
-                                        {itemError?.index === index && <p role="alert" className="text-sm text-red-700 font-bold">{itemError.message} احذف البند وأضفه مجدداً بعد تصحيحه.</p>}
+                                        {itemError?.index === index && <p role="alert" className="text-sm text-red-700 font-bold">{itemError.message}</p>}
                                         <p className="text-xs font-mono text-jilco-600 font-bold">{formatMoney(item.total)} SAR</p>
                                     </div>
+                                    <button type="button" onClick={() => {
+                                        setEditingItemId(item.id);
+                                        setNewItemDesc(item.description);
+                                        setNewItemDetails(item.details ?? '');
+                                        setNewItemPrice(item.unitPrice);
+                                        setNewItemQty(item.quantity);
+                                        setPriceIncludesTax(false);
+                                    }} className="p-2 text-jilco-700">تعديل</button>
                                     <button title="حذف البند" onClick={() => setItems(items.filter(i => i.id !== item.id))} className="text-red-300 hover:text-red-600 p-2"><Trash2 size={18} /></button>
                                 </div>
                             ))}

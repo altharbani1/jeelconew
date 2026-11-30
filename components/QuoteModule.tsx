@@ -1,6 +1,7 @@
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { Sidebar } from './Sidebar.tsx';
+import { ShareButton } from './ShareButton.tsx';
 import { QuotePreview } from './QuotePreview.tsx';
 import { QuoteItem, QuoteDetails, CompanyConfig, TechnicalSpecs } from '../types.ts';
 import { ArrowLeft, Plus, Search, Trash2, Edit, Copy, Calculator, Printer, Save, Download } from 'lucide-react';
@@ -99,13 +100,16 @@ const localDateString = (date = new Date()) => {
 
 export const QuoteModule: React.FC = () => {
     const { currentUser } = useAuth();
-    const { quotes, setQuotes, saveQuote, deleteQuote } = useSales();
+    const { quotes, saveQuote, deleteQuote } = useSales();
     const { config: globalConfig } = useData();
-    const [viewMode, setViewMode] = useState<'list' | 'editor'>('list');
+    const [viewMode, setViewMode] = useState<'list' | 'editor' | 'preview'>('list');
     const [searchTerm, setSearchTerm] = useState('');
     const [archivePage, setArchivePage] = useState(1);
     const [currentQuoteId, setCurrentQuoteId] = useState<string | null>(null);
     const [items, setItems] = useState<QuoteItem[]>([]);
+    const saveInProgress = useRef(false);
+    const draftId = useRef<string | null>(null);
+    const [isSaving, setIsSaving] = useState(false);
     const [itemError, setItemError] = useState<{ index: number; message: string } | null>(null);
     const [details, setDetails] = useState<QuoteDetails>({
         number: '', date: '', customerName: '', customerAddress: '', projectName: '', validity: '', taxRate: 15, warrantyInstallation: '2', warrantyMotor: '5',
@@ -131,6 +135,7 @@ export const QuoteModule: React.FC = () => {
     }, [globalConfig]);
 
     const handleCreateNew = () => {
+        draftId.current = null;
         setItemError(null);
         setItems([]);
         setTechSpecs({ elevatorType: '', capacity: '', speed: '', stops: '', driveType: '', controlSystem: '', powerSupply: '', cabin: '', doors: '', externalDoors: '', machineRoom: '', rails: '', ropes: '', safety: '', emergency: '' });
@@ -188,6 +193,7 @@ export const QuoteModule: React.FC = () => {
     };
 
     const handleSaveCurrentQuote = async () => {
+        if (saveInProgress.current) return;
         const quoteNumber = details.number.trim();
         if (!quoteNumber) {
             alert('أدخل رقم عرض السعر قبل الحفظ.');
@@ -234,7 +240,7 @@ export const QuoteModule: React.FC = () => {
             return;
         }
 
-        const quoteId = currentQuoteId || Date.now().toString();
+        const quoteId = currentQuoteId || (draftId.current ??= crypto.randomUUID());
         const quoteObj: SavedQuote = {
             id: quoteId,
             details: { ...details, number: quoteNumber },
@@ -243,25 +249,28 @@ export const QuoteModule: React.FC = () => {
             lastModified: localDateString()
         };
 
-        const success = await saveQuote(quoteId, quoteObj);
-
-        if (success) {
-            if (currentQuoteId) {
-                loggerService.addLog(currentUser, 'تعديل عرض سعر', `رقم العرض: ${quoteObj.details.number}`, 'عروض الأسعار');
-            } else {
-                setCurrentQuoteId(quoteId);
-                loggerService.addLog(currentUser, 'إنشاء عرض سعر', `رقم العرض: ${quoteObj.details.number}`, 'عروض الأسعار');
-            }
+        saveInProgress.current = true;
+        setIsSaving(true);
+        try {
+            const saved = await saveQuote(quoteId, quoteObj);
+            if (!saved) throw new Error('Quote save was not confirmed');
+            setCurrentQuoteId(quoteId);
+            loggerService.addLog(currentUser, currentQuoteId ? 'تعديل عرض سعر' : 'إنشاء عرض سعر', `رقم العرض: ${quoteObj.details.number}`, 'عروض الأسعار');
             alert('تم حفظ العرض بنجاح عبر السحابة!');
-        } else {
-            setQuotes(quotes);
-            alert('تعذر حفظ العرض في السحابة. ما زالت تعديلاتك في المحرر؛ تحقق من الاتصال ثم أعد الحفظ.');
+        } catch {
+            alert('تعذر تأكيد حفظ العرض. ما زالت تعديلاتك في المحرر؛ تحقق من الاتصال ثم أعد الحفظ.');
+        } finally {
+            saveInProgress.current = false;
+            setIsSaving(false);
         }
     };
 
     const search = searchTerm.trim().toLocaleLowerCase();
-    const filteredQuotes = quotes.filter(quote => !search || [quote.details?.number, quote.details?.customerName, quote.details?.projectName]
-        .some(value => String(value || '').toLocaleLowerCase().includes(search)));
+    const filteredQuotes = useMemo(() => quotes.filter(quote => !search || [quote.details?.number, quote.details?.customerName, quote.details?.projectName]
+        .some(value => String(value || '').toLocaleLowerCase().includes(search)))
+        .sort((a, b) => String(b.details?.date || '').localeCompare(String(a.details?.date || ''))
+            || String(b.details?.number || '').localeCompare(String(a.details?.number || ''), undefined, { numeric: true })
+            || String(b.id).localeCompare(String(a.id))), [quotes, search]);
     const pageSize = 25;
     const pageCount = Math.max(1, Math.ceil(filteredQuotes.length / pageSize));
     const currentPage = Math.min(archivePage, pageCount);
@@ -269,14 +278,14 @@ export const QuoteModule: React.FC = () => {
 
     if (viewMode === 'list') {
         return (
-            <div className="flex-1 bg-gray-100 p-8 overflow-auto h-full animate-fade-in">
+            <div className="flex-1 bg-gray-100 p-4 sm:p-8 overflow-auto h-full animate-fade-in">
                 <div className="max-w-6xl mx-auto">
-                    <div className="flex justify-between items-center mb-8">
+                    <div className="flex flex-col gap-4 sm:flex-row sm:justify-between sm:items-center mb-6">
                         <div>
                             <h1 className="text-2xl font-bold text-jilco-900">أرشيف عروض الأسعار</h1>
                             <p className="text-gray-500 text-sm">إدارة كافة عروض الأسعار الصادرة</p>
                         </div>
-                        <div className="flex items-center gap-3">
+                        <div className="flex flex-wrap items-center gap-3">
                             <button onClick={async () => {
                                 if(window.confirm('هل أنت متأكد من ترحيل العروض من قاعدة البيانات القديمة للجديدة؟')) {
                                     try {
@@ -308,8 +317,8 @@ export const QuoteModule: React.FC = () => {
                             className="w-full rounded-lg border border-gray-200 bg-white py-2.5 pr-10 pl-3 text-sm outline-none focus:border-jilco-500"
                         />
                     </div>
-                    <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
-                        <table className="w-full text-sm text-right">
+                    <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-x-auto">
+                        <table className="w-full min-w-[38rem] text-sm text-right">
                             <thead className="bg-gray-50 text-gray-500">
                                 <tr>
                                     <th className="p-4">رقم العرض</th>
@@ -327,24 +336,8 @@ export const QuoteModule: React.FC = () => {
                                         <td className="p-4 font-mono text-xs">{quote.details.date}</td>
                                         <td className="p-4 font-bold text-green-700">{(quote.items.reduce((sum: number, item: QuoteItem) => sum + item.total, 0) * (1 + quote.details.taxRate / 100)).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
                                         <td className="p-4 flex justify-center gap-2">
-                                            <button
-                                                title="مشاركة المستند عبر الواتساب"
-                                                onClick={() => {
-                                                    handleEdit(quote);
-                                                    setTimeout(() => {
-                                                        const shareBtn = document.querySelector('[title="مشاركة المستند"]') as HTMLButtonElement | null;
-                                                        if (shareBtn) shareBtn.click();
-                                                    }, 300);
-                                                }}
-                                                className="p-2 text-green-600 hover:bg-green-50 rounded-full"
-                                            >
-                                                <svg viewBox="0 0 24 24" className="w-4 h-4 fill-current" xmlns="http://www.w3.org/2000/svg">
-                                                    <path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347z" />
-                                                    <path d="M12 0C5.373 0 0 5.373 0 12c0 2.127.558 4.126 1.528 5.858L0 24l6.335-1.658A11.945 11.945 0 0012 24c6.627 0 12-5.373 12-12S18.627 0 12 0zm0 21.818a9.818 9.818 0 01-5.017-1.376l-.36-.214-3.734.979.994-3.634-.235-.374A9.818 9.818 0 1112 21.818z" />
-                                                </svg>
-                                            </button>
                                             <button onClick={() => handleEdit(quote)} className="p-2 text-blue-600 hover:bg-blue-50 rounded-full" title="تعديل"><Edit size={16} /></button>
-                                            <button onClick={() => { handleEdit(quote); setTimeout(() => void printDocument('printable-area'), 500); }} className="p-2 text-gray-600 hover:bg-gray-50 rounded-full" title="طباعة"><Printer size={16} /></button>
+                                            <button onClick={() => { handleEdit(quote); setViewMode('preview'); }} className="p-2 text-gray-600 hover:bg-gray-50 rounded-full" title="معاينة وطباعة ومشاركة العرض"><Printer size={16} /></button>
                                             <button onClick={async () => {
                                                 if (!window.confirm(`هل تريد حذف عرض السعر ${quote.details?.number || ''}؟ هذا الإجراء لا يمكن التراجع عنه.`)) return;
                                                 const deleted = await deleteQuote(quote.id);
@@ -374,6 +367,27 @@ export const QuoteModule: React.FC = () => {
         );
     }
 
+    if (viewMode === 'preview') {
+        return (
+            <div className="flex h-full min-h-0 flex-col overflow-hidden print:block">
+                <div className="flex shrink-0 flex-wrap items-center gap-3 border-b bg-white p-3 print:hidden">
+                    <button type="button" onClick={() => setViewMode('list')} className="rounded-lg border px-3 py-2">العودة إلى الأرشيف</button>
+                    <button type="button" onClick={() => void printDocument('printable-area').catch(() => alert('تعذر طباعة عرض السعر. أعد المحاولة.'))} className="flex items-center gap-2 rounded-lg bg-jilco-600 px-3 py-2 text-white">
+                        <Printer size={16} /> طباعة العرض
+                    </button>
+                    <ShareButton
+                        elementId="printable-area"
+                        fileName={`عرض_سعر_${details.number}`}
+                        documentTitle={`عرض السعر رقم ${details.number}`}
+                        recipientName={details.customerName || ''}
+                        documentType="quote"
+                    />
+                </div>
+                <QuotePreview items={items} details={details} techSpecs={techSpecs} config={config} />
+            </div>
+        );
+    }
+
     const hasUnspecifiedTechnicalDetails = Object.values(techSpecs).some(value => !String(value || '').trim());
 
     return (
@@ -390,7 +404,7 @@ export const QuoteModule: React.FC = () => {
                     techSpecs={techSpecs} setTechSpecs={setTechSpecs}
                     config={config} setConfig={setConfig}
                     onPrint={() => void printDocument('printable-area')}
-                    onSave={handleSaveCurrentQuote}
+                    onSave={handleSaveCurrentQuote} isSaving={isSaving}
                 />
                 <QuotePreview items={items} details={details} techSpecs={techSpecs} config={config} />
             </div>
