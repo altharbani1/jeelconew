@@ -263,6 +263,15 @@
         break-inside: auto !important;
       }
 
+      .quote-print-document .quote-flow,
+      .quote-print-document .quote-flow > .relative,
+      .quote-print-document .quote-flow > .relative > .flex-1 {
+        display: block !important;
+        overflow-wrap: anywhere;
+      }
+      .quote-flow thead { display: table-header-group; }
+      .quote-flow footer { break-inside: avoid; }
+
       .a4-page:last-of-type {
         page-break-after: avoid !important;
         break-after: avoid !important;

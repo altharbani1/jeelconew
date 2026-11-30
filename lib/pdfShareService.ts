@@ -22,7 +22,9 @@ export type ShareResult =
 /** Find a page break between rendered text lines or before an image. */
 function getSafePageEnd(target: HTMLElement, canvas: HTMLCanvasElement, start: number, pageHeight: number): number {
     const idealEnd = Math.min(start + pageHeight, canvas.height);
-    if (idealEnd === canvas.height) return idealEnd;
+    // Independent width/height rounding during rasterization can leave a
+    // one- or two-pixel strip after an otherwise exact A4 section.
+    if (canvas.height - idealEnd <= 3) return canvas.height;
 
     const targetRect = target.getBoundingClientRect();
     const scale = canvas.width / targetRect.width;
@@ -125,7 +127,7 @@ async function generatePdfBlob(elementId: string, fileName: string): Promise<Blo
             if (pdfPageIndex > 0) pdf.addPage('a4', 'p');
             pdfPageIndex += 1;
             const image = pageCanvas.toDataURL('image/png');
-            const renderedHeight = (sliceHeight * 210) / canvas.width;
+            const renderedHeight = Math.min(297, (sliceHeight * 210) / canvas.width);
             pdf.addImage(image, 'PNG', 0, 0, 210, renderedHeight, undefined, 'FAST');
             y = pageEnd;
         }

@@ -17,21 +17,6 @@ const warrantyPeriod = (years: string) => {
     return value === '1' ? 'سنة واحدة' : value === '2' ? 'سنتان' : value ? `${value} سنوات` : 'غير محدد';
 };
 
-// Older saved quotes include these fixed phrases. Keep the editable wording,
-// while making the displayed periods agree with the structured quote fields.
-const displayedTerms = (details: QuoteDetails) => {
-    const text = details.termsAndConditions || 'لا توجد شروط إضافية.';
-    return details.validity?.trim()
-        ? text.replace(/مدة صلاحية هذا العرض \([^)]*\) يوماً من تاريخه\.?/, `مدة صلاحية هذا العرض (${details.validity}) من تاريخه.`)
-        : text;
-};
-const displayedHandover = (details: QuoteDetails) => {
-    const text = details.handoverAndWarranty || 'لا توجد تفاصيل إضافية.';
-    return details.warrantyInstallation?.trim()
-        ? text.replace(/مدة الضمان والصيانة المجانية \(عامين\)/, `مدة الضمان والصيانة المجانية (${warrantyPeriod(details.warrantyInstallation)})`)
-        : text;
-};
-
 // --- SHARED HEADER COMPONENT ---
 const QuoteHeader: React.FC<{ config: CompanyConfig }> = ({ config }) => (
     <header className="px-10 py-4 border-b-2 border-jilco-100 flex justify-between items-center bg-white min-h-[160px] relative shrink-0">
@@ -98,28 +83,6 @@ export const QuotePreview: React.FC<QuotePreviewProps> = ({ items, details, tech
     const verifiedBankAccounts = (config.bankAccounts || []).filter(bank => bank.bankName?.trim() && /^SA\d{2}[A-Z0-9]{20}$/.test((bank.iban || '').replace(/[\s-]/g, '').toUpperCase()));
 
     const featuresList = (details.features || []).filter(feature => feature.trim() !== '');
-    const featurePages: string[][] = [];
-    for (let index = 0; index < featuresList.length; index += 12) {
-        featurePages.push(featuresList.slice(index, index + 12));
-    }
-
-    // --- MULTI-PAGE ITEMS LOGIC ---
-    // Split items into chunks: first page holds 3 items, continuation pages hold 3 items each
-    const ITEMS_PER_FIRST_PAGE = 3;
-    const ITEMS_PER_CONT_PAGE = 3;
-    const itemPages: typeof items[] = [];
-    // Always render at least one page even if no items
-    if (items.length > 0) {
-        itemPages.push(items.slice(0, ITEMS_PER_FIRST_PAGE));
-        let remaining = items.slice(ITEMS_PER_FIRST_PAGE);
-        while (remaining.length > 0) {
-            itemPages.push(remaining.slice(0, ITEMS_PER_CONT_PAGE));
-            remaining = remaining.slice(ITEMS_PER_CONT_PAGE);
-        }
-    } else {
-        itemPages.push([]); // Ensure at least one page renders
-    }
-
     // Shared table header columns
     const TableHead = () => (
         <thead>
@@ -138,15 +101,7 @@ export const QuotePreview: React.FC<QuotePreviewProps> = ({ items, details, tech
 
             <div id="printable-area" className="quote-print-document print:w-full">
 
-                {/* DYNAMIC PAGES: FINANCIAL QUOTE ITEMS - ONE PAGE PER CHUNK */}
-                {itemPages.map((pageItems, pageIndex) => {
-                    const isFirstPage = pageIndex === 0;
-                    const isLastPage = pageIndex === itemPages.length - 1;
-                    // Offset for item numbering on continuation pages
-                    const itemOffset = isFirstPage ? 0 : ITEMS_PER_FIRST_PAGE + (pageIndex - 1) * ITEMS_PER_CONT_PAGE;
-
-                    return (
-                        <div key={pageIndex} className="a4-page bg-white shadow-2xl mb-10 print:mb-0 mx-auto flex flex-col relative">
+                <div className="quote-flow a4-page bg-white shadow-2xl mb-10 print:mb-0 mx-auto flex flex-col relative">
                             <div className="absolute inset-3 border-[6px] border-jilco-900 pointer-events-none z-0"></div>
                             <div className="absolute inset-[18px] border border-gold-500 pointer-events-none z-0"></div>
                             <div className="absolute inset-[24px] border border-gray-100 pointer-events-none z-0"></div>
@@ -157,22 +112,12 @@ export const QuotePreview: React.FC<QuotePreviewProps> = ({ items, details, tech
                                 <div className="px-10 py-6 flex-1 flex flex-col relative">
 
                                     {/* Title - show on first page only */}
-                                    {isFirstPage && (
                                         <div className="text-center mb-6">
                                             <h2 className="text-xl font-black text-white bg-jilco-900 py-2.5 px-12 rounded-lg inline-block shadow-md border-b-4 border-gold-500 uppercase">عرض سعر توريد وتركيب مصعد</h2>
                                         </div>
-                                    )}
 
-                                    {/* Continuation label on non-first pages */}
-                                    {!isFirstPage && (
-                                        <div className="flex items-center justify-between mb-4">
-                                            <span className="text-[10px] font-black text-gray-400 uppercase tracking-[0.3em]">Continued / تابع</span>
-                                            <span className="bg-jilco-900 text-white text-[10px] font-black px-4 py-1 rounded-full">صفحة {pageIndex + 1}</span>
-                                        </div>
-                                    )}
 
                                     {/* Client Section - first page only */}
-                                    {isFirstPage && (
                                         <div className="grid grid-cols-2 gap-6 mb-6 bg-gray-50/80 p-5 rounded-xl border border-gray-100">
                                             <div className="text-right">
                                                 <p className="text-[9px] font-black text-gray-400 mb-1 uppercase">اسم العميل / Customer Name</p>
@@ -196,16 +141,15 @@ export const QuotePreview: React.FC<QuotePreviewProps> = ({ items, details, tech
                                                 </div>
                                             </div>
                                         </div>
-                                    )}
 
                                     {/* Items Table */}
                                     <div className="flex-1">
                                         <table className="w-full border-collapse">
                                             <TableHead />
                                             <tbody>
-                                                {pageItems.map((item, idx) => (
+                                                {items.map((item, idx) => (
                                                     <tr key={item.id} className="border-b border-gray-100 group">
-                                                        <td className="p-3 text-center font-black text-black align-top bg-gray-50/30">{itemOffset + idx + 1}</td>
+                                                        <td className="p-3 text-center font-black text-black align-top bg-gray-50/30">{idx + 1}</td>
                                                         <td className="p-3">
                                                             <p className="font-black text-black text-base mb-2 flex items-center gap-2">
                                                                 <div className="w-1.5 h-1.5 bg-gold-500 rounded-full"></div>
@@ -225,7 +169,6 @@ export const QuotePreview: React.FC<QuotePreviewProps> = ({ items, details, tech
                                     </div>
 
                                     {/* Totals + Signature - LAST page only */}
-                                    {isLastPage && (
                                         <>
                                             {/* Financials Totals */}
                                             <div className="flex justify-end mt-6 mb-4">
@@ -268,14 +211,12 @@ export const QuotePreview: React.FC<QuotePreviewProps> = ({ items, details, tech
                                                 </div>
                                             </div>
                                         </>
-                                    )}
 
                                     <QuoteFooter config={config} />
                                 </div>
                             </div>
                         </div>
-                    );
-                })}
+
 
                 {/* PAGE 2: TECHNICAL SPECIFICATIONS WITH ROYAL FRAME */}
                 {Object.values(techSpecs).some(value => typeof value === 'string' && value.trim()) && <div className="a4-page bg-white shadow-2xl mb-10 print:mb-0 mx-auto flex flex-col relative">
@@ -327,7 +268,7 @@ export const QuotePreview: React.FC<QuotePreviewProps> = ({ items, details, tech
                 </div>}
 
                 {/* PAGE 3: FEATURES PAGE (DYNAMIC) */}
-                {featurePages.map((pageFeatures, pageIndex) => <div key={`features-${pageIndex}`} className="a4-page bg-white shadow-2xl mb-10 print:mb-0 mx-auto flex flex-col relative">
+                {featuresList.length > 0 && <div className="quote-flow a4-page bg-white shadow-2xl mb-10 print:mb-0 mx-auto flex flex-col relative">
 
                     <div className="absolute inset-3 border-[6px] border-jilco-900 pointer-events-none z-0"></div>
                     <div className="absolute inset-[18px] border border-gold-500 pointer-events-none z-0"></div>
@@ -347,7 +288,7 @@ export const QuotePreview: React.FC<QuotePreviewProps> = ({ items, details, tech
 
                             <div className="flex-1">
                                 <div className="grid grid-cols-2 gap-x-8 gap-y-0 text-sm">
-                                    {pageFeatures.map((feature, idx) => (
+                                    {featuresList.map((feature, idx) => (
                                         <div key={idx} className="flex items-start gap-2 py-2 border-b border-gray-100 last:border-0 break-inside-avoid">
                                             <div className="mt-1 text-gold-500 shrink-0"><CheckCircle2 size={14} /></div>
                                             <span className="font-bold text-gray-700 text-[11px] leading-relaxed">{feature}</span>
@@ -359,7 +300,7 @@ export const QuotePreview: React.FC<QuotePreviewProps> = ({ items, details, tech
                             <QuoteFooter config={config} />
                         </div>
                     </div>
-                </div>)}
+                </div>}
 
                 {/* PAGE 4: OBLIGATIONS AND PAYMENT (OPTIMIZED SPACING) */}
                 <div className="a4-page bg-white shadow-2xl mb-10 print:mb-0 mx-auto flex flex-col relative">
@@ -473,7 +414,7 @@ export const QuotePreview: React.FC<QuotePreviewProps> = ({ items, details, tech
                             </div>
 
                             <div className="flex-1 text-sm leading-8 text-justify font-medium text-gray-700 whitespace-pre-wrap px-4">
-                                {displayedHandover(details)}
+                                {details.handoverAndWarranty}
                             </div>
 
                             <QuoteFooter config={config} />
@@ -501,7 +442,7 @@ export const QuotePreview: React.FC<QuotePreviewProps> = ({ items, details, tech
                             </div>
 
                             <div className="flex-1 text-sm leading-8 text-justify font-medium text-gray-700 whitespace-pre-wrap px-4">
-                                {displayedTerms(details)}
+                                {details.termsAndConditions}
                             </div>
 
                             {/* Bottom Warranty & Bank Box */}
