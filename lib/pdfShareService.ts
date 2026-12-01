@@ -1,5 +1,3 @@
-import html2canvas from 'html2canvas';
-import { jsPDF } from 'jspdf';
 
 /**
  * 📄 خدمة PDF الاحترافية — JilcoPdfService
@@ -95,6 +93,7 @@ async function generatePdfBlob(elementId: string, fileName: string): Promise<Blo
     // يمنع الصفحة البيضاء والملف الضخم الناتجين عن تصوير الحاوية كاملة.
     const pages = Array.from(element.querySelectorAll<HTMLElement>('.a4-page'));
     const targets = pages.length > 0 ? pages : [element];
+    const [{ default: html2canvas }, { jsPDF }] = await Promise.all([import('html2canvas'), import('jspdf')]);
     const pdf = new jsPDF('p', 'mm', 'a4');
 
     let pdfPageIndex = 0;

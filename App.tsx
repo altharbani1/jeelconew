@@ -9,34 +9,35 @@ import { usePurchase } from './contexts/PurchaseContext.tsx';
 import { useMaintenance } from './contexts/MaintenanceContext.tsx';
 import { useSubcontract } from './contexts/SubcontractContext.tsx';
 import { SystemNav } from './components/SystemNav.tsx';
-import { QuoteModule } from './components/QuoteModule.tsx';
 import { Dashboard } from './components/Dashboard.tsx';
-import { ReceiptModule } from './components/ReceiptModule.tsx';
-import { InvoiceModule } from './components/InvoiceModule.tsx';
-import { ContractModule } from './components/ContractModule.tsx';
-import { ProjectModule } from './components/ProjectModule.tsx';
-import { CompanyProfileModule } from './components/CompanyProfileModule.tsx';
-import { SpecsManagerModule } from './components/SpecsManagerModule.tsx';
-import { CustomerModule } from './components/CustomerModule.tsx';
-import { PurchaseModule } from './components/PurchaseModule.tsx';
-import { WarrantyModule } from './components/WarrantyModule.tsx';
-import { CostCalculatorModule } from './components/CostCalculatorModule.tsx';
-import { FinancialClaimModule } from './components/FinancialClaimModule.tsx';
-import { ExpenseModule } from './components/ExpenseModule.tsx';
-import { HRModule } from './components/HRModule.tsx';
-import { SmartElevatorModule } from './components/SmartElevatorModule.tsx';
-import { UserManagementModule } from './components/UserManagementModule.tsx';
-import { FormsModule } from './components/FormsModule.tsx';
-import { DocumentsModule } from './components/DocumentsModule.tsx';
-import { ActivityLogModule } from './components/ActivityLogModule.tsx';
-import { InventoryModule } from './components/InventoryModule.tsx';
-import { FinancialReportModule } from './components/FinancialReportModule.tsx';
-import { MaintenanceModule } from './components/MaintenanceModule.tsx';
-import { SubcontractModule } from './components/SubcontractModule.tsx';
 import { FirstRunSetup } from './components/FirstRunSetup.tsx';
 import { useSupabaseAuth } from './contexts/SupabaseAuthContext.tsx';
 
 import { SystemView } from './types.ts';
+
+const QuoteModule = React.lazy(() => import('./components/QuoteModule.tsx').then(module => ({ default: module.QuoteModule })));
+const ReceiptModule = React.lazy(() => import('./components/ReceiptModule.tsx').then(module => ({ default: module.ReceiptModule })));
+const InvoiceModule = React.lazy(() => import('./components/InvoiceModule.tsx').then(module => ({ default: module.InvoiceModule })));
+const ContractModule = React.lazy(() => import('./components/ContractModule.tsx').then(module => ({ default: module.ContractModule })));
+const ProjectModule = React.lazy(() => import('./components/ProjectModule.tsx').then(module => ({ default: module.ProjectModule })));
+const CompanyProfileModule = React.lazy(() => import('./components/CompanyProfileModule.tsx').then(module => ({ default: module.CompanyProfileModule })));
+const SpecsManagerModule = React.lazy(() => import('./components/SpecsManagerModule.tsx').then(module => ({ default: module.SpecsManagerModule })));
+const CustomerModule = React.lazy(() => import('./components/CustomerModule.tsx').then(module => ({ default: module.CustomerModule })));
+const PurchaseModule = React.lazy(() => import('./components/PurchaseModule.tsx').then(module => ({ default: module.PurchaseModule })));
+const WarrantyModule = React.lazy(() => import('./components/WarrantyModule.tsx').then(module => ({ default: module.WarrantyModule })));
+const CostCalculatorModule = React.lazy(() => import('./components/CostCalculatorModule.tsx').then(module => ({ default: module.CostCalculatorModule })));
+const FinancialClaimModule = React.lazy(() => import('./components/FinancialClaimModule.tsx').then(module => ({ default: module.FinancialClaimModule })));
+const ExpenseModule = React.lazy(() => import('./components/ExpenseModule.tsx').then(module => ({ default: module.ExpenseModule })));
+const HRModule = React.lazy(() => import('./components/HRModule.tsx').then(module => ({ default: module.HRModule })));
+const SmartElevatorModule = React.lazy(() => import('./components/SmartElevatorModule.tsx').then(module => ({ default: module.SmartElevatorModule })));
+const UserManagementModule = React.lazy(() => import('./components/UserManagementModule.tsx').then(module => ({ default: module.UserManagementModule })));
+const FormsModule = React.lazy(() => import('./components/FormsModule.tsx').then(module => ({ default: module.FormsModule })));
+const DocumentsModule = React.lazy(() => import('./components/DocumentsModule.tsx').then(module => ({ default: module.DocumentsModule })));
+const ActivityLogModule = React.lazy(() => import('./components/ActivityLogModule.tsx').then(module => ({ default: module.ActivityLogModule })));
+const InventoryModule = React.lazy(() => import('./components/InventoryModule.tsx').then(module => ({ default: module.InventoryModule })));
+const FinancialReportModule = React.lazy(() => import('./components/FinancialReportModule.tsx').then(module => ({ default: module.FinancialReportModule })));
+const MaintenanceModule = React.lazy(() => import('./components/MaintenanceModule.tsx').then(module => ({ default: module.MaintenanceModule })));
+const SubcontractModule = React.lazy(() => import('./components/SubcontractModule.tsx').then(module => ({ default: module.SubcontractModule })));
 
 const MainApp: React.FC = () => {
   const { currentUser } = useAuth();
@@ -76,6 +77,7 @@ const MainApp: React.FC = () => {
     <div className="flex flex-col md:flex-row w-full h-dvh overflow-hidden bg-gray-100 print:h-auto print:min-h-screen print:block print:overflow-visible">
       <SystemNav currentView={currentView} setView={setCurrentView} syncStatus={activeSyncStatus} />
       <main className="flex-1 min-h-0 min-w-0 relative flex flex-col overflow-hidden print:h-auto print:min-h-screen print:block print:overflow-visible">
+        <React.Suspense fallback={<p role="status" className="p-4">جارٍ تحميل القسم…</p>}>
         {currentView === 'dashboard' && <Dashboard setView={setCurrentView} />}
         {currentView === 'users' && <UserManagementModule />}
         {currentView === 'activity_log' && <ActivityLogModule />}
@@ -100,6 +102,7 @@ const MainApp: React.FC = () => {
         {currentView === 'financial_report' && <FinancialReportModule />}
         {currentView === 'maintenance' && <MaintenanceModule />}
         {currentView === 'subcontracts' && <SubcontractModule />}
+        </React.Suspense>
       </main>
     </div>
   );

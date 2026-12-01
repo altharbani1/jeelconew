@@ -1,3 +1,5 @@
+import cairoArabic from '@fontsource-variable/cairo/files/cairo-arabic-wght-normal.woff2?url';
+import cairoLatin from '@fontsource-variable/cairo/files/cairo-latin-wght-normal.woff2?url';
 import { createPortal } from 'react-dom';
 import React, { useState, useEffect, useRef } from 'react';
 import { Wrench, Calendar, CalendarDays, FileText, AlertTriangle, Plus, Search, Filter, CheckCircle2, Factory, Trash2, Edit, Printer, Share2, Clock, MapPin, UserRound, BarChart3 } from 'lucide-react';
@@ -70,7 +72,8 @@ export const MaintenanceModule: React.FC = () => {
   <meta charset="UTF-8" />
   <title>عقد صيانة - ${escapeHtml(contract.number)}</title>
   <style>
-    @import url('https://fonts.googleapis.com/css2?family=Cairo:wght@400;700;900&display=swap');
+    @font-face { font-family: Cairo; src: url("${cairoLatin}") format("woff2"); font-weight: 200 1000; }
+    @font-face { font-family: Cairo; src: url("${cairoArabic}") format("woff2"); font-weight: 200 1000; unicode-range: U+0600-06FF,U+0750-077F,U+08A0-08FF,U+FB50-FDFF,U+FE70-FEFF; }
     * { margin: 0; padding: 0; box-sizing: border-box; }
     body { font-family: 'Cairo', sans-serif; background: #fff; color: #111; direction: rtl; }
     .page { max-width: 210mm; min-height: 297mm; margin: 0 auto; padding: 40px 50px; }
