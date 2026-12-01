@@ -400,6 +400,8 @@ export const cloudService = {
                        status: payload.new.status,
                        vatNumber: payload.new.vat_number,
                        nationalId: payload.new.national_id,
+                       followUpDate: payload.new.follow_up_date,
+                       followUpOwner: payload.new.follow_up_owner,
                        lastContactDate: payload.new.last_contact_date,
                        notes: payload.new.notes,
                        createdAt: payload.new.created_at
@@ -481,6 +483,8 @@ export const cloudService = {
             status: row.status,
             vatNumber: row.vat_number,
             nationalId: row.national_id,
+            followUpDate: row.follow_up_date,
+            followUpOwner: row.follow_up_owner,
             lastContactDate: row.last_contact_date,
             notes: row.notes,
             createdAt: row.created_at
@@ -629,7 +633,7 @@ export const cloudService = {
   },
 
   // 11. إضافة أو تحديث سجل واحد فقط (Upsert Record)
-  async saveRecord(collection: string, recordId: string, dataObj: any) {
+  async saveRecord(collection: string, recordId: string, dataObj: any, previousCustomer?: { status: string; notes: unknown[] }) {
     if (collection === 'jilco_receipts_archive') {
       return (await saveReceiptWithInvoiceRecalculation(recordId, dataObj)).success;
     }
@@ -649,9 +653,21 @@ export const cloudService = {
             status: dataObj.status || 'new',
             vat_number: dataObj.vatNumber,
             national_id: dataObj.nationalId,
+            ...(dataObj.followUpOwner !== undefined && { follow_up_owner: dataObj.followUpOwner || null }),
+            ...(dataObj.followUpDate !== undefined && { follow_up_date: dataObj.followUpDate || null }),
             last_contact_date: dataObj.lastContactDate || null,
             notes: dataObj.notes || []
         };
+        if (previousCustomer) {
+          const update = supabase.from('customers').update(payload)
+            .eq('legacy_id', recordId).eq('status', previousCustomer.status);
+          const guarded = previousCustomer.notes.length
+            ? update.eq('notes', JSON.stringify(previousCustomer.notes))
+            : update.or('notes.is.null,notes.eq.[]');
+          const { data, error } = await guarded.select('legacy_id').maybeSingle();
+          if (error) throw error;
+          return Boolean(data);
+        }
         const { error } = await supabase.from('customers').upsert(payload, { onConflict: 'legacy_id' });
         if (error) throw error;
         return true;
@@ -828,7 +844,7 @@ export const cloudService = {
       console.error(`Failed to save record ${recordId} in ${collection}:`, e);
       // Quote lists load only relational rows. A legacy fallback must not turn
       // an aborted atomic save into an apparent success.
-      if (collection === 'jilco_quotes_archive') return false;
+      if (collection === 'jilco_quotes_archive' || collection === 'jilco_customers') return false;
       // Keep the original record even when a legacy-to-relational mapping is
       // incomplete. It can be reviewed and normalized from the generic store
       // instead of being silently lost during migration.

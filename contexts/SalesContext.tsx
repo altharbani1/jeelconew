@@ -11,7 +11,7 @@ interface SalesContextType {
     setCustomers: React.Dispatch<React.SetStateAction<any[]>>;
     setInvoices: React.Dispatch<React.SetStateAction<any[]>>;
     setReceipts: React.Dispatch<React.SetStateAction<any[]>>;
-    saveSalesRecord: (collection: string, id: string, data: any) => Promise<boolean>;
+    saveSalesRecord: (collection: string, id: string, data: any, previousCustomer?: { status: string; notes: unknown[] }) => Promise<boolean>;
     deleteSalesRecord: (collection: string, id: string) => Promise<boolean>;
     voidInvoiceRecord: (id: string, reason: string) => Promise<boolean>;
     reserveInvoiceNumber: (year: number) => Promise<string>;
@@ -40,8 +40,8 @@ export const SalesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
     // session mirror that may still refer to the previous user during startup.
     const { syncStatus, saveRecord, deleteRecord, voidInvoiceRecord, reserveInvoiceNumber } = useCloudSync(modules, cloudUser?.id);
 
-    const saveSalesRecord = (collection: string, id: string, data: any) =>
-        saveRecord(collection, id, data);
+    const saveSalesRecord = (collection: string, id: string, data: any, previousCustomer?: { status: string; notes: unknown[] }) =>
+        saveRecord(collection, id, data, previousCustomer);
 
     const deleteSalesRecord = (collection: string, id: string) =>
         deleteRecord(collection, id);

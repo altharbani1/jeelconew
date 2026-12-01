@@ -176,12 +176,12 @@ export const useCloudSync = (modules: SyncModule[], cacheScope?: string) => {
             ? (record.number || record.id) === id || record.id === id
             : (record.id || record.number) === id;
 
-    const saveRecord = async (collection: string, id: string, data: any): Promise<boolean> => {
+    const saveRecord = async (collection: string, id: string, data: any, previousCustomer?: { status: string; notes: unknown[] }): Promise<boolean> => {
         setSyncStatus('syncing');
         try {
             const mod = modulesRef.current.find(m => m.collection === collection);
-            if ((collection.startsWith('jilco_hr_') || collection.startsWith('jilco_maintenance_') || collection === 'jilco_warranties_archive')) {
-                const saved = await cloudService.saveRecord(collection, id, data);
+            if ((collection === 'jilco_customers' || collection.startsWith('jilco_hr_') || collection.startsWith('jilco_maintenance_') || collection === 'jilco_warranties_archive')) {
+                const saved = await cloudService.saveRecord(collection, id, data, previousCustomer);
                 if (!saved) {
                     setSyncStatus('error');
                     return false;

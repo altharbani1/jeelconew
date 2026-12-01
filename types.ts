@@ -500,6 +500,8 @@ export interface CustomerNote {
 }
 
 export interface Customer {
+  followUpOwner?: string;
+  followUpDate?: string;
   id: string;
   fullName: string;
   phone: string;

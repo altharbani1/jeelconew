@@ -1,8 +1,10 @@
+import { CustomerSites } from './CustomerSites';
 
 import React, { useState, useEffect, useMemo } from 'react';
 // Added 'X' to the lucide-react import list
 import { Users, Search, Plus, Phone, Mail, MapPin, Calendar, Edit, Trash2, Save, ArrowLeft, Clock, MessageSquare, UserCheck, Building, MoreVertical, PhoneCall, Filter, CheckCircle2, XCircle, FileText, PieChart, Printer, DollarSign, Wallet, FileCheck, X } from 'lucide-react';
 import { Customer, CustomerStatus, CustomerNote, InvoiceData, ReceiptData, CompanyConfig } from '../types';
+import { useAuth } from '../contexts/AuthContext';
 import { useSales } from '../contexts/SalesContext.tsx';
 import { getSalesInvoiceTotal } from '../lib/financialCalculations';
 import { belongsToCustomer } from '../lib/customerMatching.mjs';
@@ -27,13 +29,51 @@ interface Transaction {
   balance?: number;
 }
 
+function normalized(value = '') {
+  return (value || '').normalize('NFKC').replace(/[٠-٩]/g, digit => String(digit.charCodeAt(0) - 1632))
+    .replace(/[۰-۹]/g, digit => String(digit.charCodeAt(0) - 1776)).trim().toLowerCase();
+}
+
+function phoneKey(value: string) {
+  return normalized(value).replace(/[^0-9]/g, '').replace(/^(?:00966|966)(?=5)/, '0');
+}
+
+function matchesCustomer(customer: Customer, term: string) {
+  const query = normalized(term);
+  const phone = /^[+0-9() -]+$/.test(query) ? phoneKey(query) : '';
+  return [customer.fullName, customer.vatNumber, customer.nationalId].some(value => normalized(value).includes(query))
+    || Boolean(phone && phoneKey(customer.phone).includes(phone));
+}
+
+function isDuplicate(a: Customer, b: Customer) {
+  return normalized(a.fullName) === normalized(b.fullName)
+    || Boolean(phoneKey(a.phone) && phoneKey(a.phone) === phoneKey(b.phone))
+    || Boolean(normalized(a.vatNumber) && normalized(a.vatNumber) === normalized(b.vatNumber))
+    || Boolean(normalized(a.nationalId) && normalized(a.nationalId) === normalized(b.nationalId));
+}
+
 export const CustomerModule: React.FC<{ statementOnly?: boolean }> = ({ statementOnly = false }) => {
   const {
     customers, invoices: allInvoices, receipts: allReceipts,
     saveSalesRecord, deleteSalesRecord
   } = useSales();
 
-  const [viewMode, setViewMode] = useState<'list' | 'form' | 'details' | 'statement'>('list');
+  const { currentUser } = useAuth();
+  const customerSaving = React.useRef(false);
+  const persistCustomer = async (customer: Customer, previous: Customer | null) => {
+    if (customerSaving.current) return false;
+    customerSaving.current = true;
+    try {
+      const saved = await saveSalesRecord('jilco_customers', customer.id, customer, previous || undefined);
+      if (!saved) alert('تعذر تأكيد الحفظ. تحقق من الاتصال والتحديثات الأخيرة على ملف العميل ثم أعد المحاولة.');
+      return saved;
+    } finally {
+      customerSaving.current = false;
+    }
+  };
+
+  const [viewMode, setViewMode] = useState<'list' | 'form' | 'details' | 'sites' | 'statement'>('list');
+  const [dueOnly, setDueOnly] = useState(false);
   const [selectedCustomer, setSelectedCustomer] = useState<Customer | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState<CustomerStatus | 'all'>('all');
@@ -62,9 +102,9 @@ export const CustomerModule: React.FC<{ statementOnly?: boolean }> = ({ statemen
 
   const handleCreateNew = () => {
     setFormData({
-      id: `C-${Date.now()}`, fullName: '', phone: '', email: '', address: '', type: 'individual', status: 'new',
+      id: `C-${crypto.randomUUID()}`, fullName: '', phone: '', email: '', address: '', type: 'individual', status: 'new',
       vatNumber: '', nationalId: '', createdAt: new Date().toISOString().split('T')[0],
-      lastContactDate: new Date().toISOString().split('T')[0], notes: []
+      lastContactDate: '', notes: []
     });
     setSelectedCustomer(null);
     setViewMode('form');
@@ -82,14 +122,18 @@ export const CustomerModule: React.FC<{ statementOnly?: boolean }> = ({ statemen
   };
 
   const handleSaveCustomer = async () => {
-    if (!formData.fullName || !formData.phone) return alert('الاسم ورقم الهاتف حقول إلزامية');
-    const finalData = { ...formData };
+    if (!formData.fullName.trim() || !formData.phone.trim()) return alert('الاسم ورقم الهاتف حقول إلزامية');
+    if (!selectedCustomer) {
+      const duplicate = customers.find(customer => isDuplicate(customer, formData));
+      if (duplicate && !window.confirm(`يوجد ملف مشابه باسم ${duplicate.fullName} (${duplicate.phone}). هل تريد إنشاء ملف مستقل؟`)) return;
+    }
+    const finalData = { ...formData, fullName: formData.fullName.trim(), phone: formData.phone.trim() };
 
     if (!selectedCustomer && finalData.notes.length === 0) {
-      finalData.notes.push({ id: Date.now().toString(), date: new Date().toISOString().split('T')[0], content: 'تم إنشاء ملف العميل', type: 'note' });
+      finalData.notes = [{ id: crypto.randomUUID(), date: new Date().toISOString(), content: 'تم إنشاء ملف العميل', type: 'note', addedBy: currentUser?.name }];
     }
 
-    await saveSalesRecord('jilco_customers', finalData.id, finalData);
+    if (!await persistCustomer(finalData, selectedCustomer)) return;
 
     setViewMode('list');
     setSelectedCustomer(null);
@@ -97,20 +141,20 @@ export const CustomerModule: React.FC<{ statementOnly?: boolean }> = ({ statemen
 
   const handleAddNote = async () => {
     if (!newNote.trim() || !selectedCustomer) return;
-    const note: CustomerNote = { id: Date.now().toString(), date: new Date().toISOString().split('T')[0], content: newNote, type: noteType };
-    const updatedCustomer = { ...selectedCustomer, lastContactDate: new Date().toISOString().split('T')[0], notes: [note, ...selectedCustomer.notes] };
+    const note: CustomerNote = { id: crypto.randomUUID(), date: new Date().toISOString(), content: newNote.trim(), addedBy: currentUser?.name, type: noteType };
+    const updatedCustomer = { ...selectedCustomer, lastContactDate: noteType === 'note' ? selectedCustomer.lastContactDate : new Date().toLocaleDateString('en-CA'), notes: [note, ...selectedCustomer.notes] };
 
-    await saveSalesRecord('jilco_customers', updatedCustomer.id, updatedCustomer);
+    if (!await persistCustomer(updatedCustomer, selectedCustomer)) return;
     setSelectedCustomer(updatedCustomer);
     setNewNote('');
   };
 
   const handleUpdateStatus = async (newStatus: CustomerStatus) => {
     if (!selectedCustomer) return;
-    const note: CustomerNote = { id: Date.now().toString(), date: new Date().toISOString().split('T')[0], content: `تم تغيير الحالة من ${STATUS_LABELS[selectedCustomer.status].label} إلى ${STATUS_LABELS[newStatus].label}`, type: 'note' };
-    const updatedCustomer = { ...selectedCustomer, status: newStatus, lastContactDate: new Date().toISOString().split('T')[0], notes: [note, ...selectedCustomer.notes] };
+    const note: CustomerNote = { id: crypto.randomUUID(), date: new Date().toISOString(), content: `تم تغيير الحالة من ${STATUS_LABELS[selectedCustomer.status].label} إلى ${STATUS_LABELS[newStatus].label}`, type: 'note', addedBy: currentUser?.name };
+    const updatedCustomer = { ...selectedCustomer, status: newStatus, notes: [note, ...selectedCustomer.notes] };
 
-    await saveSalesRecord('jilco_customers', updatedCustomer.id, updatedCustomer);
+    if (!await persistCustomer(updatedCustomer, selectedCustomer)) return;
     setSelectedCustomer(updatedCustomer);
   };
 
@@ -162,10 +206,10 @@ export const CustomerModule: React.FC<{ statementOnly?: boolean }> = ({ statemen
   // --- Views ---
 
   if (statementOnly && viewMode !== 'statement') {
-    const reportCustomers = customers.filter(c => c.fullName.toLowerCase().includes(searchTerm.toLowerCase()) || c.phone.includes(searchTerm));
+    const reportCustomers = customers.filter(c => matchesCustomer(c, searchTerm));
     return (
       <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-6">
-        <div className="flex justify-between items-center mb-5"><div><h2 className="text-xl font-black text-jilco-900">كشوف حساب العملاء</h2><p className="text-xs text-gray-500 mt-1">اختر العميل لعرض الفواتير والمقبوضات والرصيد التراكمي</p></div><input title="بحث عن عميل" value={searchTerm} onChange={e => setSearchTerm(e.target.value)} placeholder="بحث بالاسم أو الهاتف" className="p-2 border rounded-lg text-sm font-bold w-72" /></div>
+        <div className="flex justify-between items-center mb-5"><div><h2 className="text-xl font-black text-jilco-900">كشوف حساب العملاء</h2><p className="text-xs text-gray-500 mt-1">اختر العميل لعرض الفواتير والمقبوضات والرصيد التراكمي</p></div><input title="بحث عن عميل" value={searchTerm} onChange={e => setSearchTerm(e.target.value)} placeholder="بحث بالاسم أو الجوال أو الرقم الضريبي أو السجل" className="p-2 border rounded-lg text-sm font-bold w-72" /></div>
         <div className="overflow-hidden rounded-lg border"><table className="w-full text-sm text-right"><thead className="bg-jilco-900 text-white"><tr><th className="p-3">العميل</th><th className="p-3">الهاتف</th><th className="p-3">الرقم الضريبي</th><th className="p-3 text-center">التقرير</th></tr></thead><tbody>{reportCustomers.map(customer => <tr key={customer.id} className="border-b hover:bg-gray-50"><td className="p-3 font-bold">{customer.fullName}</td><td className="p-3 font-mono">{customer.phone}</td><td className="p-3 font-mono">{customer.vatNumber || '-'}</td><td className="p-3 text-center"><button onClick={() => { setSelectedCustomer(customer); setViewMode('statement'); }} className="bg-jilco-50 text-jilco-800 px-4 py-2 rounded-lg font-bold">عرض كشف الحساب</button></td></tr>)}</tbody></table></div>
       </div>
     );
@@ -281,10 +325,11 @@ export const CustomerModule: React.FC<{ statementOnly?: boolean }> = ({ statemen
   }
 
   if (viewMode === 'list') {
+    const today = new Date().toLocaleDateString("sv-SE");
     const filteredCustomers = customers.filter(c => {
-      const matchesSearch = c.fullName.toLowerCase().includes(searchTerm.toLowerCase()) || c.phone.includes(searchTerm);
+      const matchesSearch = matchesCustomer(c, searchTerm);
       const matchesStatus = statusFilter === 'all' || c.status === statusFilter;
-      return matchesSearch && matchesStatus;
+      return matchesSearch && matchesStatus && (!dueOnly || Boolean(c.followUpDate && c.followUpDate <= today));
     });
 
     return (
@@ -312,8 +357,9 @@ export const CustomerModule: React.FC<{ statementOnly?: boolean }> = ({ statemen
             <div className="p-4 border-b border-gray-100 flex flex-wrap gap-4 items-center bg-gray-50">
               <div className="relative flex-1 min-w-[250px]">
                 <Search className="absolute right-3 top-2.5 text-gray-400" size={18} />
-                <input type="text" placeholder="بحث بالاسم أو رقم الهاتف..." value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)} className="w-full pr-10 pl-4 py-2 border border-gray-400 rounded-lg text-sm outline-none bg-white text-black font-bold" />
+                <input type="text" placeholder="بحث بالاسم أو الجوال أو الرقم الضريبي أو السجل" value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)} className="w-full pr-10 pl-4 py-2 border border-gray-400 rounded-lg text-sm outline-none bg-white text-black font-bold" />
               </div>
+              <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={dueOnly} onChange={e => setDueOnly(e.target.checked)} />المتابعات المستحقة حتى اليوم</label>
               <select title="تصفية حسب الحالة" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value as any)} className="p-2 border border-gray-400 rounded-lg text-sm outline-none bg-white text-black font-bold w-48">
                 <option value="all">جميع الحالات</option>
                 {Object.entries(STATUS_LABELS).map(([key, val]) => <option key={key} value={key}>{val.label}</option>)}
@@ -338,6 +384,7 @@ export const CustomerModule: React.FC<{ statementOnly?: boolean }> = ({ statemen
                     </td>
                     <td className="p-4 text-xs">
                       <p className="flex items-center gap-1 text-gray-600 font-bold"><Phone size={12} /> <span dir="ltr">{customer.phone}</span></p>
+                      {(customer.followUpDate || customer.followUpOwner) && <p>المتابعة: {customer.followUpDate} {customer.followUpOwner}</p>}
                       {customer.email && <p className="flex items-center gap-1 text-gray-500 font-bold"><Mail size={12} /> {customer.email}</p>}
                     </td>
                     <td className="p-4"><span className={`px-2 py-1 rounded-full text-[10px] font-bold border ${STATUS_LABELS[customer.status].color}`}>{STATUS_LABELS[customer.status].label}</span></td>
@@ -358,7 +405,7 @@ export const CustomerModule: React.FC<{ statementOnly?: boolean }> = ({ statemen
     );
   }
 
-  if (viewMode === 'details' && selectedCustomer) {
+  if ((viewMode === 'details' || viewMode === 'sites') && selectedCustomer) {
     return (
       <div className="flex-1 bg-gray-100 p-6 h-full flex flex-col animate-fade-in overflow-hidden">
         <div className="mb-6 flex justify-between items-center">
@@ -368,6 +415,11 @@ export const CustomerModule: React.FC<{ statementOnly?: boolean }> = ({ statemen
           </div>
         </div>
 
+        <nav aria-label="أقسام ملف العميل" className="mb-4 flex gap-2">
+          {([['details', 'ملخص العميل'], ['sites', 'المواقع والمصاعد']] as const).map(([mode, title]) =>
+            <button key={mode} aria-pressed={viewMode === mode} onClick={() => setViewMode(mode)} className={`rounded-lg px-4 py-2 font-bold ${viewMode === mode ? 'bg-jilco-900 text-white' : 'bg-white text-gray-700'}`}>{title}</button>)}
+        </nav>
+        {viewMode === 'sites' ? <CustomerSites customer={selectedCustomer} /> :
         <div className="flex-1 grid grid-cols-1 lg:grid-cols-3 gap-6 overflow-hidden pb-8">
           <div className="space-y-6 overflow-y-auto pr-1">
             <div className="bg-white p-6 rounded-2xl shadow-sm border border-gray-200">
@@ -402,14 +454,14 @@ export const CustomerModule: React.FC<{ statementOnly?: boolean }> = ({ statemen
               {selectedCustomer.notes.map(note => (
                 <div key={note.id} className="p-4 bg-gray-50 rounded-2xl border border-gray-100 relative group shadow-sm">
                   <div className="flex justify-between items-center mb-2">
-                    <span className="text-[10px] text-gray-400 font-mono">{note.date}</span>
+                    <span className="text-[10px] text-gray-400 font-mono">{note.date.includes('T') ? new Date(note.date).toLocaleString('ar-SA', { calendar: 'gregory' }) : note.date} {note.addedBy}</span>
                     <span className={`px-2 py-0.5 rounded-full text-[8px] font-black uppercase ${note.type === 'call' ? 'bg-blue-100 text-blue-600' : 'bg-gray-200 text-gray-600'}`}>{note.type}</span>
                   </div>
                   <p className="text-sm text-gray-700 font-bold leading-relaxed">{note.content}</p>
                   <button title="حذف الملاحظة" onClick={async () => {
                     if (window.confirm('حذف؟')) {
                       const updated = { ...selectedCustomer, notes: selectedCustomer.notes.filter(n => n.id !== note.id) };
-                      await saveSalesRecord('jilco_customers', updated.id, updated);
+                      if (!await persistCustomer(updated, selectedCustomer)) return;
                       setSelectedCustomer(updated);
                     }
                   }} className="absolute top-2 left-2 text-red-300 hover:text-red-500 opacity-0 group-hover:opacity-100 transition-opacity"><Trash2 size={12} /></button>
@@ -417,7 +469,7 @@ export const CustomerModule: React.FC<{ statementOnly?: boolean }> = ({ statemen
               ))}
             </div>
           </div>
-        </div>
+        </div>}
       </div>
     );
   }
@@ -449,6 +501,8 @@ export const CustomerModule: React.FC<{ statementOnly?: boolean }> = ({ statemen
                 <label htmlFor="customer-address" className="block text-xs font-black text-gray-500 mb-2 uppercase">العنوان / الموقع</label>
                 <input id="customer-address" type="text" value={formData.address} onChange={e => setFormData({ ...formData, address: e.target.value })} className="w-full p-3 border border-gray-300 rounded-xl focus:ring-2 focus:ring-jilco-500 outline-none font-bold text-black" placeholder="المدينة، الحي" />
               </div>
+              <label className="text-sm font-bold">مسؤول المتابعة<input value={formData.followUpOwner || ""} onChange={e => setFormData({ ...formData, followUpOwner: e.target.value })} className="block w-full rounded-lg border p-3" /></label>
+              <label className="text-sm font-bold">موعد المتابعة القادمة<input type="date" value={formData.followUpDate || ""} onChange={e => setFormData({ ...formData, followUpDate: e.target.value })} className="block w-full rounded-lg border p-3" /></label>
               <div><label htmlFor="customer-national-id" className="block text-xs font-black text-gray-500 mb-2 uppercase">رقم الهوية / السجل التجاري</label><input id="customer-national-id" placeholder="رقم الهوية أو السجل التجاري" type="text" value={formData.nationalId || ''} onChange={e => setFormData({ ...formData, nationalId: e.target.value })} className="w-full p-3 border border-gray-300 rounded-xl font-bold text-black" /></div>
               <div><label htmlFor="customer-vat-number" className="block text-xs font-black text-gray-500 mb-2 uppercase flex items-center gap-1">الرقم الضريبي (VAT)</label><input id="customer-vat-number" placeholder="مثال: 300xxxxxxxxx" type="text" dir="ltr" value={formData.vatNumber || ''} onChange={e => setFormData({ ...formData, vatNumber: e.target.value })} className="w-full p-3 border border-amber-300 bg-amber-50 rounded-xl font-mono font-bold text-black focus:ring-2 focus:ring-amber-400 outline-none" /></div>
               <div><label htmlFor="customer-status" className="block text-xs font-black text-gray-500 mb-2 uppercase">الحالة</label>
