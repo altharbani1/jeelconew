@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { FileText, Printer, ArrowLeft, CheckSquare, AlertTriangle, CheckCircle2, Truck, Phone, Mail, MapPin, Globe } from 'lucide-react';
 import { CompanyConfig } from '../types';
+import { ElevatorSurveyForm } from './ElevatorSurveyForm';
 
 const INITIAL_CONFIG: CompanyConfig = {
   taxNumber: '',
@@ -31,6 +32,7 @@ export const FormsModule: React.FC = () => {
   const handlePrint = () => window.print();
 
   const forms = [
+    { id: 'elevator-survey', title: 'نموذج مقايسة مصعد', icon: FileText },
     { id: 'handover', title: 'محضر استلام وتشغيل (Handover Certificate)', icon: CheckCircle2 },
     { id: 'readiness', title: 'نموذج جاهزية الموقع (Site Readiness)', icon: CheckSquare },
     { id: 'maintenance', title: 'نموذج طلب صيانة (Maintenance Request)', icon: AlertTriangle },
@@ -429,6 +431,7 @@ export const FormsModule: React.FC = () => {
                 </div>
                 
                 <div id="printable-area" className="print:w-full">
+                    {selectedForm === 'elevator-survey' && <ElevatorSurveyForm config={config} />}
                     {selectedForm === 'readiness' && renderReadinessForm()}
                     {selectedForm === 'maintenance' && renderMaintenanceForm()}
                     {selectedForm === 'handover' && renderHandoverForm()}
