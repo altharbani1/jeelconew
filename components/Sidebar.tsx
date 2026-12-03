@@ -7,6 +7,7 @@ import { generateTechnicalDescription } from '../services/geminiService.ts';
 import { ShareButton } from './ShareButton.tsx';
 import { useSales } from '../contexts/SalesContext.tsx';
 import { useData } from '../contexts/DataContext.tsx';
+import { DEFAULT_SPECS_DB, normalizeSpecsDatabase } from '../lib/specsDatabase';
 
 const roundMoney = (amount: number) => Math.round((amount + Number.EPSILON) * 100) / 100;
 const formatMoney = (amount: number) => roundMoney(amount).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -39,23 +40,6 @@ const priceFromTaxInclusiveInput = (grossUnitPrice: number, quantity: number, ta
     return { ...best, requestedGross };
 };
 
-const DEFAULT_SPECS_DB: SpecsDatabase = {
-    elevatorType: ['مصعد ركاب (Passenger)', 'مصعد بضائع (Freight)', 'مصعد طعام (Dumbwaiter)', 'مصعد بانوراما (Panoramic)', 'مصعد منزلي (Home Lift)'],
-    capacity: ['320 كجم - 4 أشخاص', '450 كجم - 6 أشخاص', '630 كجم - 8 أشخاص', '800 كجم - 10 أشخاص', '1000 كجم - 13 شخص', '1250 كجم - 16 شخص'],
-    speed: ['0.5 متر/ثانية', '1.0 متر/ثانية', '1.6 متر/ثانية', '2.0 متر/ثانية'],
-    stops: ['2 وقفات / 2 فتحات', '3 وقفات / 3 فتحات', '4 وقفات / 4 فتحات', '5 وقفات / 5 فتحات', '6 وقفات / 6 فتحات'],
-    driveType: ['Gearless Machine (Montanari Italy)', 'Gearless Machine (Sicor Italy)', 'Geared Machine (Alberto Sassi)', 'Geared Machine (Torin Drive)', 'FUJI Gearless Machine'],
-    controlSystem: ['Microprocessor Full Collective (VVVF)', 'Monarch Nice 3000+', 'Step Control System'],
-    powerSupply: ['3 Phase, 380V, 60Hz', '3 Phase, 220V, 60Hz', 'Single Phase, 220V, 60Hz'],
-    cabin: ['ستانلس ستيل مع ديكورات ليزر ومرايا', 'ستانلس ستيل ذهبي (Ti-Gold)', 'بانوراما زجاجي كامل'],
-    doors: ['أوتوماتيكية بالكامل (Center Opening)', 'أوتوماتيكية بالكامل (Telescopic)', 'نصف أوتوماتيك (Semi-Auto)', 'أبواب سيلكوم إيطالي فل أوتوماتيك'],
-    externalDoors: ['أوتوماتيكية بالكامل (Center Opening)', 'أوتوماتيكية بالكامل (Telescopic)', 'نصف أوتوماتيك (Semi-Auto)', 'أبواب سيلكوم إيطالي فل أوتوماتيك'],
-    machineRoom: ['غرفة ماكينة علوية (MR)', 'بدون غرفة ماكينة (MRL)', 'غرفة ماكينة جانبية'],
-    rails: ['سكك مسحوبة على البارد (Marazzi Italy)', 'سكك مشغولة (Machined)'],
-    ropes: ['حبال صلب (Drako German)', 'حبال صلب (Italian)'],
-    safety: ['نظام باراشوت تدريجي (Progressive)', 'منظم سرعة (Overspeed Governor)'],
-    emergency: ['نظام الطوارئ الأوتوماتيكي (ARD/UPS)', 'بطارية طوارئ للإضاءة والجرس']
-};
 
 interface SidebarProps {
     items: QuoteItem[];
@@ -115,9 +99,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         : null;
 
     useEffect(() => {
-        if (globalSpecsDb && Object.keys(globalSpecsDb).length > 0) {
-            setSpecsDb({ ...DEFAULT_SPECS_DB, ...globalSpecsDb });
-        }
+        setSpecsDb({ ...DEFAULT_SPECS_DB, ...normalizeSpecsDatabase(globalSpecsDb) });
     }, [globalSpecsDb]);
 
     useEffect(() => {
@@ -241,7 +223,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 className="w-full p-2.5 border border-gray-300 rounded-lg text-sm bg-white focus:ring-2 focus:ring-jilco-600 outline-none shadow-sm font-bold text-gray-900"
             >
                 <option value="">-- اختر {label} --</option>
-                {(specsDb[field] || DEFAULT_SPECS_DB[field] || []).map((opt: string, idx: number) => (
+                {techSpecs[field] && !(specsDb[field] || []).includes(techSpecs[field]) && <option value={techSpecs[field]}>{techSpecs[field]}</option>}
+                {(specsDb[field] || []).map((opt: string, idx: number) => (
                     <option key={`${field}-${idx}`} value={opt}>{opt}</option>
                 ))}
             </select>

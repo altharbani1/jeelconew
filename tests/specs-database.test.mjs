@@ -1,0 +1,10 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import ts from 'typescript';
+const source = readFileSync(new URL('../lib/specsDatabase.ts', import.meta.url), 'utf8').replace(/^import .*;$/m, '');
+const compiled = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ES2022 } }).outputText;
+const { normalizeSpecsDatabase } = await import('data:text/javascript;base64,' + Buffer.from(compiled).toString('base64'));
+assert.deepEqual(normalizeSpecsDatabase({ elevatorType: [[' ركاب ', 'ركاب'], ['بضائع']], stops: [], capacity: null, id: 'legacy' }), { elevatorType: ['ركاب', 'بضائع'], stops: [], capacity: [] });
+assert.deepEqual(normalizeSpecsDatabase(null), {});
+assert.deepEqual(normalizeSpecsDatabase({ speed: ' 1.0 ' }), { speed: ['1.0'] });
+console.log('PASS specs legacy normalization, deduplication, empty categories and unknown key filtering');

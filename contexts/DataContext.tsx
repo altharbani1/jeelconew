@@ -1,4 +1,7 @@
 import React, { createContext, useContext, useState, useEffect, useRef, ReactNode } from 'react';
+import { useSupabaseAuth } from './SupabaseAuthContext';
+import { normalizeSpecsDatabase } from '../lib/specsDatabase';
+import { loadSpecsSnapshot, saveSpecsSnapshot, SpecsSnapshot } from '../services/specsService';
 import { cloudService } from '../services/cloudService';
 
 interface DataContextType {
@@ -11,6 +14,8 @@ interface DataContextType {
     migrateAllLocalData: () => Promise<boolean>;
     syncStatus: 'idle' | 'syncing' | 'synced' | 'error';
     specsDb: any;
+    specsError: string;
+    reloadSpecsDb: () => Promise<void>;
 }
 
 const DataContext = createContext<DataContextType | undefined>(undefined);
@@ -20,12 +25,19 @@ export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     const configSaveQueue = useRef<Promise<boolean>>(Promise.resolve(true));
     const [syncStatus, setSyncStatus] = useState<'idle' | 'syncing' | 'synced' | 'error'>('idle');
 
+    const { user } = useSupabaseAuth();
+    const identity = user?.id && user?.company_id ? user.company_id + ':' + user.id : null;
+    const identityRef = useRef(identity);
+    identityRef.current = identity;
+    const specsSnapshot = useRef<SpecsSnapshot | null | undefined>(undefined);
+    const specsSaving = useRef(false);
+    const [specsError, setSpecsError] = useState('');
     const [specsDb, setSpecsDb] = useState<any>({});
 
     useEffect(() => {
         // Config only — module data is handled by specialized contexts (SalesContext, ProjectContext, etc.)
         loadConfig();
-        loadSpecsDb();
+
     }, []);
 
     const loadConfig = async () => {
@@ -51,27 +63,32 @@ export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     };
 
     const loadSpecsDb = async () => {
-        const localSpecs = localStorage.getItem('jilco_specs_db');
-        if (localSpecs) {
-            try {
-                const parsed = JSON.parse(localSpecs);
-                const singleton = parsed.find((p: any) => p.id === 'singleton_specs');
-                if (singleton) {
-                    const { id: _id, ...cachedSpecs } = singleton;
-                    setSpecsDb(cachedSpecs);
-                }
-            } catch (e) { }
-        }
-
+        if (!identity || !user?.company_id) return;
+        const capturedIdentity = identity;
         try {
-            const cloudData = await cloudService.loadCollection('jilco_specs_db');
-            if (cloudData && cloudData.length > 0 && cloudData[0].data) {
-                setSpecsDb(cloudData[0].data);
-            }
-        } catch (e) {
-            console.error('Failed to load specs from cloud:', e);
+            const snapshot = await loadSpecsSnapshot(user.company_id);
+            if (identityRef.current !== capturedIdentity) return;
+            specsSnapshot.current = snapshot;
+            const normalized = normalizeSpecsDatabase(snapshot?.raw);
+            setSpecsDb(normalized);
+            setSpecsError('');
+            localStorage.setItem('jilco_specs_db::' + capturedIdentity, JSON.stringify(normalized));
+        } catch {
+            if (identityRef.current === capturedIdentity) setSpecsError('تعذر تحميل المواصفات من السحابة. حدّث البيانات قبل الحفظ.');
         }
     };
+
+    useEffect(() => {
+        setSpecsDb({});
+        specsSnapshot.current = undefined;
+        setSpecsError('');
+        if (!identity) return;
+        try {
+            const cached = JSON.parse(localStorage.getItem('jilco_specs_db::' + identity) || '{}');
+            setSpecsDb(normalizeSpecsDatabase(cached));
+        } catch { /* Cloud data remains authoritative. */ }
+        void loadSpecsDb();
+    }, [identity]);
 
     // Generic Save — used by modules without a dedicated context (e.g., SpecsManager, SmartElevator)
     const saveRecord = async (collection: string, id: string, recordData: any): Promise<boolean> => {
@@ -79,6 +96,7 @@ export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         try {
             const success = await cloudService.saveRecord(collection, id, recordData);
 
+            if (!success) { setSyncStatus('error'); return false; }
             // Keep local cache fresh
             const localArray = JSON.parse(localStorage.getItem(collection) || '[]');
             const localRecord = recordData?.id ? recordData : { id, ...recordData };
@@ -131,8 +149,30 @@ export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     };
 
     const saveSpecsDb = async (specsData: any): Promise<boolean> => {
-        setSpecsDb(specsData);
-        return await saveRecord('jilco_specs_db', 'singleton_specs', specsData);
+        if (!identity || !user?.company_id || specsSaving.current || specsSnapshot.current === undefined) {
+            setSpecsError('انتظر تحميل المواصفات من السحابة قبل الحفظ.');
+            return false;
+        }
+        const capturedIdentity = identity;
+        specsSaving.current = true;
+        setSyncStatus('syncing');
+        try {
+            const normalized = normalizeSpecsDatabase(specsData);
+            const snapshot = await saveSpecsSnapshot(user.company_id, specsSnapshot.current, normalized);
+            if (identityRef.current !== capturedIdentity) return false;
+            specsSnapshot.current = snapshot;
+            setSpecsDb(normalized);
+            setSpecsError('');
+            try { localStorage.setItem('jilco_specs_db::' + capturedIdentity, JSON.stringify(normalized)); } catch {}
+            setSyncStatus('synced');
+            return true;
+        } catch (error) {
+            if (identityRef.current === capturedIdentity) {
+                setSpecsError(error instanceof Error ? error.message : 'تعذر حفظ المواصفات. تحقق من الاتصال وحدّث البيانات.');
+                setSyncStatus('error');
+            }
+            return false;
+        } finally { specsSaving.current = false; }
     };
 
     // One-time migration: push all localStorage data to Supabase cloud
@@ -199,7 +239,7 @@ export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     return (
         <DataContext.Provider value={{
             config, setConfig,
-            specsDb,
+            specsDb, specsError, reloadSpecsDb: loadSpecsDb,
             saveRecord, deleteRecordLocallyAndCloud,
             saveConfig, saveSpecsDb,
             migrateAllLocalData, syncStatus

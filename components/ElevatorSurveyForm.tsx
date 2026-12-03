@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import { CompanyConfig, Customer } from '../types';
 import './elevatorSurveyForm.css';
+import { useData } from '../contexts/DataContext';
+import { DEFAULT_SPECS_DB, normalizeSpecsDatabase } from '../lib/specsDatabase';
 
 export interface ElevatorSurveyData {
   [key: string]: string;
@@ -36,17 +38,34 @@ const SurveyField = ({ fieldKey, label, value, onChange, numeric, limit = 48, co
   );
 };
 
-const SurveyChoice = ({ fieldKey, label, value, onChange, options }: Omit<FieldProps, 'numeric' | 'limit' | 'compact'> & { options: string[] }) => (
+const SurveyChoice = ({ fieldKey, label, value, onChange, options, optionLabel = value => value }: Omit<FieldProps, 'numeric' | 'limit' | 'compact'> & { options: string[]; optionLabel?: (value: string) => string }) => (
   <label className="survey-field">
     <span>{label}</span>
     <select value={value} onChange={event => onChange(fieldKey, event.target.value)}>
       <option value="">—</option>
-      {value && !options.includes(value) && <option value={value}>{value}</option>}
-      {options.map(option => <option key={option} value={option}>{option}</option>)}
+      {value && !options.includes(value) && <option value={value}>{optionLabel(value)}</option>}
+      {options.map(option => <option key={option} value={option}>{optionLabel(option)}</option>)}
     </select>
-    <span className="survey-value" dir="auto">{value}</span>
+    <span className="survey-value" dir="auto">{optionLabel(value)}</span>
   </label>
 );
+
+const elevatorTypeTranslations: Record<string, string> = {
+  'ركاب': 'Passenger', 'خدمة': 'Service', 'بضائع': 'Freight', 'مستشفى': 'Hospital', 'منزلي': 'Home',
+  'مصعد ركاب (Passenger)': 'Passenger', 'مصعد بضائع (Freight)': 'Freight',
+  'مصعد طعام (Dumbwaiter)': 'Dumbwaiter', 'مصعد بانوراما (Panoramic)': 'Panoramic',
+  'مصعد منزلي (Home Lift)': 'Home Lift',
+};
+
+const capacityInKilograms = (option: string): string | null => {
+  const normalized = option.replace(/[٠-٩]/g, digit => String('٠١٢٣٤٥٦٧٨٩'.indexOf(digit)))
+    .replace(/[۰-۹]/g, digit => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(digit)));
+  const match = normalized.trim().match(/^(\d+(?:[.٫]\d+)?)(?:\s|$)/);
+  if (!match) return null;
+  const multiplier = /طن|\bton(?:ne)?s?\b/i.test(normalized) ? 1000 : 1;
+  const amount = Number(match[1].replace('٫', '.')) * multiplier;
+  return Number.isFinite(amount) && amount > 0 ? String(amount) : null;
+};
 
 const landingColumns = ['الطابق', 'جهة الدخول', 'عرض الفتحة', 'ارتفاع الفتحة', 'العرض الصافي للبئر', 'العمق الصافي للبئر'];
 
@@ -82,6 +101,9 @@ const englishLabels: Record<string, string> = {
 };
 
 export const ElevatorSurveyForm = ({ config, data, onChange, customers = [] }: { config: CompanyConfig; data?: ElevatorSurveyData; onChange?: (data: ElevatorSurveyData) => void; customers?: Customer[] }) => {
+  const { specsDb } = useData();
+  const specs = { ...DEFAULT_SPECS_DB, ...normalizeSpecsDatabase(specsDb) };
+  const capacities = [...new Set((specs.capacity || []).map(capacityInKilograms).filter((value): value is string => value !== null))];
   const [localData, setLocalData] = useState<ElevatorSurveyData>({});
   const values = data ?? localData;
   const update = (key: string, value: string) => {
@@ -132,9 +154,9 @@ export const ElevatorSurveyForm = ({ config, data, onChange, customers = [] }: {
     <section>
       <h3>{label("بيانات المصعد والمقاسات بالمليمتر")}</h3>
       <div className="survey-grid">
-        <SurveyChoice fieldKey="elevatorType" value={values.elevatorType || ''} onChange={update} label={label("نوع المصعد")} options={english ? ['Passenger', 'Service', 'Freight', 'Hospital', 'Home'] : ['ركاب', 'خدمة', 'بضائع', 'مستشفى', 'منزلي']} />
+        <SurveyChoice fieldKey="elevatorType" value={values.elevatorType || ''} onChange={update} label={label("نوع المصعد")} options={specs.elevatorType || []} optionLabel={value => english ? elevatorTypeTranslations[value] || value : Object.entries(elevatorTypeTranslations).find(([, translated]) => translated === value)?.[0] || value} />
         <SurveyChoice fieldKey="stops" value={values.stops || ''} onChange={update} label={label("عدد الوقفات")} options={Array.from({ length: 30 }, (_, index) => String(index + 1))} />
-        <SurveyChoice fieldKey="capacity" value={values.capacity || ''} onChange={update} label={label("الحمولة المطلوبة (كجم)")} options={['320', '400', '450', '630', '800', '1000', '1275', '1600', '2000']} />
+        <SurveyChoice fieldKey="capacity" value={values.capacity || ''} onChange={update} label={label("الحمولة المطلوبة (كجم)")} options={capacities} />
         <SurveyField fieldKey="travel" value={values.travel || ''} onChange={update} label={label("مشوار المصعد بين منسوبي التشطيب")} numeric />
         <SurveyField fieldKey="pit" value={values.pit || ''} onChange={update} label={label("عمق الحفرة من تشطيب أدنى وقفة")} numeric />
         <SurveyField fieldKey="headroom" value={values.headroom || ''} onChange={update} label={label("العلو الصافي من تشطيب أعلى وقفة")} numeric />
