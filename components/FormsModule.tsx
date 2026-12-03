@@ -612,7 +612,7 @@ export const FormsModule: React.FC = () => {
             </div>
         ) : (
             <div className="max-w-[210mm] mx-auto print:w-full print:max-w-none">
-                <div className="flex justify-between items-center mb-6 print:hidden">
+                <div className="flex flex-wrap gap-3 justify-between items-center mb-6 print:hidden">
                     <button onClick={() => setSelectedForm(null)} className="flex items-center gap-2 text-gray-600 hover:text-gray-900 font-bold bg-white px-4 py-2 rounded-lg shadow-sm">
                         <ArrowLeft size={18} /> رجوع للقائمة
                     </button>

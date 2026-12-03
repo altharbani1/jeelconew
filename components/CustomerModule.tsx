@@ -208,7 +208,7 @@ export const CustomerModule: React.FC<{ statementOnly?: boolean }> = ({ statemen
   if (statementOnly && viewMode !== 'statement') {
     const reportCustomers = customers.filter(c => matchesCustomer(c, searchTerm));
     return (
-      <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-6">
+      <div className="min-w-0 w-full bg-white rounded-xl border border-gray-200 shadow-sm p-4 sm:p-6">
         <div className="flex flex-col gap-3 sm:flex-row sm:justify-between sm:items-center mb-5"><div><h2 className="text-xl font-black text-jilco-900">كشوف حساب العملاء</h2><p className="text-xs text-gray-500 mt-1">اختر العميل لعرض الفواتير والمقبوضات والرصيد التراكمي</p></div><input title="بحث عن عميل" value={searchTerm} onChange={e => setSearchTerm(e.target.value)} placeholder="بحث بالاسم أو الجوال أو الرقم الضريبي أو السجل" className="p-2 border rounded-lg text-sm font-bold w-full sm:w-72" /></div>
         <div className="overflow-x-auto rounded-lg border"><table className="min-w-[36rem] w-full text-sm text-right"><thead className="bg-jilco-900 text-white"><tr><th className="p-3">العميل</th><th className="p-3">الهاتف</th><th className="p-3">الرقم الضريبي</th><th className="p-3 text-center">التقرير</th></tr></thead><tbody>{reportCustomers.map(customer => <tr key={customer.id} className="border-b hover:bg-gray-50"><td className="p-3 font-bold">{customer.fullName}</td><td className="p-3 font-mono">{customer.phone}</td><td className="p-3 font-mono">{customer.vatNumber || '-'}</td><td className="p-3 text-center"><button onClick={() => { setSelectedCustomer(customer); setViewMode('statement'); }} className="bg-jilco-50 text-jilco-800 px-4 py-2 rounded-lg font-bold">عرض كشف الحساب</button></td></tr>)}</tbody></table></div>
       </div>
