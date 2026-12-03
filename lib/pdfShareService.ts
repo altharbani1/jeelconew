@@ -150,6 +150,36 @@ export async function downloadPdf(elementId: string, fileName: string): Promise<
     setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+/** Browser mail and WhatsApp links cannot attach local files. Download the PDF
+ * and open the chosen composer so the user can attach it before sending. */
+export async function shareFormDocument(options: {
+    elementId: string;
+    fileName: string;
+    channel: 'whatsapp' | 'email';
+    title: string;
+    recipientPhone?: string;
+    recipientEmail?: string;
+}): Promise<{ opened: boolean; url: string }> {
+    const { elementId, fileName, channel, title, recipientPhone, recipientEmail } = options;
+    const message = `يرجى الاطلاع على ${title}. ملف PDF جاهز للإرفاق.`;
+    const url = channel === 'whatsapp'
+        ? `https://wa.me/${(recipientPhone || '').replace(/[^0-9]/g, '')}?text=${encodeURIComponent(message)}`
+        : `mailto:${encodeURIComponent(recipientEmail || '')}?subject=${encodeURIComponent(title)}&body=${encodeURIComponent(message)}`;
+
+    // Open synchronously after the user click so popup blockers do not discard
+    // the destination while PDF generation waits for images and fonts.
+    const windowReference = channel === 'whatsapp' ? window.open('about:blank', '_blank') : null;
+    try {
+        await downloadPdf(elementId, fileName);
+        if (windowReference) windowReference.location.href = url;
+        else window.location.href = url;
+        return { opened: channel === 'email' || Boolean(windowReference), url };
+    } catch (error) {
+        windowReference?.close();
+        throw error;
+    }
+}
+
 /**
  * المشاركة الرئيسية — تجرب Web Share API أولاً ثم تتراجع للبدائل
  */

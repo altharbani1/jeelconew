@@ -4,6 +4,7 @@ import { CompanyConfig } from '../types';
 import { ElevatorSurveyForm } from './ElevatorSurveyForm';
 import { useSales } from '../contexts/SalesContext';
 import { FormRecord, listFormRecords, saveFormRecord, deleteFormRecord } from '../services/formRecords';
+import { shareFormDocument } from '../lib/pdfShareService';
 
 const INITIAL_CONFIG: CompanyConfig = {
   taxNumber: '',
@@ -27,9 +28,17 @@ export const FormsModule: React.FC = () => {
   const [formData, setFormData] = useState<Record<string, unknown>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [shareMessage, setShareMessage] = useState('');
+  const [shareUrl, setShareUrl] = useState('');
+  const [sharing, setSharing] = useState(false);
+  const [archiveLoading, setArchiveLoading] = useState(true);
+  const [archiveSearch, setArchiveSearch] = useState('');
+  const [archiveType, setArchiveType] = useState('all');
+  const [archiveStatus, setArchiveStatus] = useState('all');
+  const [deletingId, setDeletingId] = useState<string | null>(null);
 
   useEffect(() => {
-    void listFormRecords().then(setRecords).catch(() => setError('تعذر تحميل أرشيف النماذج.'));
+    void listFormRecords().then(setRecords).catch(() => setError('تعذر تحميل أرشيف النماذج. حاول تحديث الصفحة.')).finally(() => setArchiveLoading(false));
   }, []);
 
   useEffect(() => {
@@ -43,6 +52,30 @@ export const FormsModule: React.FC = () => {
   }, []);
 
   const handlePrint = () => window.print();
+
+  const handleShare = async (channel: 'whatsapp' | 'email') => {
+    if (!selectedForm || sharing) return;
+    const title = currentRecord?.title || forms.find(form => form.id === selectedForm)?.title || 'نموذج';
+    setSharing(true);
+    setShareMessage('');
+    setShareUrl('');
+    try {
+      const result = await shareFormDocument({
+        elementId: 'printable-area',
+        fileName: `Jilco-Form-${currentRecord?.id || selectedForm}`,
+        title,
+        channel,
+      });
+      setShareMessage(result.opened
+        ? 'تم تنزيل ملف PDF وفتح تطبيق المشاركة. أرفق الملف الذي تم تنزيله قبل إرسال الرسالة.'
+        : 'تم تنزيل ملف PDF. افتح الرابط أدناه ثم أرفق الملف قبل إرسال الرسالة.');
+      if (!result.opened) setShareUrl(result.url);
+    } catch {
+      setShareMessage('تعذر تجهيز ملف PDF. تحقق من الصور والاتصال ثم أعد المحاولة.');
+    } finally {
+      setSharing(false);
+    }
+  };
 
   const openNew = (formType: string) => {
     setCurrentId(null);
@@ -110,6 +143,15 @@ export const FormsModule: React.FC = () => {
     { id: 'maintenance', title: 'نموذج طلب صيانة (Maintenance Request)', icon: AlertTriangle },
     { id: 'delivery', title: 'سند تسليم مواد (Delivery Note)', icon: Truck },
   ];
+  const visibleRecords = records
+    .filter(record => archiveType === 'all' || record.formType === archiveType)
+    .filter(record => archiveStatus === 'all' || record.status === archiveStatus)
+    .filter(record => {
+      const search = archiveSearch.trim().toLocaleLowerCase();
+      return !search || [record.title, forms.find(form => form.id === record.formType)?.title, String(record.data.customer || ''), String(record.data.surveyNumber || '')]
+        .some(value => String(value || '').toLocaleLowerCase().includes(search));
+    })
+    .sort((first, second) => second.updatedAt.localeCompare(first.updatedAt));
 
   // --- Shared Header & Footer Components ---
   const FormHeader = ({ title }: { title: string }) => (
@@ -463,7 +505,7 @@ export const FormsModule: React.FC = () => {
   );
 
   return (
-    <div className="flex-1 bg-gray-100 p-8 overflow-auto h-full animate-fade-in print:p-0 print:bg-white print:overflow-visible">
+    <div className="flex-1 bg-gray-100 p-4 sm:p-8 overflow-auto h-full animate-fade-in print:p-0 print:bg-white print:overflow-visible">
         {!selectedForm ? (
             <div className="max-w-5xl mx-auto">
                 <div className="flex justify-between items-center mb-8">
@@ -490,24 +532,42 @@ export const FormsModule: React.FC = () => {
                         </button>
                     ))}
                 </div>
-                <section className="mt-8 rounded-xl border border-gray-200 bg-white p-5">
-                    <h2 className="mb-4 text-lg font-bold text-jilco-900">أرشيف النماذج</h2>
+                <section className="mt-8 rounded-xl border border-gray-200 bg-white p-4 sm:p-5">
+                    <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+                        <h2 className="text-lg font-bold text-jilco-900">أرشيف النماذج</h2>
+                        <span className="text-sm text-gray-500">{visibleRecords.length} نموذج</span>
+                    </div>
+                    <div className="mb-4 grid gap-2 sm:grid-cols-3">
+                        <input type="search" aria-label="البحث في أرشيف النماذج" placeholder="ابحث بالعنوان أو العميل أو رقم المقايسة" value={archiveSearch} onChange={event => setArchiveSearch(event.target.value)} className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm" />
+                        <select aria-label="تصفية حسب نوع النموذج" value={archiveType} onChange={event => setArchiveType(event.target.value)} className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm">
+                            <option value="all">كل النماذج</option>
+                            {forms.map(form => <option key={form.id} value={form.id}>{form.title}</option>)}
+                        </select>
+                        <select aria-label="تصفية حسب حالة النموذج" value={archiveStatus} onChange={event => setArchiveStatus(event.target.value)} className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm">
+                            <option value="all">كل الحالات</option><option value="draft">المسودات</option><option value="approved">المعتمدة</option>
+                        </select>
+                    </div>
                     {error && <p role="alert" className="mb-3 text-red-700">{error}</p>}
-                    {records.length === 0 && <p className="text-sm text-gray-500">لا توجد نماذج محفوظة بعد.</p>}
+                    {archiveLoading && <p role="status" className="text-sm text-gray-500">جارٍ تحميل الأرشيف…</p>}
+                    {!archiveLoading && records.length === 0 && <p className="text-sm text-gray-500">لا توجد نماذج محفوظة بعد.</p>}
+                    {!archiveLoading && records.length > 0 && visibleRecords.length === 0 && <p className="text-sm text-gray-500">لا توجد نماذج تطابق البحث أو التصفية.</p>}
                     <div className="space-y-2">
-                        {records.map(record => (
+                        {visibleRecords.map(record => (
                             <div key={record.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border p-3">
-                                <div>
+                                <div className="min-w-0 flex-1">
                                     <p className="font-bold">{record.title}</p>
                                     <p className="text-xs text-gray-500">{forms.find(form => form.id === record.formType)?.title} · {record.status === 'approved' ? 'معتمد' : 'مسودة'} · {new Date(record.updatedAt).toLocaleDateString('ar-SA')}</p>
                                 </div>
-                                <div className="flex gap-2">
+                                <div className="flex w-full flex-wrap gap-2 sm:w-auto">
                                     <button type="button" onClick={() => openRecord(record)} className="rounded-lg bg-jilco-900 px-3 py-2 text-sm font-bold text-white">فتح</button>
-                                    {record.status === 'draft' && <button type="button" title="حذف المسودة" onClick={async () => {
-                                        if (!window.confirm('حذف النموذج المحفوظ؟')) return;
+                                    {record.status === 'draft' ? <button type="button" title="حذف المسودة" disabled={deletingId === record.id} onClick={async () => {
+                                        if (!window.confirm('حذف المسودة نهائياً؟ لن يمكن استعادتها.')) return;
+                                        setDeletingId(record.id);
+                                        setError('');
                                         try { await deleteFormRecord(record.id); setRecords(previous => previous.filter(item => item.id !== record.id)); }
-                                        catch { setError('تعذر حذف المسودة. تحقق من اتصالك أو حدّث الأرشيف.'); }
-                                    }} className="rounded-lg border p-2 text-red-700"><Trash2 size={16} /></button>}
+                                        catch (cause) { setError(cause instanceof Error ? cause.message : 'تعذر حذف المسودة. حدّث الأرشيف وأعد المحاولة.'); }
+                                        finally { setDeletingId(null); }
+                                    }} className="rounded-lg border p-2 text-red-700 disabled:opacity-50">{deletingId === record.id ? 'جارٍ الحذف…' : <Trash2 size={16} />}</button> : <span className="self-center text-xs text-gray-500">نسخة معتمدة محفوظة</span>}
                                 </div>
                             </div>
                         ))}
@@ -525,9 +585,13 @@ export const FormsModule: React.FC = () => {
                         {currentRecord?.status !== 'approved' && <button onClick={() => void saveCurrent('approved')} disabled={busy} className="rounded-lg border border-jilco-900 bg-white px-4 py-2 font-bold text-jilco-900 disabled:opacity-50">اعتماد النموذج</button>}
                         {currentRecord?.status === 'approved' && <button type="button" onClick={() => { setCurrentId(null); setCurrentRecord(null); }} className="rounded-lg border px-4 py-2 font-bold">نسخة جديدة</button>}
                         <button onClick={handlePrint} className="flex items-center gap-2 bg-jilco-900 text-white px-4 py-2 rounded-lg font-bold shadow-md hover:bg-jilco-800"><Printer size={18} /> طباعة النموذج</button>
+                        <button type="button" onClick={() => void handleShare('whatsapp')} disabled={sharing} className="rounded-lg border bg-white px-4 py-2 font-bold text-green-800 disabled:opacity-50">{sharing ? 'جارٍ تجهيز PDF…' : 'واتساب'}</button>
+                        <button type="button" onClick={() => void handleShare('email')} disabled={sharing} className="rounded-lg border bg-white px-4 py-2 font-bold text-jilco-900 disabled:opacity-50"><Mail size={16} className="inline" /> بريد إلكتروني</button>
                     </div>
                 </div>
                 {error && <p role="alert" className="mb-3 rounded bg-red-50 p-3 text-red-700 print:hidden">{error}</p>}
+                {shareMessage && <p role="status" className="mb-3 rounded bg-blue-50 p-3 text-blue-900 print:hidden">{shareMessage}</p>}
+                {shareUrl && <a href={shareUrl} target="_blank" rel="noopener noreferrer" className="mb-3 block font-bold text-blue-700 underline print:hidden">فتح واتساب لإرفاق الملف</a>}
                 <div id="printable-area" className="print:w-full">
                     {selectedForm === 'elevator-survey' && <ElevatorSurveyForm config={config} data={formData} onChange={setFormData} customers={customers} />}
                     {selectedForm === 'readiness' && renderReadinessForm()}

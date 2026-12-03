@@ -69,7 +69,7 @@ export async function saveFormRecord(input: {
 
 export async function deleteFormRecord(id: string): Promise<void> {
   const { data, error } = await supabase.from('form_records')
-    .delete().eq('id', id).select('id').maybeSingle();
+    .delete().eq('id', id).eq('status', 'draft').select('id').maybeSingle();
   if (error) throw error;
-  if (!data) throw new Error('تعذر حذف النموذج، تحقق من الصلاحيات أو حدّث الأرشيف.');
+  if (!data) throw new Error('لم تُحذف المسودة. قد تكون اعتُمدت أو حُذفت من جلسة أخرى. حدّث الأرشيف.');
 }
