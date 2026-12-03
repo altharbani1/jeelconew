@@ -7,3 +7,21 @@
 @media screen {
   .app-viewport { height: 100vh; height: 100dvh; }
 }
+
+@media screen {
+  #system-nav-panel { min-height: 0; }
+  .system-nav-links {
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
+    touch-action: pan-y;
+    scrollbar-width: thin;
+    scrollbar-color: #64748b #082f49;
+  }
+  .system-nav-links::-webkit-scrollbar { display: block; width: 6px; }
+  .system-nav-links::-webkit-scrollbar-thumb { background: #64748b; border-radius: 6px; }
+  @media (min-width: 768px) {
+    .system-nav-shell { height: 100vh; height: 100dvh; min-height: 0; }
+    #system-nav-panel { height: 100%; box-sizing: border-box; }
+    #system-nav-panel > :not(nav) { flex-shrink: 0; }
+  }
+}

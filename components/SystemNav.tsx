@@ -89,7 +89,7 @@ export const SystemNav: React.FC<SystemNavProps> = ({ currentView, setView, sync
 
   return (
     <div
-      className="relative z-50 shrink-0 bg-jilco-950 text-white print:hidden md:w-28"
+      className="system-nav-shell relative z-50 shrink-0 bg-jilco-950 text-white print:hidden md:w-28"
       onKeyDown={(event) => {
         if (event.key !== 'Escape') return;
         if (showNotifications) {
@@ -147,7 +147,7 @@ export const SystemNav: React.FC<SystemNavProps> = ({ currentView, setView, sync
           </div>
         </div>
 
-        <nav aria-label={language === 'ar' ? 'التنقل الرئيسي' : 'Main navigation'} className="min-h-0 flex-1 w-full grid grid-cols-3 content-start md:flex md:flex-col gap-2 px-2 overflow-y-auto no-scrollbar pb-4">
+        <nav aria-label={language === 'ar' ? 'التنقل الرئيسي' : 'Main navigation'} className="system-nav-links min-h-0 flex-1 w-full grid grid-cols-3 content-start md:flex md:flex-col gap-2 px-2 overflow-y-auto no-scrollbar pb-4">
           {visibleItems.map((item) => {
             const Icon = item.icon;
             const isActive = currentView === item.id;
@@ -157,7 +157,7 @@ export const SystemNav: React.FC<SystemNavProps> = ({ currentView, setView, sync
                 aria-current={isActive ? 'page' : undefined}
                 key={item.id}
                 onClick={() => selectView(item.id)}
-                className={`flex flex-col items-center justify-center p-2 rounded-xl transition-all duration-300 group w-full min-h-[60px] ${isActive
+                className={`flex flex-col items-center justify-center p-2 rounded-xl transition-all duration-300 group w-full shrink-0 min-h-[60px] ${isActive
                   ? 'bg-gold-500 text-jilco-950 shadow-[0_0_15px_rgba(245,158,11,0.2)] scale-100'
                   : 'text-gray-400 hover:bg-white/10 hover:text-white'
                   }`}
