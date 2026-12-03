@@ -503,11 +503,11 @@ export const FormsModule: React.FC = () => {
                                 </div>
                                 <div className="flex gap-2">
                                     <button type="button" onClick={() => openRecord(record)} className="rounded-lg bg-jilco-900 px-3 py-2 text-sm font-bold text-white">فتح</button>
-                                    <button type="button" title="حذف النموذج" onClick={async () => {
+                                    {record.status === 'draft' && <button type="button" title="حذف المسودة" onClick={async () => {
                                         if (!window.confirm('حذف النموذج المحفوظ؟')) return;
                                         try { await deleteFormRecord(record.id); setRecords(previous => previous.filter(item => item.id !== record.id)); }
-                                        catch { setError('تعذر حذف النموذج.'); }
-                                    }} className="rounded-lg border p-2 text-red-700"><Trash2 size={16} /></button>
+                                        catch { setError('تعذر حذف المسودة. تحقق من اتصالك أو حدّث الأرشيف.'); }
+                                    }} className="rounded-lg border p-2 text-red-700"><Trash2 size={16} /></button>}
                                 </div>
                             </div>
                         ))}

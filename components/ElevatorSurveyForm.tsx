@@ -36,6 +36,18 @@ const SurveyField = ({ fieldKey, label, value, onChange, numeric, limit = 48, co
   );
 };
 
+const SurveyChoice = ({ fieldKey, label, value, onChange, options }: Omit<FieldProps, 'numeric' | 'limit' | 'compact'> & { options: string[] }) => (
+  <label className="survey-field">
+    <span>{label}</span>
+    <select value={value} onChange={event => onChange(fieldKey, event.target.value)}>
+      <option value="">—</option>
+      {value && !options.includes(value) && <option value={value}>{value}</option>}
+      {options.map(option => <option key={option} value={option}>{option}</option>)}
+    </select>
+    <span className="survey-value" dir="auto">{value}</span>
+  </label>
+);
+
 const landingColumns = ['الطابق', 'جهة الدخول', 'عرض الفتحة', 'ارتفاع الفتحة', 'العرض الصافي للبئر', 'العمق الصافي للبئر'];
 
 const englishLabels: Record<string, string> = {
@@ -120,9 +132,9 @@ export const ElevatorSurveyForm = ({ config, data, onChange, customers = [] }: {
     <section>
       <h3>{label("بيانات المصعد والمقاسات بالمليمتر")}</h3>
       <div className="survey-grid">
-        <SurveyField fieldKey="elevatorType" value={values.elevatorType || ''} onChange={update} label={label("نوع المصعد")} />
-        <SurveyField fieldKey="stops" value={values.stops || ''} onChange={update} label={label("عدد الوقفات")} numeric />
-        <SurveyField fieldKey="capacity" value={values.capacity || ''} onChange={update} label={label("الحمولة المطلوبة (كجم)")} numeric />
+        <SurveyChoice fieldKey="elevatorType" value={values.elevatorType || ''} onChange={update} label={label("نوع المصعد")} options={english ? ['Passenger', 'Service', 'Freight', 'Hospital', 'Home'] : ['ركاب', 'خدمة', 'بضائع', 'مستشفى', 'منزلي']} />
+        <SurveyChoice fieldKey="stops" value={values.stops || ''} onChange={update} label={label("عدد الوقفات")} options={Array.from({ length: 30 }, (_, index) => String(index + 1))} />
+        <SurveyChoice fieldKey="capacity" value={values.capacity || ''} onChange={update} label={label("الحمولة المطلوبة (كجم)")} options={['320', '400', '450', '630', '800', '1000', '1275', '1600', '2000']} />
         <SurveyField fieldKey="travel" value={values.travel || ''} onChange={update} label={label("مشوار المصعد بين منسوبي التشطيب")} numeric />
         <SurveyField fieldKey="pit" value={values.pit || ''} onChange={update} label={label("عمق الحفرة من تشطيب أدنى وقفة")} numeric />
         <SurveyField fieldKey="headroom" value={values.headroom || ''} onChange={update} label={label("العلو الصافي من تشطيب أعلى وقفة")} numeric />
