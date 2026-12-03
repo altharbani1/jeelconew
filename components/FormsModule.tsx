@@ -1,7 +1,9 @@
 import React, { useState, useEffect } from 'react';
-import { FileText, Printer, ArrowLeft, CheckSquare, AlertTriangle, CheckCircle2, Truck, Phone, Mail, MapPin, Globe } from 'lucide-react';
+import { FileText, Printer, ArrowLeft, CheckSquare, AlertTriangle, CheckCircle2, Truck, Phone, Mail, MapPin, Globe, Save, Trash2 } from 'lucide-react';
 import { CompanyConfig } from '../types';
 import { ElevatorSurveyForm } from './ElevatorSurveyForm';
+import { useSales } from '../contexts/SalesContext';
+import { FormRecord, listFormRecords, saveFormRecord, deleteFormRecord } from '../services/formRecords';
 
 const INITIAL_CONFIG: CompanyConfig = {
   taxNumber: '',
@@ -18,6 +20,17 @@ const INITIAL_CONFIG: CompanyConfig = {
 export const FormsModule: React.FC = () => {
   const [selectedForm, setSelectedForm] = useState<string | null>(null);
   const [config, setConfig] = useState<CompanyConfig>(INITIAL_CONFIG);
+  const { customers } = useSales();
+  const [records, setRecords] = useState<FormRecord[]>([]);
+  const [currentId, setCurrentId] = useState<string | null>(null);
+  const [currentRecord, setCurrentRecord] = useState<FormRecord | null>(null);
+  const [formData, setFormData] = useState<Record<string, unknown>>({});
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    void listFormRecords().then(setRecords).catch(() => setError('تعذر تحميل أرشيف النماذج.'));
+  }, []);
 
   useEffect(() => {
     const savedConfig = localStorage.getItem('jilco_quote_data');
@@ -30,6 +43,65 @@ export const FormsModule: React.FC = () => {
   }, []);
 
   const handlePrint = () => window.print();
+
+  const openNew = (formType: string) => {
+    setCurrentId(null);
+    setCurrentRecord(null);
+    setFormData({});
+    setError('');
+    setSelectedForm(formType);
+  };
+
+  const openRecord = (record: FormRecord) => {
+    setCurrentId(record.id);
+    setCurrentRecord(record);
+    setFormData(record.data);
+    setError('');
+    setSelectedForm(record.formType);
+  };
+
+  const captureLegacyFields = () => {
+    const fields = document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>('#printable-area input, #printable-area textarea, #printable-area select');
+    return Array.from(fields, field => field instanceof HTMLInputElement && field.type === 'checkbox' ? field.checked : field.value);
+  };
+
+  const saveCurrent = async (requestedStatus?: 'draft' | 'approved') => {
+    if (!selectedForm || busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      const data = selectedForm === 'elevator-survey' ? formData : { fields: captureLegacyFields() };
+      const title = String(data.project || data.customer || forms.find(form => form.id === selectedForm)?.title || 'نموذج');
+      const saved = await saveFormRecord({ id: currentId || undefined, formType: selectedForm as FormRecord['formType'], title, data, status: requestedStatus ?? currentRecord?.status ?? 'draft', expectedUpdatedAt: currentRecord?.updatedAt });
+      setCurrentId(saved.id);
+      setCurrentRecord(saved);
+      setRecords(previous => [saved, ...previous.filter(record => record.id !== saved.id)]);
+    } catch (cause) {
+      const conflict = typeof cause === 'object' && cause !== null && 'code' in cause && cause.code === '40001';
+      setError(conflict
+        ? 'تغيّر هذا النموذج في جلسة أخرى. بقيت بياناتك هنا، ارجع إلى الأرشيف وافتح النسخة الأحدث قبل الحفظ.'
+        : 'تعذر حفظ النموذج. بقيت البيانات المدخلة ويمكن إعادة المحاولة.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!selectedForm || selectedForm === 'elevator-survey') return;
+    const savedFields = formData.fields;
+    if (!Array.isArray(savedFields)) return;
+    const inputs = document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>('#printable-area input, #printable-area textarea, #printable-area select');
+    inputs.forEach((input, index) => {
+      if (input instanceof HTMLInputElement && input.type === 'checkbox') input.checked = Boolean(savedFields[index]);
+      else input.value = String(savedFields[index] ?? '');
+    });
+  }, [selectedForm, currentId]);
+
+  useEffect(() => {
+    if (!selectedForm) return;
+    const fields = document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>('#printable-area input, #printable-area textarea, #printable-area select');
+    fields.forEach(field => { field.disabled = currentRecord?.status === 'approved'; });
+  }, [selectedForm, currentRecord]);
 
   const forms = [
     { id: 'elevator-survey', title: 'نموذج مقايسة مصعد', icon: FileText },
@@ -399,7 +471,7 @@ export const FormsModule: React.FC = () => {
                         <h1 className="text-2xl font-bold text-jilco-900 flex items-center gap-2">
                             <FileText className="text-gold-500" /> النماذج والمستندات
                         </h1>
-                        <p className="text-gray-500 text-sm mt-1">طباعة نماذج العمل الجاهزة (PDF)</p>
+                        <p className="text-gray-500 text-sm mt-1">تعبئة النماذج وحفظها وطباعتها</p>
                     </div>
                 </div>
 
@@ -407,17 +479,40 @@ export const FormsModule: React.FC = () => {
                     {forms.map(form => (
                         <button 
                             key={form.id}
-                            onClick={() => setSelectedForm(form.id)}
+                            onClick={() => openNew(form.id)}
                             className="bg-white p-6 rounded-xl border border-gray-200 shadow-sm hover:shadow-md transition-all text-right group"
                         >
                             <div className="w-12 h-12 bg-jilco-50 text-jilco-700 rounded-lg flex items-center justify-center mb-4 group-hover:bg-jilco-900 group-hover:text-white transition-colors">
                                 <form.icon size={24} />
                             </div>
                             <h3 className="font-bold text-gray-800 group-hover:text-jilco-900">{form.title}</h3>
-                            <p className="text-xs text-gray-500 mt-2">اضغط للعرض والطباعة</p>
+                            <p className="text-xs text-gray-500 mt-2">إنشاء نموذج جديد</p>
                         </button>
                     ))}
                 </div>
+                <section className="mt-8 rounded-xl border border-gray-200 bg-white p-5">
+                    <h2 className="mb-4 text-lg font-bold text-jilco-900">أرشيف النماذج</h2>
+                    {error && <p role="alert" className="mb-3 text-red-700">{error}</p>}
+                    {records.length === 0 && <p className="text-sm text-gray-500">لا توجد نماذج محفوظة بعد.</p>}
+                    <div className="space-y-2">
+                        {records.map(record => (
+                            <div key={record.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border p-3">
+                                <div>
+                                    <p className="font-bold">{record.title}</p>
+                                    <p className="text-xs text-gray-500">{forms.find(form => form.id === record.formType)?.title} · {record.status === 'approved' ? 'معتمد' : 'مسودة'} · {new Date(record.updatedAt).toLocaleDateString('ar-SA')}</p>
+                                </div>
+                                <div className="flex gap-2">
+                                    <button type="button" onClick={() => openRecord(record)} className="rounded-lg bg-jilco-900 px-3 py-2 text-sm font-bold text-white">فتح</button>
+                                    <button type="button" title="حذف النموذج" onClick={async () => {
+                                        if (!window.confirm('حذف النموذج المحفوظ؟')) return;
+                                        try { await deleteFormRecord(record.id); setRecords(previous => previous.filter(item => item.id !== record.id)); }
+                                        catch { setError('تعذر حذف النموذج.'); }
+                                    }} className="rounded-lg border p-2 text-red-700"><Trash2 size={16} /></button>
+                                </div>
+                            </div>
+                        ))}
+                    </div>
+                </section>
             </div>
         ) : (
             <div className="max-w-[210mm] mx-auto print:w-full print:max-w-none">
@@ -425,13 +520,16 @@ export const FormsModule: React.FC = () => {
                     <button onClick={() => setSelectedForm(null)} className="flex items-center gap-2 text-gray-600 hover:text-gray-900 font-bold bg-white px-4 py-2 rounded-lg shadow-sm">
                         <ArrowLeft size={18} /> رجوع للقائمة
                     </button>
-                    <button onClick={handlePrint} className="flex items-center gap-2 bg-jilco-900 text-white px-6 py-2 rounded-lg font-bold shadow-md hover:bg-jilco-800">
-                        <Printer size={18} /> طباعة النموذج
-                    </button>
+                    <div className="flex flex-wrap gap-2">
+                        {currentRecord?.status !== 'approved' && <button onClick={() => void saveCurrent()} disabled={busy} className="flex items-center gap-2 rounded-lg bg-green-700 px-4 py-2 font-bold text-white disabled:opacity-50"><Save size={18} /> {busy ? 'جارٍ الحفظ…' : 'حفظ المسودة'}</button>}
+                        {currentRecord?.status !== 'approved' && <button onClick={() => void saveCurrent('approved')} disabled={busy} className="rounded-lg border border-jilco-900 bg-white px-4 py-2 font-bold text-jilco-900 disabled:opacity-50">اعتماد النموذج</button>}
+                        {currentRecord?.status === 'approved' && <button type="button" onClick={() => { setCurrentId(null); setCurrentRecord(null); }} className="rounded-lg border px-4 py-2 font-bold">نسخة جديدة</button>}
+                        <button onClick={handlePrint} className="flex items-center gap-2 bg-jilco-900 text-white px-4 py-2 rounded-lg font-bold shadow-md hover:bg-jilco-800"><Printer size={18} /> طباعة النموذج</button>
+                    </div>
                 </div>
-                
+                {error && <p role="alert" className="mb-3 rounded bg-red-50 p-3 text-red-700 print:hidden">{error}</p>}
                 <div id="printable-area" className="print:w-full">
-                    {selectedForm === 'elevator-survey' && <ElevatorSurveyForm config={config} />}
+                    {selectedForm === 'elevator-survey' && <ElevatorSurveyForm config={config} data={formData} onChange={setFormData} customers={customers} />}
                     {selectedForm === 'readiness' && renderReadinessForm()}
                     {selectedForm === 'maintenance' && renderMaintenanceForm()}
                     {selectedForm === 'handover' && renderHandoverForm()}

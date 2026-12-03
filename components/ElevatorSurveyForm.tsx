@@ -1,16 +1,26 @@
 import React, { useState } from 'react';
-import { CompanyConfig } from '../types';
+import { CompanyConfig, Customer } from '../types';
 import './elevatorSurveyForm.css';
 
+export interface ElevatorSurveyData {
+  [key: string]: string;
+  customerId?: string;
+  customer?: string;
+  project?: string;
+  site?: string;
+}
+
 interface FieldProps {
+  fieldKey: string;
+  value: string;
+  onChange: (key: string, value: string) => void;
   label: string;
   numeric?: boolean;
   limit?: number;
   compact?: boolean;
 }
 
-const SurveyField = ({ label, numeric, limit = 48, compact }: FieldProps) => {
-  const [value, setValue] = useState('');
+const SurveyField = ({ fieldKey, label, value, onChange, numeric, limit = 48, compact }: FieldProps) => {
   return (
     <label className={compact ? 'survey-field survey-compact' : 'survey-field'}>
       <span>{label}</span>
@@ -19,7 +29,7 @@ const SurveyField = ({ label, numeric, limit = 48, compact }: FieldProps) => {
         inputMode={numeric ? 'decimal' : undefined}
         maxLength={numeric ? 8 : limit}
         value={value}
-        onChange={event => setValue(event.target.value)}
+        onChange={event => onChange(fieldKey, event.target.value)}
       />
       <span className="survey-value" dir="auto">{value}</span>
     </label>
@@ -59,7 +69,20 @@ const englishLabels: Record<string, string> = {
   "تُراجع المقايسة مع المخطط التنفيذي قبل اعتماد التصنيع أو التركيب.": "Check the survey against the installation drawings before approving manufacture or installation."
 };
 
-export const ElevatorSurveyForm = ({ config }: { config: CompanyConfig }) => {
+export const ElevatorSurveyForm = ({ config, data, onChange, customers = [] }: { config: CompanyConfig; data?: ElevatorSurveyData; onChange?: (data: ElevatorSurveyData) => void; customers?: Customer[] }) => {
+  const [localData, setLocalData] = useState<ElevatorSurveyData>({});
+  const values = data ?? localData;
+  const update = (key: string, value: string) => {
+    const next = { ...values, [key]: value };
+    if (onChange) onChange(next);
+    else setLocalData(next);
+  };
+  const selectCustomer = (customerId: string) => {
+    const customer = customers.find(entry => entry.id === customerId);
+    const next = { ...values, customerId, customer: customer?.fullName || '', site: customer?.address || values.site || '' };
+    if (onChange) onChange(next);
+    else setLocalData(next);
+  };
   const [english, setEnglish] = useState(false);
   const label = (arabic: string) => english ? englishLabels[arabic] ?? arabic : arabic;
   const columns = english ? ["Landing", "Entrance Side", "Opening Width", "Opening Height", "Clear Shaft Width", "Clear Shaft Depth"] : landingColumns;
@@ -85,24 +108,24 @@ export const ElevatorSurveyForm = ({ config }: { config: CompanyConfig }) => {
     <section>
       <h3>{label("بيانات المشروع والزيارة")}</h3>
       <div className="survey-grid">
-        <SurveyField label={label("المشروع")} />
-        <SurveyField label={label("العميل")} />
-        <SurveyField label={label("الموقع")} />
-        <SurveyField label={label("تاريخ القياس")} limit={20} />
-        <SurveyField label={label("رقم المقايسة")} limit={24} />
-        <SurveyField label={label("رمز المصعد")} limit={24} />
+        <SurveyField fieldKey="project" value={values.project || ''} onChange={update} label={label("المشروع")} />
+        <label className="survey-field"><span>{label("العميل")}</span><select value={values.customerId || ""} onChange={event => selectCustomer(event.target.value)}><option value="">{english ? "Select customer" : "اختر العميل"}</option>{customers.map(customer => <option key={customer.id} value={customer.id}>{customer.fullName}</option>)}</select><span className="survey-value">{values.customer || ""}</span></label>
+        <SurveyField fieldKey="site" value={values.site || ''} onChange={update} label={label("الموقع")} />
+        <SurveyField fieldKey="surveyDate" value={values.surveyDate || ''} onChange={update} label={label("تاريخ القياس")} limit={20} />
+        <SurveyField fieldKey="surveyNumber" value={values.surveyNumber || ''} onChange={update} label={label("رقم المقايسة")} limit={24} />
+        <SurveyField fieldKey="elevatorId" value={values.elevatorId || ''} onChange={update} label={label("رمز المصعد")} limit={24} />
       </div>
     </section>
 
     <section>
       <h3>{label("بيانات المصعد والمقاسات بالمليمتر")}</h3>
       <div className="survey-grid">
-        <SurveyField label={label("نوع المصعد")} />
-        <SurveyField label={label("عدد الوقفات")} numeric />
-        <SurveyField label={label("الحمولة المطلوبة (كجم)")} numeric />
-        <SurveyField label={label("مشوار المصعد بين منسوبي التشطيب")} numeric />
-        <SurveyField label={label("عمق الحفرة من تشطيب أدنى وقفة")} numeric />
-        <SurveyField label={label("العلو الصافي من تشطيب أعلى وقفة")} numeric />
+        <SurveyField fieldKey="elevatorType" value={values.elevatorType || ''} onChange={update} label={label("نوع المصعد")} />
+        <SurveyField fieldKey="stops" value={values.stops || ''} onChange={update} label={label("عدد الوقفات")} numeric />
+        <SurveyField fieldKey="capacity" value={values.capacity || ''} onChange={update} label={label("الحمولة المطلوبة (كجم)")} numeric />
+        <SurveyField fieldKey="travel" value={values.travel || ''} onChange={update} label={label("مشوار المصعد بين منسوبي التشطيب")} numeric />
+        <SurveyField fieldKey="pit" value={values.pit || ''} onChange={update} label={label("عمق الحفرة من تشطيب أدنى وقفة")} numeric />
+        <SurveyField fieldKey="headroom" value={values.headroom || ''} onChange={update} label={label("العلو الصافي من تشطيب أعلى وقفة")} numeric />
       </div>
       <p className="survey-note">{label("يُقاس العلو حتى أدنى عائق علوي. تُسجّل الأبعاد الصافية بعد احتساب التشطيبات.")}</p>
     </section>
@@ -115,7 +138,7 @@ export const ElevatorSurveyForm = ({ config }: { config: CompanyConfig }) => {
           {Array.from({ length: 6 }, (_, index) => (
             <tr key={index}>
               {columns.map((label, column) => (
-                <td key={column}><SurveyField label={english ? `Row ${index + 1}, ${label}` : `صف ${index + 1}، ${label}`} numeric={column >= 2} limit={15} compact /></td>
+                <td key={column}><SurveyField fieldKey={`landing.${index}.${column}`} value={values[`landing.${index}.${column}`] || ''} onChange={update} label={english ? `Row ${index + 1}, ${label}` : `صف ${index + 1}، ${label}`} numeric={column >= 2} limit={15} compact /></td>
               ))}
             </tr>
           ))}
@@ -127,20 +150,20 @@ export const ElevatorSurveyForm = ({ config }: { config: CompanyConfig }) => {
     <section>
       <h3>{label("حالة الموقع والملاحظات")}</h3>
       <div className="survey-grid">
-        <SurveyField label={label("موقع الماكينة أو لوحة التحكم")} />
-        <SurveyField label={label("التغذية الكهربائية والتأريض")} />
-        <SurveyField label={label("حالة الحفرة والعزل")} />
-        <SurveyField label={label("العوائق المرصودة")} />
-        <SurveyField label={label("الأعمال المطلوبة قبل التركيب")} />
-        <SurveyField label={label("مرجع المخطط أو المرفقات")} />
+        <SurveyField fieldKey="controller" value={values.controller || ''} onChange={update} label={label("موقع الماكينة أو لوحة التحكم")} />
+        <SurveyField fieldKey="power" value={values.power || ''} onChange={update} label={label("التغذية الكهربائية والتأريض")} />
+        <SurveyField fieldKey="pitCondition" value={values.pitCondition || ''} onChange={update} label={label("حالة الحفرة والعزل")} />
+        <SurveyField fieldKey="obstacles" value={values.obstacles || ''} onChange={update} label={label("العوائق المرصودة")} />
+        <SurveyField fieldKey="siteWork" value={values.siteWork || ''} onChange={update} label={label("الأعمال المطلوبة قبل التركيب")} />
+        <SurveyField fieldKey="attachment" value={values.attachment || ''} onChange={update} label={label("مرجع المخطط أو المرفقات")} />
       </div>
     </section>
 
     <section>
       <h3>{label("التوقيعات")}</h3>
       <div className="survey-signatures">
-        <SurveyField label={label("اسم وتوقيع القائم بالمقايسة")} />
-        <SurveyField label={label("اسم وتوقيع ممثل الموقع")} />
+        <SurveyField fieldKey="surveyor" value={values.surveyor || ''} onChange={update} label={label("اسم وتوقيع القائم بالمقايسة")} />
+        <SurveyField fieldKey="siteRepresentative" value={values.siteRepresentative || ''} onChange={update} label={label("اسم وتوقيع ممثل الموقع")} />
       </div>
       <p className="survey-note">{label("تُراجع المقايسة مع المخطط التنفيذي قبل اعتماد التصنيع أو التركيب.")}</p>
     </section>

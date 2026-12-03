@@ -61,6 +61,7 @@
 }
 
 .elevator-survey .survey-field input,
+.elevator-survey .survey-field select,
 .elevator-survey .survey-value {
   display: block;
   box-sizing: border-box;
@@ -74,7 +75,8 @@
   overflow-wrap: anywhere;
 }
 
-.elevator-survey .survey-field input:focus {
+.elevator-survey .survey-field input:focus,
+.elevator-survey .survey-field select:focus {
   outline: 2px solid #956f30;
   outline-offset: -1px;
 }
@@ -141,7 +143,8 @@
     print-color-adjust: exact;
   }
 
-  .elevator-survey .survey-field input {
+  .elevator-survey .survey-field input,
+  .elevator-survey .survey-field select {
     display: none !important;
   }
 
