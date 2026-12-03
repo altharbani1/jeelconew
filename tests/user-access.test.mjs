@@ -23,10 +23,15 @@ try {
     grant select on documents to authenticated;
   `);
   await db.exec(readFileSync(new URL('../supabase/migrations/20261203150000_managed_user_access.sql', import.meta.url), 'utf8'));
+  await db.exec(readFileSync(new URL('../supabase/migrations/20261203170000_fix_managed_user_creation.sql', import.meta.url), 'utf8'));
   await db.query("insert into app_users(id,company_id,role) values($1,$2,'admin')", [admin,company]);
   await assert.rejects(db.query("update app_users set status='inactive' where id=$1", [admin]));
   await assert.rejects(db.query("delete from app_users where id=$1", [admin]));
   await db.query('insert into auth.users(id,email,raw_app_meta_data) values($1,$2,$3::jsonb)', [employee,'employee@example.test',metadata([])]);
+  const staged = '00000000-0000-0000-0000-000000000003';
+  await db.query('insert into auth.users(id,email) values($1,$2)', [staged,'staged@example.test']);
+  await db.query('update auth.users set raw_app_meta_data=$1::jsonb where id=$2',[metadata([]),staged]);
+  assert.equal((await db.query('select status from app_users where id=$1',[staged])).rows[0].status,'inactive');
   let profile = (await db.query('select * from app_users where id=$1',[employee])).rows[0];
   assert.equal(profile.status,'inactive');
   assert.deepEqual(profile.custom_permissions,[]);
