@@ -139,7 +139,7 @@ export const FinancialReportModule: React.FC = () => {
             <div className="max-w-6xl mx-auto print:max-w-none print:w-full">
 
                 {/* Header */}
-                <div className="flex justify-between items-center mb-8 print:hidden">
+                <div className="flex flex-wrap gap-3 justify-between items-center mb-8 print:hidden">
                     <div>
                         <h1 className="text-2xl font-bold text-jilco-900 flex items-center gap-2">
                             <BarChart3 className="text-gold-500" /> التقارير المالية
@@ -199,7 +199,7 @@ export const FinancialReportModule: React.FC = () => {
                     </div>
 
                     {/* P&L Statement Table */}
-                    <div className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden print:shadow-none print:border print:rounded-none">
+                    <div className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-x-auto print:overflow-visible print:shadow-none print:border print:rounded-none">
                         <div className="px-6 py-4 bg-jilco-900 text-white flex justify-between items-center">
                             <h2 className="font-black text-lg">قائمة الأرباح والخسائر</h2>
                             <p className="text-xs text-gray-300">{startDate.toLocaleDateString('ar-SA')} — {endDate.toLocaleDateString('ar-SA')}</p>

@@ -1,3 +1,4 @@
+import { useSupabaseAuth } from './SupabaseAuthContext';
 import React, { createContext, useContext, useState, ReactNode } from 'react';
 import { MaintenanceContract, MaintenanceTicket, MaintenanceTicketEvent, MaintenanceVisit, MaintenancePartUsage, TicketEventType } from '../types';
 import { maintenanceVisitDates, canReplaceMaintenanceVisit } from '../lib/maintenanceSchedule';
@@ -70,6 +71,7 @@ export const MaintenanceProvider: React.FC<{ children: ReactNode }> = ({ childre
             return next.map(normalizeVisit);
         });
     };
+    const { user: cloudUser } = useSupabaseAuth();
     const modules = [
         { collection: 'jilco_maintenance_contracts', stateSetter: setContracts as React.Dispatch<React.SetStateAction<any[]>> },
         { collection: 'jilco_maintenance_tickets', stateSetter: setTickets as React.Dispatch<React.SetStateAction<any[]>> },
@@ -77,7 +79,7 @@ export const MaintenanceProvider: React.FC<{ children: ReactNode }> = ({ childre
         { collection: 'jilco_maintenance_part_usages', stateSetter: setPartUsages as React.Dispatch<React.SetStateAction<any[]>> },
         { collection: 'jilco_maintenance_visits', stateSetter: setNormalizedVisits }
     ];
-    const { syncStatus, saveRecord, deleteRecord, loadAll } = useCloudSync(modules);
+    const { syncStatus, saveRecord, deleteRecord, loadAll } = useCloudSync(modules, cloudUser?.id);
 
     const reconcileVisitsForContract = async (contract: MaintenanceContract) => {
         const today = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);

@@ -8,17 +8,14 @@ interface SyncModule {
 
 type SyncStatus = 'idle' | 'syncing' | 'synced' | 'error';
 
-const getLocalCacheKey = (collection: string, cacheScope?: string) => {
-    // Quote archives contain customer and commercial data. Never use the old
-    // unscoped key: it can belong to another signed-in account on this device.
-    if ((collection === 'jilco_quotes_archive' || collection === 'jilco_warranties_archive')) {
-        return cacheScope ? `${collection}::${cacheScope}` : null;
-    }
-    return collection;
-};
+const getLocalCacheKey = (collection: string, cacheScope?: string) =>
+    cacheScope ? `${collection}::${cacheScope}` : null;
 
 export const useCloudSync = (modules: SyncModule[], cacheScope?: string) => {
     const [syncStatus, setSyncStatus] = useState<SyncStatus>('idle');
+    const currentScope = useRef(cacheScope);
+    currentScope.current = cacheScope;
+    const loadVersion = useRef(0);
 
     // ✅ useRef لتجنب stale closure — يضمن وصول saveRecord/deleteRecord لأحدث stateSetters
     const modulesRef = useRef(modules);
@@ -34,14 +31,16 @@ export const useCloudSync = (modules: SyncModule[], cacheScope?: string) => {
 
     useEffect(() => {
         const mods = modulesRef.current;
-        // Don't keep the previous account's in-memory quote list while the next
-        // account's cloud data is loading (or if the account is unavailable).
-        mods.find(({ collection }) => (collection === 'jilco_quotes_archive' || collection === 'jilco_warranties_archive'))?.stateSetter([]);
+        // Clear the previous account's records before loading the next identity.
+        mods.forEach(({ stateSetter }) => stateSetter([]));
+        if (!cacheScope) { setSyncStatus('idle'); return; }
+        let disposed = false;
         loadAllInternal(mods);
 
         // الاشتراك في التحديثات اللحظية لكل collection
         const unsubscribes = mods.map(({ collection, stateSetter }) =>
             cloudService.subscribeToCollection(collection, (payload) => {
+                if (disposed || currentScope.current !== cacheScope) return;
                 setSyncStatus('syncing');
 
                 if (payload.eventType === 'INSERT' || payload.eventType === 'UPDATE') {
@@ -58,19 +57,24 @@ export const useCloudSync = (modules: SyncModule[], cacheScope?: string) => {
                     stateSetter((prev: any[]) => prev.filter(q => (q.id || q.number) !== deletedId));
                 }
 
-                setTimeout(() => setSyncStatus('synced'), 1000);
+                setSyncStatus('synced');
             })
         );
 
         const refreshSubcontractCosts = () => { void loadAllInternal(modulesRef.current); };
         window.addEventListener('subcontract-data-changed', refreshSubcontractCosts);
         return () => {
+            disposed = true;
+            loadVersion.current += 1;
             unsubscribes.forEach(unsub => unsub());
             window.removeEventListener('subcontract-data-changed', refreshSubcontractCosts);
         };
     }, [cacheScope]); // eslint-disable-line react-hooks/exhaustive-deps
 
     const loadAllInternal = async (mods: SyncModule[]) => {
+        if (!cacheScope || currentScope.current !== cacheScope) return;
+        const version = ++loadVersion.current;
+        const isCurrent = () => currentScope.current === cacheScope && version === loadVersion.current;
         setSyncStatus('syncing');
         try {
             await Promise.all(mods.map(async ({ collection, stateSetter }) => {
@@ -88,16 +92,11 @@ export const useCloudSync = (modules: SyncModule[], cacheScope?: string) => {
 
                 // 2. السحابة
                 const cloudData = await cloudService.loadCollection(collection);
+                if (!isCurrent()) return;
                 if (cloudData && cloudData.length > 0) {
                     const parsed = cloudData.map((row: any) => {
                         const item = row.data;
-                        // Self-healing
-                        const localId = item.id || item.number;
-                        if (localId && localId !== row.record_id) {
-                            cloudService.deleteRecord(collection, row.record_id).then(() => {
-                                cloudService.saveRecord(collection, localId, item);
-                            });
-                        }
+                        // Loading records must never rewrite or delete cloud data.
                         if (collection !== 'jilco_contracts_archive') return item;
 
                         // Old relational rows did not persist payment terms or technical specs.
@@ -127,16 +126,17 @@ export const useCloudSync = (modules: SyncModule[], cacheScope?: string) => {
                     });
                     stateSetter(sortNewestFirst(parsed));
                     if (localKey) localStorage.setItem(localKey, JSON.stringify(parsed));
-                } else if ((collection === 'jilco_quotes_archive' || collection === 'jilco_warranties_archive' || collection.startsWith('jilco_maintenance_')) && cloudData && localKey) {
+                } else if (cloudData && localKey) {
                     // A successful empty cloud response is authoritative. Remove
                     // stale records for this same account instead of preserving them.
                     stateSetter([]);
                     localStorage.setItem(localKey, '[]');
                 }
-                // Failed cloud reads throw and retain only this account's quote cache.
+                // Failed cloud reads retain only this account's cached records.
             }));
-            setSyncStatus('synced');
+            if (isCurrent()) setSyncStatus('synced');
         } catch (e) {
+            if (!isCurrent()) return;
             console.error('useCloudSync loadAll error:', e);
             setSyncStatus('error');
         }
@@ -164,8 +164,10 @@ export const useCloudSync = (modules: SyncModule[], cacheScope?: string) => {
 
         invoiceModule?.stateSetter(prev => apply(prev));
         try {
-            const localInvoices = JSON.parse(localStorage.getItem('jilco_invoices_archive') || '[]');
-            localStorage.setItem('jilco_invoices_archive', JSON.stringify(apply(Array.isArray(localInvoices) ? localInvoices : [])));
+            const key = getLocalCacheKey('jilco_invoices_archive', cacheScope);
+            if (!key) return;
+            const localInvoices = JSON.parse(localStorage.getItem(key) || '[]');
+            localStorage.setItem(key, JSON.stringify(apply(Array.isArray(localInvoices) ? localInvoices : [])));
         } catch (error) {
             console.error('Failed to update cached invoice payment totals:', error);
         }
@@ -177,11 +179,13 @@ export const useCloudSync = (modules: SyncModule[], cacheScope?: string) => {
             : (record.id || record.number) === id;
 
     const saveRecord = async (collection: string, id: string, data: any, previousCustomer?: { status: string; notes: unknown[] }): Promise<boolean> => {
+        if (!cacheScope || currentScope.current !== cacheScope) return false;
         setSyncStatus('syncing');
         try {
             const mod = modulesRef.current.find(m => m.collection === collection);
             if ((collection === 'jilco_customers' || collection.startsWith('jilco_hr_') || collection.startsWith('jilco_maintenance_') || collection === 'jilco_warranties_archive')) {
                 const saved = await cloudService.saveRecord(collection, id, data, previousCustomer);
+                if (currentScope.current !== cacheScope) return saved;
                 if (!saved) {
                     setSyncStatus('error');
                     return false;
@@ -206,6 +210,7 @@ export const useCloudSync = (modules: SyncModule[], cacheScope?: string) => {
             }
             if (collection === 'jilco_invoices_archive') {
                 const result = await cloudService.saveInvoiceRecord(id, data);
+                if (currentScope.current !== cacheScope) return result.success;
                 if (!result.success || !result.invoice) {
                     setSyncStatus('error');
                     return false;
@@ -219,14 +224,15 @@ export const useCloudSync = (modules: SyncModule[], cacheScope?: string) => {
                 );
                 mod?.stateSetter(apply);
                 try {
-                    const raw = localStorage.getItem(collection);
+                    const key = getLocalCacheKey(collection, cacheScope);
+                    const raw = key ? localStorage.getItem(key) : null;
                     let cached: unknown = [];
                     try {
                         cached = raw ? JSON.parse(raw) : [];
                     } catch {
                         // A malformed cache is replaceable after cloud confirmation.
                     }
-                    localStorage.setItem(collection, JSON.stringify(apply(Array.isArray(cached) ? cached : [])));
+                    if (key) localStorage.setItem(key, JSON.stringify(apply(Array.isArray(cached) ? cached : [])));
                 } catch (error) {
                     console.error('Invoice saved, but its local cache could not be updated:', error);
                 }
@@ -258,6 +264,7 @@ export const useCloudSync = (modules: SyncModule[], cacheScope?: string) => {
                 ? await cloudService.saveReceiptWithInvoiceRecalculation(id, data)
                 : { success: await cloudService.saveRecord(collection, id, data), invoices: [] };
 
+            if (currentScope.current !== cacheScope) return result.success;
             if (result.success && localKey && (collection === 'jilco_quotes_archive' || collection === 'jilco_warranties_archive')) {
                 const localArr = JSON.parse(localStorage.getItem(localKey) || '[]');
                 const exists = localArr.find((q: any) => matchesRecordId(q, collection, id));
@@ -278,11 +285,13 @@ export const useCloudSync = (modules: SyncModule[], cacheScope?: string) => {
     };
 
     const deleteRecord = async (collection: string, id: string): Promise<boolean> => {
+        if (!cacheScope || currentScope.current !== cacheScope) return false;
         setSyncStatus('syncing');
         try {
             const result = collection === 'jilco_receipts_archive'
                 ? await cloudService.deleteReceiptWithInvoiceRecalculation(id)
                 : { success: await cloudService.deleteRecord(collection, id), invoices: [] };
+            if (currentScope.current !== cacheScope) return result.success;
             if (!result.success) {
                 setSyncStatus('error');
                 return false;
@@ -296,8 +305,9 @@ export const useCloudSync = (modules: SyncModule[], cacheScope?: string) => {
             const localKey = getLocalCacheKey(collection, cacheScope);
             if (collection === 'jilco_receipts_archive' || collection.startsWith('jilco_maintenance_')) {
                 try {
-                    const localArr = JSON.parse(localStorage.getItem(localKey || collection) || '[]');
-                    localStorage.setItem(localKey || collection, JSON.stringify(
+                    if (!localKey) return true;
+                    const localArr = JSON.parse(localStorage.getItem(localKey) || '[]');
+                    localStorage.setItem(localKey, JSON.stringify(
                         localArr.filter((q: any) => !matchesRecordId(q, collection, id))
                     ));
                 } catch (error) {
@@ -324,8 +334,10 @@ export const useCloudSync = (modules: SyncModule[], cacheScope?: string) => {
     };
 
     const voidInvoiceRecord = async (id: string, reason: string): Promise<boolean> => {
+        if (!cacheScope || currentScope.current !== cacheScope) return false;
         setSyncStatus('syncing');
         const saved = await cloudService.voidInvoiceRecord(id, reason.trim());
+        if (currentScope.current !== cacheScope) return saved;
         if (saved) applyInvoicePaymentUpdates([{ id, number: id, status: 'cancelled', voidReason: reason.trim() }]);
         setSyncStatus(saved ? 'synced' : 'error');
         return saved;

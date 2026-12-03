@@ -76,7 +76,7 @@ const MainApp: React.FC = () => {
   }
 
   return (
-    <div className="flex flex-col md:flex-row w-full h-dvh overflow-hidden bg-gray-100 print:h-auto print:min-h-screen print:block print:overflow-visible">
+    <div className="flex flex-col md:flex-row w-full app-viewport overflow-hidden bg-gray-100 print:h-auto print:min-h-screen print:block print:overflow-visible">
       <SystemNav currentView={currentView} setView={setCurrentView} syncStatus={activeSyncStatus} />
       <main className="flex-1 min-h-0 min-w-0 relative flex flex-col overflow-hidden print:h-auto print:min-h-screen print:block print:overflow-visible">
         {canOpenView ? <React.Suspense fallback={<p role="status" className="p-4">جارٍ تحميل القسم…</p>}>

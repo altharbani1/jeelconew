@@ -1,3 +1,4 @@
+import { useSupabaseAuth } from './SupabaseAuthContext';
 import React, { createContext, useContext, useState, ReactNode } from 'react';
 import { useCloudSync } from '../lib/useCloudSync';
 
@@ -20,13 +21,14 @@ export const PurchaseProvider: React.FC<{ children: ReactNode }> = ({ children }
     const [purchaseInvoices, setPurchaseInvoices] = useState<any[]>([]);
     const [supplierPayments, setSupplierPayments] = useState<any[]>([]);
 
+    const { user: cloudUser } = useSupabaseAuth();
     const modules = [
         { collection: 'jilco_suppliers', stateSetter: setSuppliers },
         { collection: 'jilco_purchase_invoices', stateSetter: setPurchaseInvoices },
         { collection: 'jilco_supplier_payments', stateSetter: setSupplierPayments }
     ];
 
-    const { syncStatus, saveRecord, deleteRecord } = useCloudSync(modules);
+    const { syncStatus, saveRecord, deleteRecord } = useCloudSync(modules, cloudUser?.id);
 
     return (
         <PurchaseContext.Provider value={{

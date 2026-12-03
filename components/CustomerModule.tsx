@@ -209,8 +209,8 @@ export const CustomerModule: React.FC<{ statementOnly?: boolean }> = ({ statemen
     const reportCustomers = customers.filter(c => matchesCustomer(c, searchTerm));
     return (
       <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-6">
-        <div className="flex justify-between items-center mb-5"><div><h2 className="text-xl font-black text-jilco-900">كشوف حساب العملاء</h2><p className="text-xs text-gray-500 mt-1">اختر العميل لعرض الفواتير والمقبوضات والرصيد التراكمي</p></div><input title="بحث عن عميل" value={searchTerm} onChange={e => setSearchTerm(e.target.value)} placeholder="بحث بالاسم أو الجوال أو الرقم الضريبي أو السجل" className="p-2 border rounded-lg text-sm font-bold w-72" /></div>
-        <div className="overflow-hidden rounded-lg border"><table className="w-full text-sm text-right"><thead className="bg-jilco-900 text-white"><tr><th className="p-3">العميل</th><th className="p-3">الهاتف</th><th className="p-3">الرقم الضريبي</th><th className="p-3 text-center">التقرير</th></tr></thead><tbody>{reportCustomers.map(customer => <tr key={customer.id} className="border-b hover:bg-gray-50"><td className="p-3 font-bold">{customer.fullName}</td><td className="p-3 font-mono">{customer.phone}</td><td className="p-3 font-mono">{customer.vatNumber || '-'}</td><td className="p-3 text-center"><button onClick={() => { setSelectedCustomer(customer); setViewMode('statement'); }} className="bg-jilco-50 text-jilco-800 px-4 py-2 rounded-lg font-bold">عرض كشف الحساب</button></td></tr>)}</tbody></table></div>
+        <div className="flex flex-col gap-3 sm:flex-row sm:justify-between sm:items-center mb-5"><div><h2 className="text-xl font-black text-jilco-900">كشوف حساب العملاء</h2><p className="text-xs text-gray-500 mt-1">اختر العميل لعرض الفواتير والمقبوضات والرصيد التراكمي</p></div><input title="بحث عن عميل" value={searchTerm} onChange={e => setSearchTerm(e.target.value)} placeholder="بحث بالاسم أو الجوال أو الرقم الضريبي أو السجل" className="p-2 border rounded-lg text-sm font-bold w-full sm:w-72" /></div>
+        <div className="overflow-x-auto rounded-lg border"><table className="min-w-[36rem] w-full text-sm text-right"><thead className="bg-jilco-900 text-white"><tr><th className="p-3">العميل</th><th className="p-3">الهاتف</th><th className="p-3">الرقم الضريبي</th><th className="p-3 text-center">التقرير</th></tr></thead><tbody>{reportCustomers.map(customer => <tr key={customer.id} className="border-b hover:bg-gray-50"><td className="p-3 font-bold">{customer.fullName}</td><td className="p-3 font-mono">{customer.phone}</td><td className="p-3 font-mono">{customer.vatNumber || '-'}</td><td className="p-3 text-center"><button onClick={() => { setSelectedCustomer(customer); setViewMode('statement'); }} className="bg-jilco-50 text-jilco-800 px-4 py-2 rounded-lg font-bold">عرض كشف الحساب</button></td></tr>)}</tbody></table></div>
       </div>
     );
   }
@@ -335,7 +335,7 @@ export const CustomerModule: React.FC<{ statementOnly?: boolean }> = ({ statemen
     return (
       <div className="flex-1 bg-gray-100 p-8 overflow-auto h-full animate-fade-in">
         <div className="max-w-6xl mx-auto">
-          <div className="flex justify-between items-center mb-8">
+          <div className="flex flex-wrap gap-3 justify-between items-center mb-8">
             <div>
               <h1 className="text-2xl font-bold text-jilco-900 flex items-center gap-2"><Users className="text-gold-500" /> إدارة العملاء</h1>
               <p className="text-gray-500 text-sm mt-1">قاعدة بيانات العملاء ومتابعة الحالات</p>
@@ -353,7 +353,7 @@ export const CustomerModule: React.FC<{ statementOnly?: boolean }> = ({ statemen
             </div>
           </div>
 
-          <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
+          <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-x-auto">
             <div className="p-4 border-b border-gray-100 flex flex-wrap gap-4 items-center bg-gray-50">
               <div className="relative flex-1 min-w-[250px]">
                 <Search className="absolute right-3 top-2.5 text-gray-400" size={18} />
@@ -407,7 +407,7 @@ export const CustomerModule: React.FC<{ statementOnly?: boolean }> = ({ statemen
 
   if ((viewMode === 'details' || viewMode === 'sites') && selectedCustomer) {
     return (
-      <div className="flex-1 bg-gray-100 p-6 h-full flex flex-col animate-fade-in overflow-hidden">
+      <div className="flex-1 bg-gray-100 p-4 sm:p-6 h-full min-h-0 flex flex-col animate-fade-in overflow-y-auto lg:overflow-hidden">
         <div className="mb-6 flex justify-between items-center">
           <div className="flex items-center gap-3">
             <button title="رجوع" onClick={() => setViewMode('list')} className="p-2 bg-white rounded-full shadow-sm hover:bg-gray-50 text-gray-600"><ArrowLeft size={20} /></button>
@@ -415,13 +415,13 @@ export const CustomerModule: React.FC<{ statementOnly?: boolean }> = ({ statemen
           </div>
         </div>
 
-        <nav aria-label="أقسام ملف العميل" className="mb-4 flex gap-2">
+        <nav aria-label="أقسام ملف العميل" className="mb-4 flex flex-wrap gap-2">
           {([['details', 'ملخص العميل'], ['sites', 'المواقع والمصاعد']] as const).map(([mode, title]) =>
             <button key={mode} aria-pressed={viewMode === mode} onClick={() => setViewMode(mode)} className={`rounded-lg px-4 py-2 font-bold ${viewMode === mode ? 'bg-jilco-900 text-white' : 'bg-white text-gray-700'}`}>{title}</button>)}
         </nav>
         {viewMode === 'sites' ? <CustomerSites customer={selectedCustomer} /> :
-        <div className="flex-1 grid grid-cols-1 lg:grid-cols-3 gap-6 overflow-hidden pb-8">
-          <div className="space-y-6 overflow-y-auto pr-1">
+        <div className="flex-1 grid grid-cols-1 lg:grid-cols-3 gap-6 lg:min-h-0 lg:overflow-hidden pb-8">
+          <div className="space-y-6 lg:overflow-y-auto pr-1">
             <div className="bg-white p-6 rounded-2xl shadow-sm border border-gray-200">
               <h3 className="font-bold text-gray-700 mb-4 flex items-center gap-2"><DollarSign size={18} className="text-gold-600" /> ملخص مالي سريع</h3>
               <div className="space-y-3">
@@ -446,8 +446,8 @@ export const CustomerModule: React.FC<{ statementOnly?: boolean }> = ({ statemen
               <h3 className="font-bold text-gray-800 flex items-center gap-2"><MessageSquare size={18} className="text-jilco-600" /> سجل المتابعة والملاحظات</h3>
               <span className="text-xs text-gray-400 font-bold">آخر تواصل: {selectedCustomer.lastContactDate}</span>
             </div>
-            <div className="p-4 border-b flex gap-2">
-              <input type="text" value={newNote} onChange={e => setNewNote(e.target.value)} placeholder="أضف ملاحظة أو نتيجة اتصال جديدة..." className="flex-1 p-2.5 border border-gray-300 rounded-xl text-black bg-white font-bold outline-none focus:ring-2 focus:ring-jilco-500" />
+            <div className="p-4 border-b flex flex-wrap gap-2">
+              <input type="text" value={newNote} onChange={e => setNewNote(e.target.value)} placeholder="أضف ملاحظة أو نتيجة اتصال جديدة..." className="min-w-0 flex-1 p-2.5 border border-gray-300 rounded-xl text-black bg-white font-bold outline-none focus:ring-2 focus:ring-jilco-500" />
               <button onClick={handleAddNote} className="bg-jilco-900 text-white px-6 rounded-xl font-bold hover:bg-black transition-colors">إضافة</button>
             </div>
             <div className="flex-1 overflow-y-auto p-4 space-y-4">

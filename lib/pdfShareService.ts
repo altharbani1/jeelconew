@@ -83,7 +83,7 @@ export async function printDocument(elementId: string): Promise<void> {
 /**
  * توليد PDF من عنصر HTML
  */
-async function generatePdfBlob(elementId: string, fileName: string): Promise<Blob> {
+export async function generatePdfBlob(elementId: string, fileName: string): Promise<Blob> {
     const element = document.getElementById(elementId);
     if (!element) throw new Error(`العنصر "${elementId}" غير موجود`);
 

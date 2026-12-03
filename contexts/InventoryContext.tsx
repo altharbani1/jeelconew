@@ -1,3 +1,4 @@
+import { useSupabaseAuth } from './SupabaseAuthContext';
 import React, { createContext, useContext, useState, ReactNode } from 'react';
 import { useCloudSync } from '../lib/useCloudSync';
 import { SupplierProduct, InventoryTransaction } from '../types';
@@ -18,12 +19,13 @@ export const InventoryProvider: React.FC<{ children: ReactNode }> = ({ children 
     const [supplierProducts, setSupplierProducts] = useState<SupplierProduct[]>([]);
     const [inventoryTransactions, setInventoryTransactions] = useState<InventoryTransaction[]>([]);
 
+    const { user: cloudUser } = useSupabaseAuth();
     const modules = [
         { collection: 'jilco_supplier_products', stateSetter: setSupplierProducts as React.Dispatch<React.SetStateAction<any[]>> },
         { collection: 'jilco_inventory_transactions', stateSetter: setInventoryTransactions as React.Dispatch<React.SetStateAction<any[]>> }
     ];
 
-    const { syncStatus, saveRecord, deleteRecord } = useCloudSync(modules);
+    const { syncStatus, saveRecord, deleteRecord } = useCloudSync(modules, cloudUser?.id);
 
     return (
         <InventoryContext.Provider value={{

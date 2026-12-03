@@ -48,7 +48,7 @@ export const ActivityLogModule: React.FC = () => {
     <div className="flex-1 bg-gray-100 p-8 overflow-auto h-full animate-fade-in">
       <div className="max-w-6xl mx-auto">
         
-        <div className="flex justify-between items-center mb-8">
+        <div className="flex flex-wrap gap-3 justify-between items-center mb-8">
           <div>
             <h1 className="text-2xl font-bold text-jilco-900 flex items-center gap-2">
               <Activity className="text-gold-500" /> سجل نشاط المستخدمين
@@ -103,7 +103,7 @@ export const ActivityLogModule: React.FC = () => {
         </div>
 
         {/* Logs Table */}
-        <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
+        <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-x-auto">
           <table className="w-full text-sm text-right">
             <thead className="bg-gray-50 text-gray-500 font-medium border-b border-gray-200">
               <tr>

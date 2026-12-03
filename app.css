@@ -2,3 +2,8 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+/* Screen height follows the visible browser viewport, including mobile bars. */
+@media screen {
+  .app-viewport { height: 100vh; height: 100dvh; }
+}

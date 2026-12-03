@@ -38,11 +38,11 @@ const invokeAdminUsers = async (action: string, payload: Record<string, unknown>
 };
 
 export const AuthProvider: React.FC<{ children: ReactNode; cloudUser?: CloudIdentity | null }> = ({ children, cloudUser }) => {
-  const [users, setUsers] = useState<User[]>(() => { try { const parsed = JSON.parse(localStorage.getItem(USERS_KEY) || '[]'); return Array.isArray(parsed) ? parsed.map(withoutPassword) : []; } catch { return []; } });
+  const [users, setUsers] = useState<User[]>([]);
   const [currentUser, setCurrentUser] = useState<User | null>(null);
 
   useEffect(() => {
-    if (!cloudUser || cloudUser.status === 'inactive') { setCurrentUser(null); return; }
+    if (!cloudUser || cloudUser.status === 'inactive') { setCurrentUser(null); setUsers([]); localStorage.removeItem(USERS_KEY); localStorage.removeItem('jilco_current_session'); return; }
     const sessionUser = withoutPassword({ id: cloudUser.id, username: cloudUser.email, name: cloudUser.full_name || cloudUser.email, customPermissions: cloudUser.custom_permissions ?? undefined, role: roleOf(cloudUser.role), status: 'active', lastLogin: new Date().toISOString() });
     setCurrentUser(sessionUser);
     setUsers(prev => prev.some(u => u.id === sessionUser.id) ? prev.map(u => u.id === sessionUser.id ? { ...u, ...sessionUser } : u) : [...prev, sessionUser]);
@@ -50,12 +50,26 @@ export const AuthProvider: React.FC<{ children: ReactNode; cloudUser?: CloudIden
   }, [cloudUser]);
   useEffect(() => { localStorage.setItem(USERS_KEY, JSON.stringify(users.map(withoutPassword))); }, [users]);
   useEffect(() => {
-    if (!cloudUser) return;
-    void supabase.from('app_users').select('id, email, full_name, role, status, custom_permissions, created_at').then(({ data }) => {
-      if (!data) return;
+    if (!cloudUser || cloudUser.status !== 'active') return;
+    let disposed = false;
+    let request = 0;
+    const refresh = async () => {
+      const version = ++request;
+      const { data, error } = await supabase.from('app_users').select('id, email, full_name, role, status, custom_permissions, created_at');
+      if (disposed || version !== request || error || !data) return;
       setUsers(data.map((row: any) => withoutPassword({ id: row.id, username: row.email || row.id, name: row.full_name || row.email || 'مستخدم', role: roleOf(row.role), status: row.status, customPermissions: row.custom_permissions ?? undefined })));
-    });
-  }, [cloudUser?.id]);
+    };
+    void refresh();
+    const timer = window.setInterval(() => void refresh(), 30000);
+    const onFocus = () => void refresh();
+    window.addEventListener('focus', onFocus);
+    return () => {
+      disposed = true;
+      window.clearInterval(timer);
+      window.removeEventListener('focus', onFocus);
+    };
+  }, [cloudUser?.id, cloudUser?.company_id, cloudUser?.role, cloudUser?.status]);
+
 
   const login = async (username: string, pass: string) => {
     const email = username.trim().toLowerCase(); if (!email || !pass) return false;

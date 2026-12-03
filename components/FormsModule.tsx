@@ -4,7 +4,7 @@ import { CompanyConfig } from '../types';
 import { ElevatorSurveyForm } from './ElevatorSurveyForm';
 import { useSales } from '../contexts/SalesContext';
 import { FormRecord, listFormRecords, saveFormRecord, deleteFormRecord } from '../services/formRecords';
-import { shareFormDocument } from '../lib/pdfShareService';
+import { shareFormDocument, generatePdfBlob } from '../lib/pdfShareService';
 
 const INITIAL_CONFIG: CompanyConfig = {
   taxNumber: '',
@@ -30,6 +30,8 @@ export const FormsModule: React.FC = () => {
   const [error, setError] = useState('');
   const [shareMessage, setShareMessage] = useState('');
   const [shareUrl, setShareUrl] = useState('');
+  const [preparedFile, setPreparedFile] = useState<File | null>(null);
+  const [shareRecipient, setShareRecipient] = useState('');
   const [sharing, setSharing] = useState(false);
   const [archiveLoading, setArchiveLoading] = useState(true);
   const [archiveSearch, setArchiveSearch] = useState('');
@@ -51,10 +53,40 @@ export const FormsModule: React.FC = () => {
     }
   }, []);
 
+  const prepareShare = async () => {
+    if (sharing) return;
+    setSharing(true);
+    setPreparedFile(null);
+    try {
+      const blob = await generatePdfBlob('printable-area', 'Jilco-Form');
+      setPreparedFile(new File([blob], 'Jilco-Form.pdf', { type: 'application/pdf' }));
+      setShareMessage('ملف PDF جاهز. اضغط مشاركة الملف واختر واتساب أو تطبيق البريد.');
+    } catch {
+      setShareMessage('تعذر تجهيز الملف. حاول مجدداً.');
+    } finally { setSharing(false); }
+  };
+
+  const sharePrepared = async () => {
+    if (!preparedFile) return;
+    try {
+      await navigator.share({ files: [preparedFile], title: currentRecord?.title || 'نموذج جيلكو' });
+      setShareMessage('تم تسليم الملف لتطبيق المشاركة.');
+    } catch (cause) {
+      setShareMessage(cause instanceof DOMException && cause.name === 'AbortError'
+        ? 'أُلغيت المشاركة. يمكنك المحاولة مجدداً.'
+        : 'تعذرت مشاركة الملف على هذا الجهاز. استخدم واتساب أو البريد لتنزيل الملف وإرفاقه.');
+    }
+  };
+
   const handlePrint = () => window.print();
 
   const handleShare = async (channel: 'whatsapp' | 'email') => {
     if (!selectedForm || sharing) return;
+    const recipient = shareRecipient.trim();
+    if (recipient && (channel === 'email' ? !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recipient) : !/^\+?[1-9]\d{7,14}$/.test(recipient))) {
+      setShareMessage(channel === 'email' ? 'أدخل بريداً إلكترونياً صحيحاً.' : 'أدخل رقم واتساب دولياً مثل 9665xxxxxxxx.');
+      return;
+    }
     const title = currentRecord?.title || forms.find(form => form.id === selectedForm)?.title || 'نموذج';
     setSharing(true);
     setShareMessage('');
@@ -65,6 +97,8 @@ export const FormsModule: React.FC = () => {
         fileName: `Jilco-Form-${currentRecord?.id || selectedForm}`,
         title,
         channel,
+        recipientPhone: channel === 'whatsapp' ? recipient : undefined,
+        recipientEmail: channel === 'email' ? recipient : undefined,
       });
       setShareMessage(result.opened
         ? 'تم تنزيل ملف PDF وفتح تطبيق المشاركة. أرفق الملف الذي تم تنزيله قبل إرسال الرسالة.'
@@ -78,6 +112,7 @@ export const FormsModule: React.FC = () => {
   };
 
   const openNew = (formType: string) => {
+    setPreparedFile(null);
     setCurrentId(null);
     setCurrentRecord(null);
     setFormData({});
@@ -86,6 +121,7 @@ export const FormsModule: React.FC = () => {
   };
 
   const openRecord = (record: FormRecord) => {
+    setPreparedFile(null);
     setCurrentId(record.id);
     setCurrentRecord(record);
     setFormData(record.data);
@@ -590,9 +626,14 @@ export const FormsModule: React.FC = () => {
                     </div>
                 </div>
                 {error && <p role="alert" className="mb-3 rounded bg-red-50 p-3 text-red-700 print:hidden">{error}</p>}
+                <div className="mb-3 flex flex-wrap items-center gap-2 print:hidden">
+                  <input aria-label="رقم واتساب دولي أو بريد المستلم" placeholder="رقم واتساب دولي أو بريد المستلم (اختياري)" value={shareRecipient} onChange={event => setShareRecipient(event.target.value)} dir="ltr" className="rounded border p-2 text-sm" />
+                  <button type="button" onClick={() => void prepareShare()} disabled={sharing} className="rounded border bg-white px-3 py-2 font-bold disabled:opacity-50">{sharing ? 'جارٍ تجهيز PDF…' : 'تجهيز PDF للمشاركة المباشرة'}</button>
+                  {preparedFile && typeof navigator.canShare === 'function' && navigator.canShare({ files: [preparedFile] }) && <button type="button" onClick={() => void sharePrepared()} className="rounded bg-green-700 px-3 py-2 font-bold text-white">مشاركة الملف</button>}
+                </div>
                 {shareMessage && <p role="status" className="mb-3 rounded bg-blue-50 p-3 text-blue-900 print:hidden">{shareMessage}</p>}
                 {shareUrl && <a href={shareUrl} target="_blank" rel="noopener noreferrer" className="mb-3 block font-bold text-blue-700 underline print:hidden">فتح واتساب لإرفاق الملف</a>}
-                <div id="printable-area" className="print:w-full">
+                <div onInput={() => setPreparedFile(null)} onChange={() => setPreparedFile(null)} id="printable-area" className="print:w-full">
                     {selectedForm === 'elevator-survey' && <ElevatorSurveyForm config={config} data={formData} onChange={setFormData} customers={customers} />}
                     {selectedForm === 'readiness' && renderReadinessForm()}
                     {selectedForm === 'maintenance' && renderMaintenanceForm()}

@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
+import React, { createContext, useContext, useState, useEffect, useRef, ReactNode } from 'react';
 import { Permission } from '../types';
 import { supabase } from '../services/supabaseClient';
 
@@ -31,12 +31,15 @@ export const SupabaseAuthProvider: React.FC<{ children: ReactNode }> = ({ childr
   const [loadingProfile, setLoadingProfile] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const requestVersion = useRef(0);
+
   useEffect(() => {
     const session = supabase.auth.getSession();
     session.then(({ data }) => {
       if (data.session?.user) {
         fetchAppUser(data.session.user.id);
       } else {
+        requestVersion.current += 1;
         setUser(null);
       }
       setLoading(false);
@@ -48,10 +51,24 @@ export const SupabaseAuthProvider: React.FC<{ children: ReactNode }> = ({ childr
         setUser(null);
       }
     });
+    const refresh = () => {
+      void supabase.auth.getSession().then(({ data }) => {
+        if (data.session?.user) void fetchAppUser(data.session.user.id, true);
+      });
+    };
+    const timer = window.setInterval(refresh, 30000);
+    window.addEventListener('focus', refresh);
+    return () => {
+      requestVersion.current += 1;
+      listener.subscription.unsubscribe();
+      window.clearInterval(timer);
+      window.removeEventListener('focus', refresh);
+    };
   }, []);
 
-  const fetchAppUser = async (id: string) => {
-    setLoadingProfile(true);
+  const fetchAppUser = async (id: string, background = false) => {
+    const version = ++requestVersion.current;
+    if (!background) setLoadingProfile(true);
     setError(null);
     let timeoutId: any;
     try {
@@ -62,10 +79,13 @@ export const SupabaseAuthProvider: React.FC<{ children: ReactNode }> = ({ childr
       const userPromise = supabase.from('app_users').select('id, email, company_id, role, status, full_name, custom_permissions').eq('id', id).single();
       const { data, error } = await Promise.race([userPromise, timeoutPromise]) as any;
       clearTimeout(timeoutId);
+      if (version !== requestVersion.current) return;
       if (error && error.code === 'PGRST116') throw new Error('حسابك غير مرتبط بشركة. اطلب من مسؤول النظام تهيئة الحساب.');
       if (error) throw error;
       if (!data) throw new Error('تعذر تحميل بيانات المستخدم.');
       if (data.status !== 'active') throw new Error('حسابك موقوف. تواصل مع مدير النظام.');
+      const role = data.role || (await fetchUserRole(id, data.company_id));
+      if (version !== requestVersion.current) return;
       setUser({
         status: data.status,
         full_name: data.full_name,
@@ -73,14 +93,18 @@ export const SupabaseAuthProvider: React.FC<{ children: ReactNode }> = ({ childr
         id: data.id,
         email: data.email,
         company_id: data.company_id,
-        role: data.role || (await fetchUserRole(id, data.company_id))
+        role
       });
       setError(null);
     } catch (err: any) {
+      if (version !== requestVersion.current) return;
       setUser(null);
       setError(err.message || 'تعذر تحميل بيانات المستخدم.');
     }
-    setLoadingProfile(false);
+    finally {
+      clearTimeout(timeoutId);
+      if (version === requestVersion.current) setLoadingProfile(false);
+    }
   };
 
   const fetchUserRole = async (userId: string, companyId: string) => {
@@ -110,6 +134,7 @@ export const SupabaseAuthProvider: React.FC<{ children: ReactNode }> = ({ childr
   };
 
   const signOut = async () => {
+    requestVersion.current += 1;
     try {
       await supabase.auth.signOut({ scope: 'global' });
     } finally {

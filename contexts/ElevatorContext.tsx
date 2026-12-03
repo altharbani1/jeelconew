@@ -1,3 +1,4 @@
+import { useSupabaseAuth } from './SupabaseAuthContext';
 import React, { createContext, useContext, useState, ReactNode } from 'react';
 import { useCloudSync } from '../lib/useCloudSync';
 
@@ -14,11 +15,12 @@ const ElevatorContext = createContext<ElevatorContextType | undefined>(undefined
 export const ElevatorProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
     const [elevators, setElevators] = useState<any[]>([]);
 
+    const { user: cloudUser } = useSupabaseAuth();
     const modules = [
         { collection: 'jilco_smart_elevators', stateSetter: setElevators }
     ];
 
-    const { syncStatus, saveRecord, deleteRecord } = useCloudSync(modules);
+    const { syncStatus, saveRecord, deleteRecord } = useCloudSync(modules, cloudUser?.id);
 
     return (
         <ElevatorContext.Provider value={{

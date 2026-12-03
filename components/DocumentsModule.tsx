@@ -236,7 +236,7 @@ export const DocumentsModule: React.FC = () => {
 
     const renderUploadForm = () => (
         <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
-            <div className="bg-white rounded-xl shadow-2xl w-full max-w-2xl overflow-hidden animate-fade-in">
+            <div className="bg-white rounded-xl shadow-2xl w-full max-w-2xl max-h-[calc(100dvh-2rem)] overflow-y-auto animate-fade-in">
                 <div className="p-6 border-b border-gray-100 flex justify-between items-center bg-gray-50">
                     <h3 className="font-bold text-lg text-jilco-900 flex items-center gap-2">
                         <Upload size={20} className="text-gold-500" /> إضافة وثيقة جديدة
@@ -374,7 +374,7 @@ export const DocumentsModule: React.FC = () => {
         <div className="flex-1 bg-gray-100 p-8 overflow-auto h-full animate-fade-in relative">
             <div className="max-w-7xl mx-auto">
                 {/* Header */}
-                <div className="flex justify-between items-end mb-8">
+                <div className="flex flex-wrap gap-3 justify-between items-end mb-8">
                     <div>
                         <h1 className="text-2xl font-bold text-jilco-900 flex items-center gap-2">
                             <FileText className="text-gold-500" /> الوثائق والمستندات

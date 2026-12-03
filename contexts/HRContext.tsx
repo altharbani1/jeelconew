@@ -1,3 +1,4 @@
+import { useSupabaseAuth } from './SupabaseAuthContext';
 import React, { createContext, useContext, useState, ReactNode } from 'react';
 import { useCloudSync } from '../lib/useCloudSync';
 import { cloudService } from '../services/cloudService';
@@ -45,6 +46,7 @@ export const HRProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
     const [hrAttendance, setHrAttendance] = useState<AttendanceRecord[]>([]);
     const [hrLeaves, setHrLeaves] = useState<LeaveRequest[]>([]);
 
+    const { user: cloudUser } = useSupabaseAuth();
     const modules = [
         { collection: 'jilco_hr_employees', stateSetter: setHrEmployees },
         { collection: 'jilco_hr_commissions', stateSetter: setHrCommissions },
@@ -55,7 +57,7 @@ export const HRProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
         { collection: 'jilco_hr_leaves', stateSetter: setHrLeaves }
     ];
 
-    const { syncStatus, saveRecord, deleteRecord, loadAll } = useCloudSync(modules);
+    const { syncStatus, saveRecord, deleteRecord, loadAll } = useCloudSync(modules, cloudUser?.id);
 
     const resolveHRLeave: HRContextType['resolveHRLeave'] = async (leaveId, status) => {
         const result = await cloudService.resolveHRLeave(leaveId, status);
