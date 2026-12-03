@@ -34,7 +34,7 @@ export const UserManagementModule: React.FC = () => {
     // When opening form or changing role, load initial permissions
     useEffect(() => {
         if (showForm && editingUser.role) {
-            if (editingUser.customPermissions && editingUser.customPermissions.length > 0) {
+            if (Array.isArray(editingUser.customPermissions)) {
                 setSelectedPermissions(editingUser.customPermissions);
             } else {
                 // Load default from role if no custom permissions are set

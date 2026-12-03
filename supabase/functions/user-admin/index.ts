@@ -18,11 +18,14 @@ Deno.serve(async (req) => {
   const { data: { user: caller }, error: callerError } = await userClient.auth.getUser(authHeader.replace(/^Bearer\s+/i, ""));
   if (callerError || !caller) return json({ error: "Invalid session" }, 401);
 
-  const { data: callerProfile } = await admin.from("app_users").select("company_id, role").eq("id", caller.id).single();
-  if (!callerProfile?.company_id || callerProfile.role !== "admin") return json({ error: "Only company administrators can manage users" }, 403);
+  const { data: callerProfile } = await admin.from("app_users").select("company_id, role, status").eq("id", caller.id).single();
+  if (!callerProfile?.company_id || callerProfile.role !== "admin" || callerProfile.status !== "active") return json({ error: "Only company administrators can manage users" }, 403);
 
-  let input: { action?: string; id?: string; email?: string; name?: string; password?: string; role?: string; status?: string };
+  let input: { action?: string; id?: string; email?: string; name?: string; password?: string; role?: string; status?: string; custom_permissions?: string[] | null };
   try { input = await req.json(); } catch { return json({ error: "Invalid JSON" }, 400); }
+  if (input.status && !["active", "inactive"].includes(input.status)) return json({ error: "Invalid account status" }, 400);
+  if (input.custom_permissions != null && (!Array.isArray(input.custom_permissions) || input.custom_permissions.some(value => typeof value !== "string"))) return json({ error: "Invalid permissions" }, 400);
+  const managedProfile = { actor: caller.id, name: input.name?.trim(), role: input.role || "staff", status: input.status || "active", ...(input.custom_permissions !== undefined ? { permissions: input.custom_permissions } : {}), revision: crypto.randomUUID() };
   const role = input.role || "staff";
   const allowedRoles = ["admin", "manager", "sales", "accountant", "technician", "staff"];
   const email = input.email?.trim().toLowerCase() || "";
@@ -31,10 +34,8 @@ Deno.serve(async (req) => {
   if (input.action === "create" && (!input.password || input.password.length < 8)) return json({ error: "Password must be at least 8 characters" }, 400);
 
   if (input.action === "create") {
-    const { data, error } = await admin.auth.admin.createUser({ email, password: input.password, email_confirm: true, user_metadata: { full_name: input.name } });
+    const { data, error } = await admin.auth.admin.createUser({ email, password: input.password, email_confirm: true, user_metadata: { full_name: input.name }, ban_duration: input.status === "inactive" ? "876000h" : "none", app_metadata: { managed_profile: managedProfile } });
     if (error || !data.user) return json({ error: error?.message || "Could not create user" }, 400);
-    const { error: profileError } = await admin.from("app_users").insert({ id: data.user.id, company_id: callerProfile.company_id, full_name: input.name!.trim(), email: data.user.email, role, });
-    if (profileError) { await admin.auth.admin.deleteUser(data.user.id); return json({ error: profileError.message }, 400); }
     return json({ id: data.user.id, email: data.user.email, name: input.name!.trim(), role, status: input.status || "active" });
   }
 
@@ -50,13 +51,13 @@ Deno.serve(async (req) => {
   if (input.action !== "update") return json({ error: "Unknown action" }, 400);
   const authUpdate: Record<string, unknown> = {
     email,
+    ban_duration: input.status === "inactive" ? "876000h" : "none",
+    app_metadata: { managed_profile: managedProfile },
     email_confirm: true,
     user_metadata: { full_name: input.name },
   };
   if (input.password) { if (input.password.length < 8) return json({ error: "Password must be at least 8 characters" }, 400); authUpdate.password = input.password; }
   const { error: authError } = await admin.auth.admin.updateUserById(input.id, authUpdate);
   if (authError) return json({ error: authError.message }, 400);
-  const { error: profileError } = await admin.from("app_users").update({ full_name: input.name!.trim(), email, role }).eq("id", input.id).eq("company_id", callerProfile.company_id);
-  if (profileError) return json({ error: profileError.message }, 400);
   return json({ id: input.id, email: input.email, name: input.name!.trim(), role, status: input.status || "active" });
 });

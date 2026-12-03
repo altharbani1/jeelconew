@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
+import { Permission } from '../types';
 import { supabase } from '../services/supabaseClient';
 
 interface SupabaseUser {
@@ -6,6 +7,9 @@ interface SupabaseUser {
   email: string;
   company_id?: string;
   role?: string;
+  status?: string;
+  full_name?: string;
+  custom_permissions?: Permission[] | null;
 }
 
 interface SupabaseAuthContextType {
@@ -37,7 +41,7 @@ export const SupabaseAuthProvider: React.FC<{ children: ReactNode }> = ({ childr
       }
       setLoading(false);
     });
-    supabase.auth.onAuthStateChange((_event, session) => {
+    const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
       if (session?.user) {
         fetchAppUser(session.user.id);
       } else {
@@ -55,13 +59,17 @@ export const SupabaseAuthProvider: React.FC<{ children: ReactNode }> = ({ childr
       const timeoutPromise = new Promise((_, reject) => {
         timeoutId = setTimeout(() => reject(new Error('تعذر تحميل بيانات المستخدم. تحقق من الاتصال أو السياسات (RLS).')), 8000);
       });
-      const userPromise = supabase.from('app_users').select('id, email, company_id, role').eq('id', id).single();
+      const userPromise = supabase.from('app_users').select('id, email, company_id, role, status, full_name, custom_permissions').eq('id', id).single();
       const { data, error } = await Promise.race([userPromise, timeoutPromise]) as any;
       clearTimeout(timeoutId);
       if (error && error.code === 'PGRST116') throw new Error('حسابك غير مرتبط بشركة. اطلب من مسؤول النظام تهيئة الحساب.');
       if (error) throw error;
       if (!data) throw new Error('تعذر تحميل بيانات المستخدم.');
+      if (data.status !== 'active') throw new Error('حسابك موقوف. تواصل مع مدير النظام.');
       setUser({
+        status: data.status,
+        full_name: data.full_name,
+        custom_permissions: data.custom_permissions,
         id: data.id,
         email: data.email,
         company_id: data.company_id,

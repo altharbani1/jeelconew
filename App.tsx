@@ -40,7 +40,7 @@ const MaintenanceModule = React.lazy(() => import('./components/MaintenanceModul
 const SubcontractModule = React.lazy(() => import('./components/SubcontractModule.tsx').then(module => ({ default: module.SubcontractModule })));
 
 const MainApp: React.FC = () => {
-  const { currentUser } = useAuth();
+  const { currentUser, hasPermission } = useAuth();
   const { syncStatus: dataSync } = useData();
   const { syncStatus: salesSync } = useSales();
   const { syncStatus: hrSync } = useHR();
@@ -66,6 +66,8 @@ const MainApp: React.FC = () => {
     return statuses.includes('syncing') ? 'syncing' : statuses.every(status => status === 'error') ? 'error' : 'synced';
   })();
 
+  const viewPermissions = {"dashboard":"view_dashboard","customers":"view_customers","quotes":"view_quotes","contracts":"view_contracts","projects":"view_projects","invoices":"view_invoices","receipts":"view_receipts","expenses":"view_expenses","purchases":"view_purchases","inventory":"view_inventory","claims":"view_claims","hr":"view_hr","documents":"view_documents","forms":"view_forms","users":"view_users","warranties":"view_warranties","smart_elevator":"view_smart_elevator","calculator":"view_calculator","financial_report":"view_reports","maintenance":"view_maintenance","company_profile":"view_company_profile","specs_manager":"view_specs_manager","activity_log":"view_activity_log","subcontracts":"view_subcontracts"} as const;
+  const canOpenView = hasPermission(viewPermissions[currentView as keyof typeof viewPermissions]);
   if (!currentUser) {
     // SupabaseAuthProvider already authenticated the user. The legacy local
     // login screen is intentionally not rendered: cloud login is the only
@@ -77,7 +79,7 @@ const MainApp: React.FC = () => {
     <div className="flex flex-col md:flex-row w-full h-dvh overflow-hidden bg-gray-100 print:h-auto print:min-h-screen print:block print:overflow-visible">
       <SystemNav currentView={currentView} setView={setCurrentView} syncStatus={activeSyncStatus} />
       <main className="flex-1 min-h-0 min-w-0 relative flex flex-col overflow-hidden print:h-auto print:min-h-screen print:block print:overflow-visible">
-        <React.Suspense fallback={<p role="status" className="p-4">جارٍ تحميل القسم…</p>}>
+        {canOpenView ? <React.Suspense fallback={<p role="status" className="p-4">جارٍ تحميل القسم…</p>}>
         {currentView === 'dashboard' && <Dashboard setView={setCurrentView} />}
         {currentView === 'users' && <UserManagementModule />}
         {currentView === 'activity_log' && <ActivityLogModule />}
@@ -102,7 +104,7 @@ const MainApp: React.FC = () => {
         {currentView === 'financial_report' && <FinancialReportModule />}
         {currentView === 'maintenance' && <MaintenanceModule />}
         {currentView === 'subcontracts' && <SubcontractModule />}
-        </React.Suspense>
+        </React.Suspense> : <p role="alert" className="p-6">لا تملك صلاحية فتح هذا القسم.</p>}
       </main>
     </div>
   );
