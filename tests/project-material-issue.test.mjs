@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { PGlite } from '@electric-sql/pglite';
 
 const db = new PGlite();
-const migration = readFileSync(new URL('../supabase/migrations/20261204145459_issue_project_material.sql', import.meta.url), 'utf8');
+const migration = readFileSync(new URL('../supabase/migrations/20261204150939_issue_project_material.sql', import.meta.url), 'utf8');
 const companyA = '10000000-0000-0000-0000-00000000000a';
 const companyB = '10000000-0000-0000-0000-00000000000b';
 const manager = '00000000-0000-0000-0000-000000000001';

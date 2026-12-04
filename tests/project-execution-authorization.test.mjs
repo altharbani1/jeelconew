@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 
 const db = new PGlite();
-const migration = readFileSync(new URL('../supabase/migrations/20261204120000_project_execution_authorization.sql', import.meta.url), 'utf8');
+const migration = readFileSync(new URL('../supabase/migrations/20261204150929_project_execution_authorization.sql', import.meta.url), 'utf8');
 await db.exec(`create role anon; create role authenticated; create schema auth; create schema storage;
 create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid $$;
 create function storage.foldername(text) returns text[] language sql immutable as $$ select string_to_array(regexp_replace($1, '/[^/]*$', ''), '/') $$;
@@ -87,7 +87,8 @@ await asUser(manager, async () => {
   assert.equal(saved.status, 'completed');
   assert.equal(saved.approvals[0].decidedBy, manager, 'approval identity comes from auth.uid()');
   assert.notEqual(saved.approvals[0].decidedAt, '2000-01-01');
-  await assert.rejects(db.query('update storage.objects set name=$1 where bucket_id=$2', [`${company}/PRJ-1/cccccccc-cccc-4ccc-8ccc-cccccccccccc.pdf`, 'project-documents']), /row-level security/i);
+  const overwrite = await db.query('update storage.objects set name=$1 where bucket_id=$2 returning name', [`${company}/PRJ-1/cccccccc-cccc-4ccc-8ccc-cccccccccccc.pdf`, 'project-documents']);
+  assert.deepEqual(overwrite.rows, [], 'RLS filters project documents out of UPDATE');
   await assert.rejects(db.query('select public.update_project_execution($1,$2,$3)', ['jilco_phases', 'PH-1', JSON.stringify({ status: 'in_progress' })]), /reopen a phase/i);
   await assert.rejects(db.query('select public.update_project_execution($1,$2,$3)', ['jilco_phases', 'PH-1', JSON.stringify({ blocker: { description: 'New blocker' } })]), /add a blocker/i);
   assert.equal((await db.query("select count(*)::int n from storage.buckets where id='project-documents' and public=false and file_size_limit=10485760")).rows[0].n, 1);
