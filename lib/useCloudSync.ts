@@ -183,7 +183,7 @@ export const useCloudSync = (modules: SyncModule[], cacheScope?: string) => {
         setSyncStatus('syncing');
         try {
             const mod = modulesRef.current.find(m => m.collection === collection);
-            if ((collection === 'jilco_customers' || collection.startsWith('jilco_hr_') || collection.startsWith('jilco_maintenance_') || collection === 'jilco_warranties_archive')) {
+            if (collection === 'jilco_projects' || collection === 'jilco_phases' || collection === 'jilco_customers' || collection.startsWith('jilco_hr_') || collection.startsWith('jilco_maintenance_') || collection === 'jilco_warranties_archive') {
                 const saved = await cloudService.saveRecord(collection, id, data, previousCustomer);
                 if (currentScope.current !== cacheScope) return saved;
                 if (!saved) {
@@ -203,7 +203,7 @@ export const useCloudSync = (modules: SyncModule[], cacheScope?: string) => {
                         localStorage.setItem(key, JSON.stringify(apply(Array.isArray(records) ? records : [])));
                     }
                 } catch (error) {
-                    console.error('HR record saved, but its cache could not be updated:', error);
+                    console.error('Cloud record saved, but its cache could not be updated:', error);
                 }
                 setSyncStatus('synced');
                 return true;
