@@ -213,6 +213,7 @@ export interface InventoryTransaction {
   date: string;
   type: InventoryTransactionType;
   quantity: number;
+  unitCost?: number;
   referenceSource: 'purchase' | 'project' | 'manual';
   referenceId?: string; // e.g., Invoice Number or Project ID
   referenceName?: string; // e.g., Supplier Name or Project Name
@@ -289,8 +290,29 @@ export interface SpecsDatabase {
 // --- PROJECT MANAGEMENT SYSTEM TYPES ---
 
 export type ProjectStatus = 'not_started' | 'in_progress' | 'completed' | 'stopped';
-export type PhaseStatus = 'not_started' | 'in_progress' | 'completed' | 'late';
+export type PhaseStatus = 'not_started' | 'in_progress' | 'completed' | 'stopped' | 'late';
 export type ProjectType = 'residential' | 'commercial' | 'maintenance' | 'modernization';
+export type ProjectExecutionStatus = ProjectStatus;
+export type ProjectApprovalStatus = 'not_required' | 'pending' | 'approved' | 'rejected';
+
+export interface ProjectExecutionApproval {
+  id: string;
+  title: string;
+  status: ProjectApprovalStatus;
+  kind?: 'delivery';
+  decidedAt?: string;
+  decidedBy?: string;
+  notes?: string;
+}
+
+export interface ProjectExecutionChecklistItem {
+  id: string;
+  title: string;
+  completed: boolean;
+  completedAt?: string;
+  completedBy?: string;
+  notes?: string;
+}
 
 export interface ProjectFile {
   id: string;
@@ -312,6 +334,15 @@ export interface Project {
   notes: string;
   progress: number;
   clientName: string;
+  contractId?: string;
+  contractNumber?: string;
+  managerId?: string;
+  managerName?: string;
+  siteName?: string;
+  elevatorCount?: number;
+  handoverDocumentId?: string | null;
+  approvals?: ProjectExecutionApproval[];
+  checklist?: ProjectExecutionChecklistItem[];
   attachments?: Attachment[];
   files?: ProjectFile[];
 }
@@ -325,11 +356,16 @@ export interface ProjectPhase {
   status: PhaseStatus;
   startDate: string;
   endDate: string;
+  actualStartDate?: string;
+  actualEndDate?: string;
+  blocker?: { description: string; owner: string; dueDate: string } | null;
   expectedCost: number;
   actualCost: number;
   progressPercentage: number;
   assignedTo?: string; // Employee ID
   assignedToName?: string; // Employee Name
+  approvals?: ProjectExecutionApproval[];
+  checklist?: ProjectExecutionChecklistItem[];
 }
 
 // --- SUBCONTRACTING SYSTEM TYPES ---

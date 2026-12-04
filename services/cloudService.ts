@@ -36,7 +36,7 @@ const BUCKET = 'jilco-assets';
 // made them harder to isolate and allowed cross-company reads if a caller
 // queried the collection directly.
 const isHRCollection = (collection: string) => collection.startsWith('jilco_hr_') ||
-  ['subcontractors', 'subcontracts', 'jilco_projects', 'jilco_expenses_archive',
+  ['subcontractors', 'subcontracts', 'jilco_projects', 'jilco_phases', 'jilco_expenses_archive',
     'jilco_maintenance_contracts', 'jilco_maintenance_tickets',
     'jilco_maintenance_visits', 'jilco_maintenance_appointments',
     'jilco_maintenance_ticket_events', 'jilco_maintenance_part_usages'].includes(collection);
@@ -844,7 +844,7 @@ export const cloudService = {
       console.error(`Failed to save record ${recordId} in ${collection}:`, e);
       // Quote lists load only relational rows. A legacy fallback must not turn
       // an aborted atomic save into an apparent success.
-      if (collection === 'jilco_quotes_archive' || collection === 'jilco_customers') return false;
+      if (['jilco_quotes_archive', 'jilco_customers', 'jilco_projects', 'jilco_phases'].includes(collection)) return false;
       // Keep the original record even when a legacy-to-relational mapping is
       // incomplete. It can be reviewed and normalized from the generic store
       // instead of being silently lost during migration.

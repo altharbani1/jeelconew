@@ -634,7 +634,9 @@ export const FormsModule: React.FC = () => {
                 {shareMessage && <p role="status" className="mb-3 rounded bg-blue-50 p-3 text-blue-900 print:hidden">{shareMessage}</p>}
                 {shareUrl && <a href={shareUrl} target="_blank" rel="noopener noreferrer" className="mb-3 block font-bold text-blue-700 underline print:hidden">فتح واتساب لإرفاق الملف</a>}
                 <div onInput={() => setPreparedFile(null)} onChange={() => setPreparedFile(null)} id="printable-area" className="print:w-full">
-                    {selectedForm === 'elevator-survey' && <ElevatorSurveyForm config={config} data={formData} onChange={setFormData} customers={customers} />}
+                    {selectedForm === 'elevator-survey' && <ElevatorSurveyForm config={config} data={Object.fromEntries(
+                        Object.entries(formData).filter((entry): entry is [string, string] => typeof entry[1] === 'string')
+                    )} onChange={setFormData} customers={customers} />}
                     {selectedForm === 'readiness' && renderReadinessForm()}
                     {selectedForm === 'maintenance' && renderMaintenanceForm()}
                     {selectedForm === 'handover' && renderHandoverForm()}
