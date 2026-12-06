@@ -8,6 +8,7 @@ const foreign = '20000000-0000-0000-0000-000000000002';
 try {
   await db.exec("create role anon; create role authenticated; create schema auth; create schema storage; create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid $$; create table app_users(id uuid,company_id uuid,role text,status text,custom_permissions text[]); create table jilco_realtime_data(collection text,record_id text,company_id uuid,data jsonb,primary key(collection,record_id)); create table subcontracts(company_id uuid,project_legacy_id text); create table storage.objects(bucket_id text,name text);");
   await db.exec(readFileSync(new URL('../supabase/migrations/20261206140000_project_lifecycle.sql',import.meta.url),'utf8'));
+  await db.exec(readFileSync(new URL('../supabase/migrations/20261206141000_project_reference_guards.sql',import.meta.url),'utf8'));
   await db.query("insert into app_users values($1,$2,'admin','active',null),($3,'10000000-0000-0000-0000-000000000002','admin','active',null)",[admin,tenant,foreign]);
   await db.query("select set_config('request.jwt.claim.sub',$1,false)",[admin]);
   const insert = async (collection,id,data) => db.query('insert into jilco_realtime_data values($1,$2,$3,$4)',[collection,id,tenant,JSON.stringify(data)]);
