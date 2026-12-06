@@ -11,6 +11,7 @@ import { ProjectExecutionPanel } from './projects/ProjectExecutionPanel';
 import { ProjectPortfolio } from './projects/ProjectPortfolio';
 import { ProjectReports } from './projects/ProjectReports';
 import { openProjectDocument, uploadProjectDocument } from '../services/projectDocuments';
+import { ProjectDetailsEditor } from './projects/ProjectDetailsEditor';
 import { ProjectMaterials } from './projects/ProjectMaterials';
 
 const riyadhDate = () => new Intl.DateTimeFormat('en-CA', {
@@ -88,6 +89,17 @@ export function ProjectModule() {
         return true;
     };
 
+    const deleteProject = async (): Promise<string | null> => {
+        if (!canApprove || !project) return 'لا تملك صلاحية الحذف.';
+        const { data, error } = await supabase.rpc('delete_project_execution', { p_id: project.id, p_expected: project });
+        if (error || data !== true) return error?.message || 'تعذر تأكيد حذف المشروع.';
+        setPhases(previous => previous.filter(phase => phase.projectId !== project.id));
+        setProjects(previous => previous.filter(item => item.id !== project.id));
+        setProjectId(null);
+        setView('portfolio');
+        return null;
+    };
+
     if (!canView) return <p className="p-6" role="status">لا تتوفر لك صلاحية عرض المشاريع.</p>;
     if (view === 'create' && canApprove) {
         const options = contracts.flatMap(record => {
@@ -130,6 +142,7 @@ export function ProjectModule() {
                     {project.endDate && <div className="flex gap-1"><dt className="font-bold">التسليم المستهدف</dt><dd><time dateTime={project.endDate}>{project.endDate}</time></dd></div>}
                 </dl>
             </header>
+            {canApprove && project.status !== 'completed' && <div key={'edit-' + project.id}><ProjectDetailsEditor project={project} people={people.filter(person => users.some(user => user.id === person.id && ['admin','manager'].includes(user.role)))} onSave={updateProject} onDelete={deleteProject} /></div>}
             <ProjectExecutionPanel key={project.id} project={project} phases={phases.filter(phase => phase.projectId === project.id)} today={today}
                 canEdit={canEdit} canApprove={canApprove} assignees={people} onUpdatePhase={updatePhase} onUpdateProject={updateProject}
                 onUploadDocument={canApprove && companyId ? file => uploadProjectDocument(companyId, project, file, today, updateProject) : undefined}

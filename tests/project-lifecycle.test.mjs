@@ -1,0 +1,34 @@
+import { PGlite } from '@electric-sql/pglite';
+import { readFileSync } from 'node:fs';
+import assert from 'node:assert/strict';
+const db = new PGlite();
+const tenant = '10000000-0000-0000-0000-000000000001';
+const admin = '20000000-0000-0000-0000-000000000001';
+const foreign = '20000000-0000-0000-0000-000000000002';
+try {
+  await db.exec("create role anon; create role authenticated; create schema auth; create schema storage; create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid $$; create table app_users(id uuid,company_id uuid,role text,status text,custom_permissions text[]); create table jilco_realtime_data(collection text,record_id text,company_id uuid,data jsonb,primary key(collection,record_id)); create table subcontracts(company_id uuid,project_legacy_id text); create table storage.objects(bucket_id text,name text);");
+  await db.exec(readFileSync(new URL('../supabase/migrations/20261206140000_project_lifecycle.sql',import.meta.url),'utf8'));
+  await db.query("insert into app_users values($1,$2,'admin','active',null),($3,'10000000-0000-0000-0000-000000000002','admin','active',null)",[admin,tenant,foreign]);
+  await db.query("select set_config('request.jwt.claim.sub',$1,false)",[admin]);
+  const insert = async (collection,id,data) => db.query('insert into jilco_realtime_data values($1,$2,$3,$4)',[collection,id,tenant,JSON.stringify(data)]);
+  const project = {id:'P1',status:'not_started',progress:0,attachments:[],files:[]};
+  await insert('jilco_projects','P1',project);
+  await insert('jilco_phases','H1',{id:'H1',projectId:'P1',status:'not_started',progressPercentage:0});
+  const remove = expected => db.query('select delete_project_execution($1,$2) deleted',['P1',JSON.stringify(expected)]);
+  await assert.rejects(remove({...project,name:'stale'}),/جلسة أخرى/);
+  await insert('jilco_expenses_archive','E1',{projectId:'P1',amount:1});
+  await assert.rejects(remove(project),/مرتبط/);
+  await db.exec("delete from jilco_realtime_data where record_id='E1'");
+  await db.query("select set_config('request.jwt.claim.sub',$1,false)",[foreign]);
+  await assert.rejects(remove(project),/شركتك/);
+  await db.query("select set_config('request.jwt.claim.sub',$1,false)",[admin]);
+  await db.exec("create function reject_project_delete() returns trigger language plpgsql as $$ begin if old.collection='jilco_projects' then raise exception 'forced failure'; end if; return old; end $$; create trigger reject_delete before delete on jilco_realtime_data for each row execute function reject_project_delete()");
+  await assert.rejects(remove(project),/forced failure/);
+  assert.equal((await db.query("select count(*)::int n from jilco_realtime_data where collection='jilco_phases'")).rows[0].n,1);
+  await db.exec('drop trigger reject_delete on jilco_realtime_data');
+  assert.equal((await remove(project)).rows[0].deleted,true);
+  assert.equal((await db.query("select count(*)::int n from jilco_realtime_data")).rows[0].n,0);
+  await insert('jilco_projects','P1',{...project,status:'completed'});
+  await assert.rejects(remove({...project,status:'completed'}),/بدأ تنفيذه/);
+  console.log('PASS project deletion validates tenant, stale revision, references and atomically rolls back phase deletion');
+} finally { await db.close(); }
