@@ -2,6 +2,7 @@ import React from 'react';
 import { ArrowLeft, CheckCircle2, Printer } from 'lucide-react';
 import { useInventory } from '../../contexts/InventoryContext';
 import { useProject } from '../../contexts/ProjectContext';
+import { getMaterialIssueCost } from '../../lib/projectMaterialCosts';
 import { deriveProjectExecution } from '../../lib/projectExecution';
 
 export const ProjectReports: React.FC<{ projectId: string; report: 'statement' | 'client_report'; onBack: () => void }> = ({projectId: selectedProjectId, report, onBack}) => {
@@ -11,7 +12,7 @@ export const ProjectReports: React.FC<{ projectId: string; report: 'statement' |
         const expenses = allExpenses.filter(item => item.projectId === id);
         const materials = inventoryTransactions.filter(item => item.type === 'out' && item.referenceSource === 'project' && item.referenceId === id);
         const totalExpenses = expenses.reduce((sum, item) => sum + (Number(item.amount) || 0), 0);
-        const totalMaterialsCost = materials.reduce((sum, item) => sum + item.quantity * (item.unitCost ?? (Number(supplierProducts.find(product => product.id === item.productId)?.purchasePrice) || 0)), 0);
+        const totalMaterialsCost = materials.reduce((sum, item) => sum + (getMaterialIssueCost(item) ?? 0), 0);
         return {expenses, materials, totalCost: totalExpenses + totalMaterialsCost, totalExpenses, totalMaterialsCost};
     };
 
@@ -28,7 +29,7 @@ export const ProjectReports: React.FC<{ projectId: string; report: 'statement' |
             ...expenses.map(e => ({ date: e.date, type: 'expense', desc: e.description || e.paidTo, amount: e.amount, ref: e.number, cat: 'مصروفات' })),
             ...materials.map(m => {
                 const prod = supplierProducts.find(p => p.id === m.productId);
-                return { date: m.date, type: 'material', desc: `صرف من المستودع: ${m.productName} (${m.quantity} ${prod?.unit || 'حبة'})`, amount: m.quantity * (m.unitCost ?? prod?.purchasePrice ?? 0), ref: m.id.slice(-6), cat: 'مواد مستودع' }
+                return { date: m.date, type: 'material', desc: `صرف من المستودع: ${m.productName} (${m.quantity} ${prod?.unit || 'حبة'})`, amount: getMaterialIssueCost(m), ref: m.id.slice(-6), cat: 'مواد مستودع' }
             })
         ].sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
 
@@ -91,7 +92,7 @@ export const ProjectReports: React.FC<{ projectId: string; report: 'statement' |
                     {/* Transaction Table */}
                     <div className="px-10 py-4 flex-1">
                         <h4 className="font-bold text-sm text-gray-800 mb-4 border-b pb-2">سجل العمليات المالية (تفصيلي)</h4>
-                        {materials.some(item => item.unitCost == null) && <p className="mb-3 text-xs text-gray-700">تكلفة المسحوبات القديمة التي لا تحمل سعر صرف محفوظًا مقدّرة بسعر الصنف الحالي.</p>}
+                        {materials.some(item => getMaterialIssueCost(item) === null) && <p className="mb-3 text-xs text-gray-700">إجمالي التكلفة جزئي — توجد مسحوبات قديمة دون تكلفة تاريخية مسجلة، ولا تدخل ضمن الإجمالي.</p>}
                         <table className="w-full text-xs text-right border-collapse">
                             <thead>
                                 <tr className="bg-gray-100 text-gray-700">
@@ -116,7 +117,7 @@ export const ProjectReports: React.FC<{ projectId: string; report: 'statement' |
                                         </td>
                                         <td className="p-2 border border-gray-300 font-mono font-bold">{tx.ref}</td>
                                         <td className="p-2 border border-gray-300 font-medium truncate max-w-[200px]">{tx.desc}</td>
-                                        <td className="p-2 border border-gray-300 text-center font-mono font-bold">{tx.amount.toLocaleString()}</td>
+                                        <td className="p-2 border border-gray-300 text-center font-mono font-bold">{tx.amount === null ? 'تكلفة تاريخية غير مسجلة' : tx.amount.toLocaleString()}</td>
                                     </tr>
                                 ))}
                             </tbody>

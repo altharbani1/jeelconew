@@ -1,0 +1,12 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import ts from 'typescript';
+const source = readFileSync(new URL('../lib/projectMaterialCosts.ts', import.meta.url), 'utf8');
+const compiled = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ES2022 } }).outputText;
+const { getMaterialIssueCost } = await import('data:text/javascript;base64,' + Buffer.from(compiled).toString('base64'));
+assert.equal(getMaterialIssueCost({quantity:2,unitCost:12.5}),25);
+assert.equal(getMaterialIssueCost({quantity:2,purchasePrice:99}),null);
+assert.equal(getMaterialIssueCost({quantity:2,unitCost:0}),0);
+assert.equal(getMaterialIssueCost({quantity:2,unitCost:NaN}),null);
+assert.equal(getMaterialIssueCost({quantity:-1,unitCost:10}),null);
+console.log('PASS historical material costs stay unknown without snapshot and preserve valid zero cost');
