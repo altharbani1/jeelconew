@@ -71,7 +71,7 @@ export function ProjectModule() {
         const phase = phases.find(item => item.id === id && item.projectId === projectId);
         if (!canEdit || !phase) return false;
         const { data, error } = await supabase.rpc('update_project_execution', {
-            p_collection: 'jilco_phases', p_id: id, p_patch: patch
+            p_collection: 'jilco_phases', p_id: id, p_patch: { ...patch, __expected: { checklist: phase.checklist || [], approvals: phase.approvals || [] } }
         });
         if (error || data?.id !== id) return false;
         setPhases(previous => previous.map(item => item.id === id ? data : item));
@@ -81,7 +81,7 @@ export function ProjectModule() {
     const updateProject = async (patch: Partial<Project>) => {
         if (!canApprove || !project) return false;
         const { data, error } = await supabase.rpc('update_project_execution', {
-            p_collection: 'jilco_projects', p_id: project.id, p_patch: patch
+            p_collection: 'jilco_projects', p_id: project.id, p_patch: { ...patch, __expected: { checklist: project.checklist || [], approvals: project.approvals || [], attachments: project.attachments || [], files: project.files || [] } }
         });
         if (error || data?.id !== project.id) return false;
         setProjects(previous => previous.map(item => item.id === project.id ? data : item));
@@ -114,7 +114,7 @@ export function ProjectModule() {
             <div className="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-4">
                 <button onClick={() => setView('portfolio')} className="inline-flex items-center gap-2 rounded-md px-2 py-2 text-sm font-bold text-jilco-900 hover:bg-slate-200"><ArrowRight size={16} aria-hidden="true" /> محفظة المشاريع</button>
                 <div className="flex flex-wrap items-center gap-2">
-                    {canApprove && hasPermission('view_inventory') && <ProjectMaterials key={project.id} project={project} />}
+                    {canApprove && hasPermission('view_inventory') && <div key={project.id} className="contents"><ProjectMaterials project={project} /></div>}
                     {canViewCosts && <button onClick={() => setView('statement')} className="rounded-md border border-slate-300 bg-white px-3 py-2 text-sm font-bold text-jilco-900">كشف التكاليف</button>}
                     <button onClick={() => setView('client_report')} className="inline-flex items-center gap-2 rounded-md border border-slate-300 bg-white px-3 py-2 text-sm font-bold text-jilco-900"><FileText size={16} aria-hidden="true" /> تقرير العميل</button>
                 </div>

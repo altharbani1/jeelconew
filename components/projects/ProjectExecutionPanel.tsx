@@ -120,15 +120,19 @@ export const ProjectExecutionPanel: React.FC<ProjectExecutionPanelProps> = ({
     return rows;
   }, [phases, project, today]);
 
+  const updateBusy = useRef(false);
   const runUpdate = async (key: string, update: () => Promise<boolean>, success: string) => {
+    if (updateBusy.current) return;
+    updateBusy.current = true;
     setBusyKey(key);
     setMessage('');
     try {
       const saved = await update();
-      setMessage(saved ? success : 'لم يتم حفظ التغيير. أعد المحاولة بعد التحقق من الاتصال.');
+      setMessage(saved ? success : 'لم يتم حفظ التغيير. قد تكون البيانات تغيرت في جلسة أخرى. حدّث الصفحة لمراجعة أحدث نسخة ثم أعد التعديل.');
     } catch {
       setMessage('تعذر حفظ التغيير. تحقق من الاتصال ثم أعد المحاولة.');
     } finally {
+      updateBusy.current = false;
       setBusyKey(null);
     }
   };
@@ -176,7 +180,8 @@ export const ProjectExecutionPanel: React.FC<ProjectExecutionPanelProps> = ({
 
   const handleUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
-    if (!file) return;
+    if (!file || updateBusy.current) return;
+    updateBusy.current = true;
     setDocumentError('');
     setBusyKey('document-upload');
     try {
@@ -185,6 +190,7 @@ export const ProjectExecutionPanel: React.FC<ProjectExecutionPanelProps> = ({
     } catch {
       setDocumentError('تعذر رفع الملف. تحقق من الاتصال ثم أعد المحاولة.');
     } finally {
+      updateBusy.current = false;
       setBusyKey(null);
       if (fileInput.current) fileInput.current.value = '';
     }

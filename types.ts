@@ -352,7 +352,7 @@ export interface ProjectPhase {
   id: string;
   projectId: string;
   name: string;
-  phaseIndex: 0 | 1 | 2;
+  phaseIndex: number;
   status: PhaseStatus;
   startDate: string;
   endDate: string;

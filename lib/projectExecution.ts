@@ -154,7 +154,7 @@ export function createProjectPlan(
     id: `PH-${projectId}-${index + 1}`,
     projectId,
     name: `${index + 1}. ${name}`,
-    phaseIndex: (index % 3) as ProjectPhase['phaseIndex'],
+    phaseIndex: index,
     status: 'not_started',
     startDate: date,
     endDate: '',
