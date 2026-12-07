@@ -39,6 +39,23 @@ export interface CostEstimateResult {
   grandTotal: number;
 }
 
+export interface PriceScenario {
+  marginPercent: number;
+  priceBeforeTax: number;
+  profitAmount: number;
+  taxAmount: number;
+  grandTotal: number;
+}
+
+export interface TargetPriceAnalysis {
+  priceBeforeTax: number;
+  profitAmount: number;
+  marginPercent: number;
+  taxAmount: number;
+  grandTotal: number;
+  belowCost: boolean;
+}
+
 export interface SupplierOffer {
   id: string;
   supplierName: string;
@@ -119,6 +136,30 @@ export function calculateCostEstimate(input: CostEstimateInput): CostEstimateRes
     .every(Number.isFinite)) throw new Error('Calculated amount is too large');
   return { lines, materialCost, laborCost, overheadCost, otherCost, baseCost,
     contingencyAmount, totalCost, marginAmount, priceBeforeTax, taxAmount, grandTotal };
+}
+
+/** Reprice the same cost basis without changing any saved cost line. */
+export function pricingScenarios(input: CostEstimateInput, margins: number[]): PriceScenario[] {
+  return [...new Set(margins)].sort((a, b) => a - b).map(marginPercent => {
+    const result = calculateCostEstimate({ ...input, marginPercent });
+    return { marginPercent, priceBeforeTax: result.priceBeforeTax,
+      profitAmount: result.marginAmount, taxAmount: result.taxAmount, grandTotal: result.grandTotal };
+  });
+}
+
+/** A negotiated sale price is entered before output VAT. */
+export function analyzeTargetPrice(result: CostEstimateResult, priceBeforeTax: number, taxPercent: number): TargetPriceAnalysis {
+  finiteNonnegative(priceBeforeTax, 'priceBeforeTax');
+  percent(taxPercent, 'taxPercent');
+  const profitAmount = money(priceBeforeTax - result.totalCost);
+  const marginPercent = priceBeforeTax === 0 ? 0 : money(profitAmount / priceBeforeTax * 100);
+  const taxAmount = money(priceBeforeTax * taxPercent / 100);
+  const grandTotal = money(priceBeforeTax + taxAmount);
+  if (![profitAmount, marginPercent, taxAmount, grandTotal].every(Number.isFinite)) {
+    throw new Error('Target sale price is too large');
+  }
+  return { priceBeforeTax, profitAmount, marginPercent, taxAmount, grandTotal,
+    belowCost: priceBeforeTax < result.totalCost };
 }
 
 /** Compare offers for one product in one unit. Expired offers stay visible but cannot win. */

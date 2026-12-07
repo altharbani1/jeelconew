@@ -1,8 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Calculator, FolderOpen, Plus, Save, Search, Trash2, Truck, X } from 'lucide-react';
+import { Calculator, FolderOpen, Plus, Printer, Save, Search, Trash2, Truck, X } from 'lucide-react';
 import { useInventory } from '../contexts/InventoryContext';
 import { useSupabaseAuth } from '../contexts/SupabaseAuthContext';
-import { calculateCostEstimate, compareSupplierOffers } from '../lib/costCalculator';
+import { analyzeTargetPrice, calculateCostEstimate, compareSupplierOffers, pricingScenarios } from '../lib/costCalculator';
 import type { CostLine, SupplierOffer, SupplierComparisonResult } from '../lib/costCalculator';
 import { deleteCostEstimate, listCostEstimates, saveCostEstimate } from '../services/costEstimates';
 import type { CostEstimateRecord } from '../services/costEstimates';
@@ -18,6 +18,7 @@ const makeId = () => crypto.randomUUID();
 const inputClass = 'mt-1 w-full rounded-xl border border-slate-300 bg-white p-2.5 text-sm outline-none focus:border-jilco-600';
 const labelClass = 'block min-w-0 text-xs font-bold text-slate-700';
 const primary = 'inline-flex items-center justify-center gap-2 rounded-xl bg-jilco-900 px-4 py-2.5 text-sm font-bold text-white disabled:opacity-50';
+const categoryName: Record<CostLine['category'], string> = { material: 'مواد', labor: 'عمالة', overhead: 'مصاريف غير مباشرة', other: 'أخرى' };
 
 export const CostCalculatorModule: React.FC = () => {
     const { user } = useSupabaseAuth();
@@ -32,6 +33,7 @@ export const CostCalculatorModule: React.FC = () => {
     const [busy, setBusy] = useState(false);
     const [notice, setNotice] = useState('');
     const [loading, setLoading] = useState(false);
+    const [negotiatedPrice, setNegotiatedPrice] = useState('');
     const lock = useRef(false);
     const baseline = useRef(JSON.stringify({ title: 'تقدير جديد', draft: fresh() }));
     const dirty = JSON.stringify({ title, draft }) !== baseline.current;
@@ -60,6 +62,16 @@ export const CostCalculatorModule: React.FC = () => {
     const addComparison = () => field('comparisons', [...draft.comparisons, { id: makeId(), name: '', quantity: 1, unit: 'حبة', chosenId: '', offers: [] }]);
     const addOffer = (item: Comparison) => comparison(item.id, { offers: [...item.offers, { id: makeId(), supplierName: '', unit: item.unit, unitPrice: 0, leadDays: 0, shippingCost: 0, discountPercent: 0, taxPercent: 0 }] });
     const estimate = useMemo(() => { try { return calculateCostEstimate(draft); } catch { return null; } }, [draft]);
+    const scenarios = useMemo(() => {
+        if (!estimate) return [];
+        const margins = [draft.marginPercent - 10, draft.marginPercent - 5, draft.marginPercent,
+            draft.marginPercent + 5, draft.marginPercent + 10].filter(value => value >= 0 && value < 100);
+        try { return pricingScenarios(draft, margins); } catch { return []; }
+    }, [draft, estimate]);
+    const negotiated = useMemo(() => {
+        if (!estimate || negotiatedPrice.trim() === '') return null;
+        try { return analyzeTargetPrice(estimate, Number(negotiatedPrice), draft.taxPercent); } catch { return null; }
+    }, [estimate, negotiatedPrice, draft.taxPercent]);
     const error = useMemo(() => {
         if (!title.trim()) return 'اسم التقدير مطلوب.';
         if (!Number.isInteger(draft.elevatorCount) || draft.elevatorCount < 1) return 'عدد المصاعد يجب أن يكون عدداً صحيحاً موجباً.';
@@ -89,12 +101,12 @@ export const CostCalculatorModule: React.FC = () => {
         const data = item.data as Partial<Draft>;
         const loaded = { ...fresh(), ...data, lines: Array.isArray(data.lines) ? data.lines : [], comparisons: Array.isArray(data.comparisons) ? data.comparisons : [] };
         setDraft(loaded);
-        setTitle(item.title); setRecord(item); setNotice(''); setTab('estimate');
+        setTitle(item.title); setRecord(item); setNotice(''); setTab('estimate'); setNegotiatedPrice('');
         baseline.current = JSON.stringify({ title: item.title, draft: loaded });
     };
     const start = (force = false) => {
         if (!force && dirty && !window.confirm('توجد تعديلات غير محفوظة. هل تريد بدء تقدير جديد وفقدها؟')) return;
-        setDraft(fresh()); setTitle('تقدير جديد'); setRecord(null); setNotice(''); setTab('estimate');
+        setDraft(fresh()); setTitle('تقدير جديد'); setRecord(null); setNotice(''); setTab('estimate'); setNegotiatedPrice('');
         baseline.current = JSON.stringify({ title: 'تقدير جديد', draft: fresh() });
     };
     const remove = async (item: CostEstimateRecord) => {
@@ -115,7 +127,7 @@ export const CostCalculatorModule: React.FC = () => {
         setNotice('أضيفت تكلفة التوريد قبل ضريبة المورد إلى التقدير. راجع البند قبل الحفظ.');
     };
 
-    return <div dir="rtl" className="flex-1 min-h-0 overflow-auto bg-slate-50 p-4 md:p-8">
+    return <><div dir="rtl" className="flex-1 min-h-0 overflow-auto bg-slate-50 p-4 print:hidden md:p-8">
         <div className="mx-auto max-w-7xl space-y-5 pb-12">
             <header className="flex flex-wrap items-end justify-between gap-4 rounded-3xl bg-jilco-900 p-6 text-white md:p-8">
                 <div><h1 className="flex items-center gap-3 text-2xl font-black md:text-3xl"><Calculator className="text-gold-400" /> حاسبة التكاليف والأسعار</h1><p className="mt-2 text-sm text-slate-200">تقدير مستقل للتكلفة والربح ومقارنة عروض الموردين.</p></div>
@@ -147,6 +159,7 @@ export const CostCalculatorModule: React.FC = () => {
                             <label className={labelClass}>الكمية<input type="number" min="0.001" step="any" value={item.quantity} onChange={e => line(item.id,{quantity:num(e.target.value)})} className={inputClass}/></label>
                             <label className={labelClass}>تكلفة الوحدة<input type="number" min="0" step="any" value={item.unitCost} onChange={e => line(item.id,{unitCost:num(e.target.value)})} className={inputClass}/></label>
                             <button type="button" aria-label={'حذف ' + item.name} onClick={() => field('lines',draft.lines.filter(row => row.id !== item.id))} className="self-end p-2 text-rose-600"><Trash2 size={18}/></button>
+                            <p className="text-xs font-bold text-slate-600 sm:col-span-2 lg:col-span-6">الكمية المحسوبة: {estimate?.lines.find(row => row.id === item.id)?.effectiveQuantity ?? '—'} · إجمالي البند: {money(estimate?.lines.find(row => row.id === item.id)?.totalCost ?? 0)} ر.س</p>
                         </div>)}</div>
                     </section>
                 </div>
@@ -161,6 +174,25 @@ export const CostCalculatorModule: React.FC = () => {
                     </div> : <p className="text-sm text-rose-200">راجع البيانات لحساب الإجمالي.</p>}</section>
                 </aside>
             </div>}
+            {tab === 'estimate' && estimate && draft.lines.length > 0 && <section className="grid gap-5 lg:grid-cols-2">
+                <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+                    <h2 className="text-lg font-black">سيناريوهات هامش الربح</h2>
+                    <p className="mb-4 text-xs text-slate-500">التكلفة ثابتة؛ يتغير سعر البيع فقط. الأسعار قبل الضريبة وبعدها.</p>
+                    <div className="overflow-x-auto"><table className="w-full min-w-[440px] text-right text-sm">
+                        <thead><tr className="border-b border-slate-200 text-slate-500"><th className="p-2">الهامش</th><th className="p-2">الربح</th><th className="p-2">قبل الضريبة</th><th className="p-2">شامل الضريبة</th></tr></thead>
+                        <tbody>{scenarios.map(row => <tr key={row.marginPercent} className={row.marginPercent === draft.marginPercent ? 'bg-amber-50 font-black' : 'border-b border-slate-100'}><td className="p-2">{row.marginPercent}%</td><td className="p-2">{money(row.profitAmount)}</td><td className="p-2">{money(row.priceBeforeTax)}</td><td className="p-2">{money(row.grandTotal)}</td></tr>)}</tbody>
+                    </table></div>
+                </div>
+                <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+                    <h2 className="text-lg font-black">اختبار سعر تفاوضي</h2>
+                    <p className="mb-4 text-xs text-slate-500">أدخل السعر المقترح للعميل قبل الضريبة لمعرفة الربح والهامش الفعلي. لا يغيّر هذا التقدير المحفوظ.</p>
+                    <label className={labelClass}>سعر البيع قبل الضريبة<input type="number" min="0" step="any" value={negotiatedPrice} onChange={event => setNegotiatedPrice(event.target.value)} className={inputClass} placeholder="أدخل السعر" /></label>
+                    {negotiated && <div className={'mt-4 grid gap-2 rounded-xl p-4 text-sm sm:grid-cols-2 ' + (negotiated.belowCost ? 'bg-rose-50 text-rose-900' : 'bg-emerald-50 text-emerald-900')}>
+                        <p>الربح: <b>{money(negotiated.profitAmount)} ر.س</b></p><p>الهامش الفعلي: <b>{negotiated.marginPercent}%</b></p><p>شامل الضريبة: <b>{money(negotiated.grandTotal)} ر.س</b></p>{negotiated.belowCost && <p className="font-black">السعر أقل من إجمالي التكلفة.</p>}
+                    </div>}
+                    {negotiatedPrice && !negotiated && <p role="alert" className="mt-3 text-sm font-bold text-rose-700">أدخل سعراً صحيحاً غير سالب.</p>}
+                </div>
+            </section>}
             {tab === 'suppliers' && <section className="space-y-5">
                 <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-5"><div><h2 className="text-lg font-black">مقارنة الموردين</h2><p className="text-sm text-slate-500">ترتيب حسب التكلفة الواصلة مع إظهار مدة التوريد. الاختيار يدوي.</p></div><button type="button" onClick={addComparison} className={primary}><Plus size={16}/> صنف للمقارنة</button></div>
                 {!draft.comparisons.length && <p className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center text-slate-500">أضف صنفاً ثم عرضين أو أكثر للمقارنة.</p>}
@@ -182,8 +214,17 @@ export const CostCalculatorModule: React.FC = () => {
                 </article>; })}
             </section>}
             {tab === 'saved' && <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"><h2 className="mb-4 text-lg font-black">التقديرات المحفوظة</h2>{loading ? <p role="status">جارٍ التحميل…</p> : records.length ? <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{records.map(item => <article key={item.id} className="rounded-xl border border-slate-200 p-4"><h3 className="font-black">{item.title}</h3><p className="mt-1 text-xs text-slate-500">{new Date(item.updatedAt).toLocaleString('ar-SA')}</p><div className="mt-4 flex gap-2"><button type="button" onClick={() => open(item)} className={primary + ' flex-1'}>فتح</button><button type="button" disabled={busy} onClick={() => void remove(item)} className="rounded-xl bg-rose-50 px-3 text-sm font-bold text-rose-800">حذف</button></div></article>)}</div> : <p className="py-8 text-center text-slate-500">لا توجد تقديرات محفوظة.</p>}</section>}
-            {tab !== 'saved' && <footer className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4"><p className="text-xs text-slate-500">{record ? 'آخر حفظ: ' + new Date(record.updatedAt).toLocaleString('ar-SA') : 'لم يحفظ هذا التقدير بعد.'}</p><button type="button" disabled={busy || loading} onClick={() => void save()} className={primary}><Save size={17}/>{busy ? 'جارٍ الحفظ…' : 'حفظ التقدير'}</button></footer>}
+            {tab !== 'saved' && <footer className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4"><p className="text-xs text-slate-500">{record ? 'آخر حفظ: ' + new Date(record.updatedAt).toLocaleString('ar-SA') : 'لم يحفظ هذا التقدير بعد.'}</p><div className="flex gap-2"><button type="button" disabled={!estimate || !draft.lines.length || Boolean(error)} onClick={() => window.print()} className="inline-flex items-center gap-2 rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-bold disabled:opacity-50"><Printer size={17}/> طباعة التقرير</button><button type="button" disabled={busy || loading} onClick={() => void save()} className={primary}><Save size={17}/>{busy ? 'جارٍ الحفظ…' : 'حفظ التقدير'}</button></div></footer>}
         </div>
         {catalog && <div role="dialog" aria-modal="true" aria-label="اختيار صنف من المخزن" className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 p-3"><div className="flex max-h-[85vh] w-full max-w-2xl flex-col rounded-2xl bg-white p-4 shadow-xl"><div className="mb-3 flex items-center justify-between"><h2 className="text-lg font-black">أصناف المخزن</h2><button type="button" aria-label="إغلاق" onClick={() => setCatalog(false)}><X size={20}/></button></div><label className="relative"><Search size={17} className="absolute right-3 top-3 text-slate-400"/><input autoFocus value={search} onChange={e => setSearch(e.target.value)} placeholder="ابحث بالاسم أو رقم القطعة" className="w-full rounded-xl border border-slate-300 py-2 pl-3 pr-10"/></label><div className="mt-3 overflow-auto">{supplierProducts.filter(item => item.name.includes(search) || item.partNumber?.includes(search)).map(item => <button type="button" key={item.id} onClick={() => addProduct(item)} className="flex w-full items-center justify-between gap-3 border-b border-slate-100 p-3 text-right hover:bg-slate-50"><span><strong className="block text-sm">{item.name}</strong><small className="text-slate-500">{item.unit || 'حبة'} · رصيد {item.currentQuantity || 0}</small></span><b className="shrink-0 text-sm">{money(Number(item.purchasePrice))} ر.س</b></button>)}</div></div></div>}
-    </div>;
+    </div>
+    <div dir="rtl" className="hidden bg-white p-8 text-black print:block">
+        <header className="mb-6 border-b-2 border-black pb-4"><h1 className="text-2xl font-black">تقرير تقدير التكلفة</h1><p>{title} · {new Date().toLocaleDateString('ar-SA')}</p><p className="text-sm">{record && !dirty ? 'نسخة محفوظة' : 'مسودة غير محفوظة'}</p></header>
+        <div className="mb-6 grid grid-cols-2 gap-2 text-sm"><p>العميل: {draft.customer || '—'}</p><p>المشروع: {draft.project || '—'}</p><p>عدد المصاعد: {draft.elevatorCount}</p><p>عدد الوقفات: {draft.stops}</p><p>الحمولة: {draft.capacity}</p><p>هامش الربح المستهدف: {draft.marginPercent}%</p></div>
+        <h2 className="mb-2 text-lg font-black">تفصيل البنود</h2>
+        <table className="mb-6 w-full border-collapse text-right text-sm"><thead><tr><th className="border p-2">البند</th><th className="border p-2">النوع</th><th className="border p-2">النطاق</th><th className="border p-2">الكمية المحسوبة</th><th className="border p-2">تكلفة الوحدة</th><th className="border p-2">الإجمالي</th></tr></thead><tbody>{estimate?.lines.map(item => <tr key={item.id}><td className="border p-2">{item.name}</td><td className="border p-2">{categoryName[item.category]}</td><td className="border p-2">{item.scope === 'per_elevator' ? 'لكل مصعد' : 'للمشروع'}</td><td className="border p-2">{item.effectiveQuantity}</td><td className="border p-2">{money(item.unitCost)}</td><td className="border p-2">{money(item.totalCost)}</td></tr>)}</tbody></table>
+        {estimate && <div className="mr-auto w-72 space-y-1 text-sm"><p className="flex justify-between"><span>إجمالي التكلفة</span><b>{money(estimate.totalCost)} ر.س</b></p><p className="flex justify-between"><span>الربح</span><b>{money(estimate.marginAmount)} ر.س</b></p><p className="flex justify-between"><span>السعر قبل الضريبة</span><b>{money(estimate.priceBeforeTax)} ر.س</b></p><p className="flex justify-between"><span>الضريبة</span><b>{money(estimate.taxAmount)} ر.س</b></p><p className="flex justify-between border-t-2 border-black pt-2 text-lg"><span>الإجمالي</span><b>{money(estimate.grandTotal)} ر.س</b></p></div>}
+        {draft.comparisons.length > 0 && <section className="mt-8 break-inside-avoid"><h2 className="mb-2 text-lg font-black">الموردون المختارون</h2><table className="w-full border-collapse text-right text-sm"><thead><tr><th className="border p-2">الصنف</th><th className="border p-2">المورد</th><th className="border p-2">التكلفة الواصلة</th><th className="border p-2">مدة التوريد</th></tr></thead><tbody>{draft.comparisons.map(item => { const chosen = supplierResult(item)?.offers.find(entry => entry.id === item.chosenId); return chosen ? <tr key={item.id}><td className="border p-2">{item.name}</td><td className="border p-2">{chosen.supplierName}</td><td className="border p-2">{money(chosen.landedTotal)} ر.س</td><td className="border p-2">{chosen.leadDays} يوم</td></tr> : null; })}</tbody></table></section>}
+        <p className="mt-8 text-xs">تقدير داخلي للتكلفة؛ يحتاج اعتماد الأسعار والتوفر قبل الالتزام بالشراء أو تقديم عرض تجاري.</p>
+    </div></>;
 };

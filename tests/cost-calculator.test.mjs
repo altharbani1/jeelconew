@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { calculateCostEstimate, compareSupplierOffers } from '../lib/costCalculator.ts';
+import { analyzeTargetPrice, calculateCostEstimate, compareSupplierOffers, pricingScenarios } from '../lib/costCalculator.ts';
 
 test('gross margin, tax, contingency and elevator scope produce a traceable price', () => {
   const result = calculateCostEstimate({
@@ -54,4 +54,17 @@ test('supplier prices in different units cannot be ranked together', () => {
     { id: 'a', supplierName: 'أ', unitPrice: 12, unit: 'متر', leadDays: 2 },
     { id: 'b', supplierName: 'ب', unitPrice: 10, unit: 'حبة', leadDays: 1 },
   ], 1), /same unit/);
+});
+
+test('pricing scenarios and negotiated price use the same cost basis', () => {
+  const input = { elevatorCount: 2, marginPercent: 25, taxPercent: 15, contingencyPercent: 0,
+    lines: [{ id: 'm', name: 'مادة', category: 'material', quantity: 1, unitCost: 100, scope: 'per_elevator' }] };
+  const scenarios = pricingScenarios(input, [30, 20, 25, 20]);
+  assert.deepEqual(scenarios.map(row => row.marginPercent), [20, 25, 30]);
+  assert.equal(scenarios[1].priceBeforeTax, 266.67);
+  const cost = calculateCostEstimate(input);
+  const negotiated = analyzeTargetPrice(cost, 180, 15);
+  assert.deepEqual(negotiated, { priceBeforeTax: 180, profitAmount: -20, marginPercent: -11.11,
+    taxAmount: 27, grandTotal: 207, belowCost: true });
+  assert.throws(() => analyzeTargetPrice(cost, -1, 15), /priceBeforeTax/);
 });
