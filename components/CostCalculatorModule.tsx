@@ -1,386 +1,189 @@
-import React, { useState, useMemo } from 'react';
-import { Calculator, Info, Printer, Settings, Zap, DollarSign, Box, Cpu, AlertTriangle, X, Save, ArrowLeft, Plus, CheckCircle2, ChevronDown, Rocket, Trash2, Edit3, ShoppingCart } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Calculator, FolderOpen, Plus, Save, Search, Trash2, Truck, X } from 'lucide-react';
 import { useInventory } from '../contexts/InventoryContext';
-import { useSales } from '../contexts/SalesContext';
-import { QuoteItem } from '../types';
+import { useSupabaseAuth } from '../contexts/SupabaseAuthContext';
+import { calculateCostEstimate, compareSupplierOffers } from '../lib/costCalculator';
+import type { CostLine, SupplierOffer, SupplierComparisonResult } from '../lib/costCalculator';
+import { deleteCostEstimate, listCostEstimates, saveCostEstimate } from '../services/costEstimates';
+import type { CostEstimateRecord } from '../services/costEstimates';
 
-interface CalculatorItem {
-    id: string;
-    name: string;
-    category: 'material' | 'labor' | 'other';
-    unitPrice: number;
-    qty: number;
-}
+type Line = CostLine & { unit?: string; productId?: string };
+type Comparison = { id: string; name: string; quantity: number; unit: string; chosenId: string; offers: SupplierOffer[] };
+type Draft = { customer: string; project: string; capacity: string; stops: number; elevatorCount: number; marginPercent: number; contingencyPercent: number; taxPercent: number; lines: Line[]; comparisons: Comparison[] };
+type Tab = 'estimate' | 'suppliers' | 'saved';
+const fresh = (): Draft => ({ customer: '', project: '', capacity: '450 كجم', stops: 3, elevatorCount: 1, marginPercent: 25, contingencyPercent: 5, taxPercent: 15, lines: [], comparisons: [] });
+const money = (n: number) => n.toLocaleString('ar-SA', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const num = (value: string) => value.trim() === '' ? 0 : Number(value);
+const makeId = () => crypto.randomUUID();
+const inputClass = 'mt-1 w-full rounded-xl border border-slate-300 bg-white p-2.5 text-sm outline-none focus:border-jilco-600';
+const labelClass = 'block min-w-0 text-xs font-bold text-slate-700';
+const primary = 'inline-flex items-center justify-center gap-2 rounded-xl bg-jilco-900 px-4 py-2.5 text-sm font-bold text-white disabled:opacity-50';
 
 export const CostCalculatorModule: React.FC = () => {
+    const { user } = useSupabaseAuth();
     const { supplierProducts } = useInventory();
-    const { quotes, saveQuote } = useSales();
+    const [tab, setTab] = useState<Tab>('estimate');
+    const [draft, setDraft] = useState<Draft>(fresh);
+    const [title, setTitle] = useState('تقدير جديد');
+    const [record, setRecord] = useState<CostEstimateRecord | null>(null);
+    const [records, setRecords] = useState<CostEstimateRecord[]>([]);
+    const [catalog, setCatalog] = useState(false);
+    const [search, setSearch] = useState('');
+    const [busy, setBusy] = useState(false);
+    const [notice, setNotice] = useState('');
+    const [loading, setLoading] = useState(false);
+    const lock = useRef(false);
+    const baseline = useRef(JSON.stringify({ title: 'تقدير جديد', draft: fresh() }));
+    const dirty = JSON.stringify({ title, draft }) !== baseline.current;
 
-    // Settings & Global
-    const [profitMarginPercent, setProfitMarginPercent] = useState<number>(25);
+    useEffect(() => {
+        setDraft(fresh()); setTitle('تقدير جديد'); setRecord(null); setRecords([]);
+        baseline.current = JSON.stringify({ title: 'تقدير جديد', draft: fresh() });
+        if (!user?.id) return;
+        let active = true;
+        setLoading(true);
+        listCostEstimates().then(items => { if (active) setRecords(items); })
+            .catch(() => { if (active) setNotice('تعذر تحميل التقديرات المحفوظة.'); })
+            .finally(() => { if (active) setLoading(false); });
+        return () => { active = false; };
+    }, [user?.id]);
 
-    // Quote Metadata Setup
-    const [elevatorCount, setElevatorCount] = useState(1);
-    const [stops, setStops] = useState(4);
-    const [capacity, setCapacity] = useState('6 Persons (450kg)');
-
-    // Dynamic Builder State
-    const [items, setItems] = useState<CalculatorItem[]>([]);
-
-    // Item Addition Modals
-    const [showInventorySelector, setShowInventorySelector] = useState(false);
-    const [searchQuery, setSearchQuery] = useState('');
-
-    // --- Calculations ---
-    const totalCost = items.reduce((sum, item) => sum + (item.unitPrice * item.qty), 0);
-    const profitAmount = totalCost * (profitMarginPercent / 100);
-    const totalBeforeTax = totalCost + profitAmount;
-    const taxAmount = totalBeforeTax * 0.15;
-    const grandTotal = totalBeforeTax + taxAmount;
-
-    // --- Handlers ---
-    const handleAddCustomItem = (category: 'material' | 'labor' | 'other' = 'material') => {
-        const newItem: CalculatorItem = {
-            id: `custom_${Date.now()}`,
-            name: category === 'labor' ? 'أجور تركيب' : 'بند مخصص',
-            category,
-            unitPrice: 0,
-            qty: 1
-        };
-        setItems([...items, newItem]);
+    const field = <K extends keyof Draft>(key: K, value: Draft[K]) => setDraft(previous => ({ ...previous, [key]: value }));
+    const line = (lineId: string, patch: Partial<Line>) => field('lines', draft.lines.map(item => item.id === lineId ? { ...item, ...patch } : item));
+    const comparison = (itemId: string, patch: Partial<Comparison>) => field('comparisons', draft.comparisons.map(item => item.id === itemId ? { ...item, ...patch } : item));
+    const offer = (itemId: string, offerId: string, patch: Partial<SupplierOffer>) => field('comparisons', draft.comparisons.map(item => item.id === itemId ? { ...item, offers: item.offers.map(entry => entry.id === offerId ? { ...entry, ...patch } : entry) } : item));
+    const addLine = (category: CostLine['category'] = 'material') => field('lines', [...draft.lines, { id: makeId(), name: '', category, quantity: 1, unitCost: 0, scope: 'per_elevator', unit: 'حبة' }]);
+    const addProduct = (product: typeof supplierProducts[number]) => {
+        field('lines', [...draft.lines, { id: makeId(), name: product.name, category: 'material', quantity: 1, unitCost: Number(product.purchasePrice) || 0, scope: 'per_elevator', unit: product.unit || 'حبة', productId: product.id }]);
+        setCatalog(false); setSearch('');
+    };
+    const addComparison = () => field('comparisons', [...draft.comparisons, { id: makeId(), name: '', quantity: 1, unit: 'حبة', chosenId: '', offers: [] }]);
+    const addOffer = (item: Comparison) => comparison(item.id, { offers: [...item.offers, { id: makeId(), supplierName: '', unit: item.unit, unitPrice: 0, leadDays: 0, shippingCost: 0, discountPercent: 0, taxPercent: 0 }] });
+    const estimate = useMemo(() => { try { return calculateCostEstimate(draft); } catch { return null; } }, [draft]);
+    const error = useMemo(() => {
+        if (!title.trim()) return 'اسم التقدير مطلوب.';
+        if (!Number.isInteger(draft.elevatorCount) || draft.elevatorCount < 1) return 'عدد المصاعد يجب أن يكون عدداً صحيحاً موجباً.';
+        if (!Number.isInteger(draft.stops) || draft.stops < 1 || draft.stops > 30) return 'عدد الوقفات يجب أن يكون من 1 إلى 30.';
+        if (draft.marginPercent < 0 || draft.marginPercent >= 100 || !Number.isFinite(draft.marginPercent)) return 'هامش الربح يجب أن يكون من 0 إلى أقل من 100%.';
+        if ([draft.taxPercent, draft.contingencyPercent].some(n => !Number.isFinite(n) || n < 0 || n > 100)) return 'راجع نسب الضريبة والاحتياطي.';
+        if (draft.lines.some(item => !item.name.trim() || !Number.isFinite(item.quantity) || item.quantity <= 0 || !Number.isFinite(item.unitCost) || item.unitCost < 0)) return 'أكمل وصف البنود والكميات والتكاليف بقيم صحيحة.';
+        if (draft.comparisons.some(item => !item.name.trim() || !item.unit.trim() || !Number.isFinite(item.quantity) || item.quantity <= 0 || item.offers.some(o => !o.supplierName.trim() || o.unit !== item.unit || !Number.isFinite(o.unitPrice) || o.unitPrice < 0 || !Number.isFinite(o.leadDays) || o.leadDays < 0))) return 'راجع أصناف المقارنة وعروض الموردين.';
+        try { draft.comparisons.forEach(item => { if (item.offers.length) compareSupplierOffers(item.offers, item.quantity); }); } catch { return 'راجع الحد الأدنى والخصم والضريبة والشحن في عروض الموردين.'; }
+        return '';
+    }, [draft, title]);
+    const save = async () => {
+        if (lock.current) return;
+        if (error) { setNotice(error); return; }
+        lock.current = true; setBusy(true); setNotice('');
+        try {
+            const result = await saveCostEstimate({ id: record?.id, title: title.trim(), status: 'draft', data: draft as unknown as Record<string, unknown>, expectedUpdatedAt: record?.updatedAt || null });
+            setRecord(result); setRecords(previous => [result, ...previous.filter(item => item.id !== result.id)]);
+            baseline.current = JSON.stringify({ title: title.trim(), draft });
+            setTitle(title.trim());
+            setNotice('تم حفظ التقدير ومقارنات الموردين بنجاح.');
+        } catch (e) { setNotice(e instanceof Error ? e.message : 'تعذر حفظ التقدير.'); }
+        finally { lock.current = false; setBusy(false); }
+    };
+    const open = (item: CostEstimateRecord) => {
+        if (dirty && !window.confirm('توجد تعديلات غير محفوظة. هل تريد فتح تقدير آخر وفقدها؟')) return;
+        const data = item.data as Partial<Draft>;
+        const loaded = { ...fresh(), ...data, lines: Array.isArray(data.lines) ? data.lines : [], comparisons: Array.isArray(data.comparisons) ? data.comparisons : [] };
+        setDraft(loaded);
+        setTitle(item.title); setRecord(item); setNotice(''); setTab('estimate');
+        baseline.current = JSON.stringify({ title: item.title, draft: loaded });
+    };
+    const start = (force = false) => {
+        if (!force && dirty && !window.confirm('توجد تعديلات غير محفوظة. هل تريد بدء تقدير جديد وفقدها؟')) return;
+        setDraft(fresh()); setTitle('تقدير جديد'); setRecord(null); setNotice(''); setTab('estimate');
+        baseline.current = JSON.stringify({ title: 'تقدير جديد', draft: fresh() });
+    };
+    const remove = async (item: CostEstimateRecord) => {
+        if (lock.current || !window.confirm('حذف التقدير «' + item.title + '» نهائياً؟')) return;
+        lock.current = true; setBusy(true); setNotice('');
+        try { await deleteCostEstimate(item.id, item.updatedAt); setRecords(previous => previous.filter(row => row.id !== item.id)); if (record?.id === item.id) start(true); setNotice('حُذف التقدير.'); }
+        catch (e) { setNotice(e instanceof Error ? e.message : 'تعذر حذف التقدير.'); }
+        finally { lock.current = false; setBusy(false); }
+    };
+    const supplierResult = (item: Comparison): SupplierComparisonResult | null => { try { return item.offers.length ? compareSupplierOffers(item.offers, item.quantity) : null; } catch { return null; } };
+    const useChosenOffer = (item: Comparison, result: SupplierComparisonResult | null) => {
+        const chosen = result?.offers.find(entry => entry.id === item.chosenId && !entry.expired);
+        if (!chosen) return;
+        const procurementCost = chosen.subtotal - chosen.discountAmount + (chosen.shippingCost || 0);
+        field('lines', [...draft.lines, { id: makeId(), name: item.name + ' — ' + chosen.supplierName,
+            category: 'material', quantity: 1, unitCost: procurementCost, scope: 'project', unit: item.unit }]);
+        setTab('estimate');
+        setNotice('أضيفت تكلفة التوريد قبل ضريبة المورد إلى التقدير. راجع البند قبل الحفظ.');
     };
 
-    const handleAddFromInventory = (product: any) => {
-        const newItem: CalculatorItem = {
-            id: `inv_${product.id}_${Date.now()}`,
-            name: product.name,
-            category: 'material',
-            unitPrice: product.purchasePrice || 0,
-            qty: 1
-        };
-        setItems([...items, newItem]);
-        setShowInventorySelector(false);
-        setSearchQuery('');
-    };
-
-    const updateItem = (id: string, field: keyof CalculatorItem, value: any) => {
-        setItems(items.map(item => item.id === id ? { ...item, [field]: value } : item));
-    };
-
-    const removeItem = (id: string) => {
-        setItems(items.filter(item => item.id !== id));
-    };
-
-    const handleGenerateQuote = async () => {
-        if (items.length === 0) {
-            alert('الرجاء إضافة بنود للتسعيرة أولاً.');
-            return;
-        }
-
-        const quoteId = `Q-${new Date().getFullYear()}-${String(quotes.length + 1).padStart(3, '0')}`;
-
-        // Convert calculation items to QuoteItems (adding Margin to each unit proportionally)
-        const quoteItems: QuoteItem[] = items.map(item => {
-            // Calculate selling price by adding margin proportionally
-            const sellUnitPrice = item.unitPrice * (1 + (profitMarginPercent / 100));
-            return {
-                id: item.id + Date.now().toString(),
-                description: item.name,
-                details: item.category === 'labor' ? 'شامل الفحص والتشغيل والتسليم.' : 'توريد حسب المواصفات والمقاييس.',
-                quantity: item.qty,
-                unitPrice: sellUnitPrice,
-                total: sellUnitPrice * item.qty
-            };
-        });
-
-        const newQuote = {
-            id: quoteId,
-            lastModified: new Date().toISOString(),
-            details: {
-                number: quoteId, date: new Date().toISOString().split('T')[0], customerName: 'عميل جديد (تكوين يدوي)', customerAddress: '', projectName: '', validity: '15 يوماً', taxRate: 15, warrantyInstallation: '1', warrantyMotor: '3',
-                paymentTerms: [
-                    { name: 'الدفعة الأولى (عند توقيع العقد)', percentage: 40 },
-                    { name: 'الدفعة الثانية (عند تركيب السكك والأبواب)', percentage: 30 },
-                    { name: 'الدفعة الثالثة (قبل تركيب الكهرباء والمحرك)', percentage: 20 },
-                    { name: 'الدفعة الرابعة (عند التسليم والتشغيل)', percentage: 10 }
-                ],
-            },
-            items: quoteItems,
-            techSpecs: { elevatorType: 'مصعد ركاب (Passenger)', capacity, stops: stops.toString(), driveType: '', controlSystem: '', powerSupply: '3 Phase, 380V', cabin: '', doors: '', externalDoors: '', machineRoom: '', rails: '', ropes: '', safety: '', emergency: '' }
-        };
-
-        const success = await saveQuote(quoteId, newQuote);
-        if (success) {
-            alert(`تم إنشاء عرض السعر ${quoteId} بنجاح! يمكنك الذهاب لشاشة العروض العروض مراجعته وطباعته.`);
-        } else {
-            alert('خطأ أثناء حفظ عرض السعر. تأكد من الاتصال.');
-        }
-    };
-
-    const filteredInventory = supplierProducts.filter(p => p.name.includes(searchQuery) || (p.partNumber && p.partNumber.includes(searchQuery)));
-
-    return (
-        <div className="flex-1 bg-gray-50 p-8 overflow-auto h-full animate-fade-in relative z-0">
-            <div className="max-w-7xl mx-auto space-y-6">
-
-                {/* Header */}
-                <div className="flex justify-between items-end mb-4">
-                    <div>
-                        <h1 className="text-3xl font-black text-jilco-900 flex items-center gap-3">
-                            <Calculator className="text-jilco-600" size={32} />
-                            بناء وتسعير العروض (الوضع اليدوي)
-                        </h1>
-                        <p className="text-gray-500 font-medium mt-1">تكوين التكلفة باندراج البنود يدوياً من المخزون أو إضافات مخصصة مع تحكم كامل بالأسعار والكميات.</p>
-                    </div>
+    return <div dir="rtl" className="flex-1 min-h-0 overflow-auto bg-slate-50 p-4 md:p-8">
+        <div className="mx-auto max-w-7xl space-y-5 pb-12">
+            <header className="flex flex-wrap items-end justify-between gap-4 rounded-3xl bg-jilco-900 p-6 text-white md:p-8">
+                <div><h1 className="flex items-center gap-3 text-2xl font-black md:text-3xl"><Calculator className="text-gold-400" /> حاسبة التكاليف والأسعار</h1><p className="mt-2 text-sm text-slate-200">تقدير مستقل للتكلفة والربح ومقارنة عروض الموردين.</p></div>
+                <button type="button" onClick={() => start()} className="inline-flex items-center gap-2 rounded-xl bg-gold-500 px-5 py-3 font-black text-jilco-900"><Plus size={18}/> تقدير جديد</button>
+            </header>
+            <nav aria-label="أقسام الحاسبة" className="flex gap-2 overflow-x-auto rounded-2xl bg-white p-2 shadow-sm">
+                {([['estimate','التقدير',Calculator],['suppliers','مقارنة الموردين',Truck],['saved','المحفوظة',FolderOpen]] as const).map(([key,name,Icon]) => <button key={key} type="button" onClick={() => setTab(key)} className={'inline-flex shrink-0 items-center gap-2 rounded-xl px-4 py-3 text-sm font-bold ' + (tab === key ? 'bg-jilco-900 text-white' : 'text-slate-600 hover:bg-slate-100')}><Icon size={17}/>{name}</button>)}
+            </nav>
+            {notice && <p role="status" className="rounded-xl border border-blue-200 bg-blue-50 p-4 text-sm font-bold text-blue-900">{notice}</p>}
+            {tab !== 'saved' && <section className="grid gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm md:grid-cols-3">
+                <label className={labelClass}>اسم التقدير<input value={title} onChange={e => setTitle(e.target.value)} className={inputClass}/></label>
+                <label className={labelClass}>العميل (اختياري)<input value={draft.customer} onChange={e => field('customer',e.target.value)} className={inputClass}/></label>
+                <label className={labelClass}>المشروع (اختياري)<input value={draft.project} onChange={e => field('project',e.target.value)} className={inputClass}/></label>
+            </section>}
+            {tab === 'estimate' && <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_330px]">
+                <div className="min-w-0 space-y-5">
+                    <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"><h2 className="mb-4 text-lg font-black">نطاق التقدير</h2><div className="grid gap-4 sm:grid-cols-3">
+                        <label className={labelClass}>عدد المصاعد<input type="number" min="1" step="1" value={draft.elevatorCount} onChange={e => field('elevatorCount',num(e.target.value))} className={inputClass}/></label>
+                        <label className={labelClass}>عدد الوقفات<input type="number" min="1" max="30" step="1" value={draft.stops} onChange={e => field('stops',num(e.target.value))} className={inputClass}/></label>
+                        <label className={labelClass}>الحمولة<input value={draft.capacity} onChange={e => field('capacity',e.target.value)} className={inputClass}/></label>
+                    </div></section>
+                    <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+                        <div className="mb-4 flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-lg font-black">بنود التكلفة</h2><p className="text-xs text-slate-500">«لكل مصعد» تضرب الكمية بعدد المصاعد. «للمشروع» تحسب مرة واحدة.</p></div><div className="flex gap-2"><button type="button" onClick={() => setCatalog(true)} className="rounded-xl bg-blue-50 px-3 py-2 text-sm font-bold text-blue-800">من المخزن</button><button type="button" onClick={() => addLine()} className={primary}><Plus size={16}/> بند جديد</button></div></div>
+                        {!draft.lines.length && <p className="rounded-xl border border-dashed border-slate-300 p-8 text-center text-sm text-slate-500">أضف مواد أو عمالة أو تكاليف أخرى لبدء الحساب.</p>}
+                        <div className="space-y-3">{draft.lines.map(item => <div key={item.id} className="grid gap-3 rounded-xl border border-slate-200 bg-slate-50 p-4 sm:grid-cols-2 lg:grid-cols-[minmax(130px,2fr)_100px_100px_85px_95px_32px]">
+                            <label className={labelClass}>البند<input value={item.name} onChange={e => line(item.id,{name:e.target.value})} className={inputClass}/></label>
+                            <label className={labelClass}>النوع<select value={item.category} onChange={e => line(item.id,{category:e.target.value as CostLine['category']})} className={inputClass}><option value="material">مواد</option><option value="labor">عمالة</option><option value="overhead">غير مباشرة</option><option value="other">أخرى</option></select></label>
+                            <label className={labelClass}>النطاق<select value={item.scope} onChange={e => line(item.id,{scope:e.target.value as CostLine['scope']})} className={inputClass}><option value="per_elevator">لكل مصعد</option><option value="project">للمشروع</option></select></label>
+                            <label className={labelClass}>الكمية<input type="number" min="0.001" step="any" value={item.quantity} onChange={e => line(item.id,{quantity:num(e.target.value)})} className={inputClass}/></label>
+                            <label className={labelClass}>تكلفة الوحدة<input type="number" min="0" step="any" value={item.unitCost} onChange={e => line(item.id,{unitCost:num(e.target.value)})} className={inputClass}/></label>
+                            <button type="button" aria-label={'حذف ' + item.name} onClick={() => field('lines',draft.lines.filter(row => row.id !== item.id))} className="self-end p-2 text-rose-600"><Trash2 size={18}/></button>
+                        </div>)}</div>
+                    </section>
                 </div>
-
-                {/* Top: Metadata for Quote Generation Only */}
-                <div className="bg-white p-6 rounded-3xl shadow-sm border border-gray-200">
-                    <h3 className="font-black text-sm text-gray-800 mb-4 flex items-center gap-2">
-                        <Info size={18} className="text-jilco-600" /> المواصفات المرجعية (ستظهر في عرض السعر فقط ولن تؤثر على الحسابات)
-                    </h3>
-                    <div className="grid grid-cols-3 gap-6">
-                        <div>
-                            <label className="text-xs font-bold text-gray-500 mb-2 block">عدد المصاعد</label>
-                            <div className="flex border border-gray-200 rounded-xl overflow-hidden h-11">
-                                <button onClick={() => setElevatorCount(Math.max(1, elevatorCount - 1))} className="px-4 bg-gray-50 hover:bg-gray-100 font-bold">-</button>
-                                <div className="flex-1 flex items-center justify-center font-black text-lg bg-white">{elevatorCount}</div>
-                                <button onClick={() => setElevatorCount(elevatorCount + 1)} className="px-4 bg-gray-50 hover:bg-gray-100 font-bold">+</button>
-                            </div>
-                        </div>
-                        <div>
-                            <label className="text-xs font-bold text-gray-500 mb-2 block">الوقفات</label>
-                            <input type="number" title="Stops" placeholder="عدد الوقفات" min="2" value={stops} onChange={e => setStops(parseInt(e.target.value) || 2)} className="w-full p-2.5 border border-gray-200 rounded-xl text-sm font-bold bg-white outline-none focus:ring-2 focus:ring-jilco-500 text-center text-lg" />
-                        </div>
-                        <div>
-                            <label className="text-xs font-bold text-gray-500 mb-2 block">الحمولة / عدد الأشخاص</label>
-                            <select title="Capacity" value={capacity} onChange={e => setCapacity(e.target.value)} className="w-full p-2.5 border border-gray-200 rounded-xl text-sm font-bold bg-white outline-none">
-                                <option value="4 Persons (320kg)">4 أشخاص (320 كجم)</option>
-                                <option value="6 Persons (450kg)">6 أشخاص (450 كجم)</option>
-                                <option value="8 Persons (630kg)">8 أشخاص (630 كجم)</option>
-                                <option value="10 Persons (800kg)">10 أشخاص (800 كجم)</option>
-                                <option value="13 Persons (1000kg)">13 شخص (1000 كجم)</option>
-                                <option value="Other">حمولة مخصصة (بضائع/مستشفيات)</option>
-                            </select>
-                        </div>
-                    </div>
-                </div>
-
-                {/* Main Interface */}
-                <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
-
-                    {/* LEFT: Dynamic Builder */}
-                    <div className="lg:col-span-8 flex flex-col space-y-4">
-
-                        <div className="bg-white p-6 rounded-3xl shadow-sm border border-gray-200 flex flex-col">
-                            <div className="flex justify-between items-center mb-6 border-b border-gray-100 pb-4">
-                                <h3 className="font-black text-lg text-gray-900 flex items-center gap-2">
-                                    <Box size={20} className="text-jilco-600" /> بنود التكلفة (مواد وعمالة)
-                                </h3>
-                                <div className="flex gap-2">
-                                    <button onClick={() => setShowInventorySelector(true)} className="px-3 py-2 bg-blue-50 text-blue-700 hover:bg-blue-100 rounded-xl font-bold flex items-center gap-1.5 text-sm transition-colors">
-                                        <ShoppingCart size={16} /> إدراج من المخزون
-                                    </button>
-                                    <button onClick={() => handleAddCustomItem('material')} className="px-3 py-2 bg-gray-50 text-gray-700 hover:bg-gray-100 rounded-xl font-bold flex items-center gap-1.5 text-sm border border-gray-200 transition-colors">
-                                        <Plus size={16} /> بند مواد مخصص
-                                    </button>
-                                    <button onClick={() => handleAddCustomItem('labor')} className="px-3 py-2 bg-gray-50 text-gray-700 hover:bg-gray-100 rounded-xl font-bold flex items-center gap-1.5 text-sm border border-gray-200 transition-colors">
-                                        <Plus size={16} /> بند عمالة أو أخرى
-                                    </button>
-                                </div>
-                            </div>
-
-                            <div className="flex-1 overflow-x-auto min-h-[400px]">
-                                {items.length === 0 ? (
-                                    <div className="flex flex-col items-center justify-center h-full text-gray-400 py-12">
-                                        <Calculator size={48} className="mb-4 opacity-20" />
-                                        <p className="font-bold">لا توجد بنود حالياً. ابدأ بإضافة البنود لحساب التكلفة.</p>
-                                    </div>
-                                ) : (
-                                    <table className="w-full text-right">
-                                        <thead className="bg-gray-50 text-gray-500 text-[10px] uppercase tracking-wider sticky top-0 z-10">
-                                            <tr>
-                                                <th className="p-3 font-black rounded-tr-xl">اسم البند أو المادة</th>
-                                                <th className="p-3 font-black text-center w-24">النوع</th>
-                                                <th className="p-3 font-black text-center w-32">سعر التكلفة (SR)</th>
-                                                <th className="p-3 font-black text-center w-24">الكمية</th>
-                                                <th className="p-3 font-black text-center w-32">الإجمالي (SR)</th>
-                                                <th className="p-3 font-black text-center w-12 rounded-tl-xl"></th>
-                                            </tr>
-                                        </thead>
-                                        <tbody className="divide-y divide-gray-100">
-                                            {items.map(item => (
-                                                <tr key={item.id} className="hover:bg-blue-50/20 group">
-                                                    <td className="p-2">
-                                                        <input
-                                                            type="text"
-                                                            value={item.name}
-                                                            onChange={e => updateItem(item.id, 'name', e.target.value)}
-                                                            className="w-full p-2 bg-transparent border-b border-transparent focus:border-jilco-500 hover:bg-white text-sm font-bold text-gray-900 outline-none transition-all"
-                                                            placeholder="وصف البند..."
-                                                        />
-                                                    </td>
-                                                    <td className="p-2">
-                                                        <select
-                                                            title="Category"
-                                                            value={item.category}
-                                                            onChange={e => updateItem(item.id, 'category', e.target.value)}
-                                                            className="w-full p-2 bg-transparent border-b border-transparent focus:border-jilco-500 text-xs font-bold text-gray-600 outline-none cursor-pointer"
-                                                        >
-                                                            <option value="material">مادة</option>
-                                                            <option value="labor">أجور</option>
-                                                            <option value="other">أخرى</option>
-                                                        </select>
-                                                    </td>
-                                                    <td className="p-2">
-                                                        <input
-                                                            type="number"
-                                                            title="Unit Price"
-                                                            placeholder="السعر"
-                                                            value={item.unitPrice || ''}
-                                                            onChange={e => updateItem(item.id, 'unitPrice', parseFloat(e.target.value) || 0)}
-                                                            className="w-full p-2 bg-transparent border-b border-transparent focus:border-jilco-500 hover:bg-white text-sm font-mono font-bold text-center text-gray-900 outline-none transition-all"
-                                                        />
-                                                    </td>
-                                                    <td className="p-2">
-                                                        <input
-                                                            type="number"
-                                                            title="Quantity"
-                                                            placeholder="الكمية"
-                                                            value={item.qty || ''}
-                                                            onChange={e => updateItem(item.id, 'qty', parseFloat(e.target.value) || 0)}
-                                                            className="w-full p-2 bg-transparent border-b border-transparent focus:border-jilco-500 hover:bg-white text-sm font-mono font-black text-center text-jilco-700 outline-none transition-all"
-                                                        />
-                                                    </td>
-                                                    <td className="p-2 text-center text-sm font-mono font-black text-jilco-900 bg-gray-50/50 rounded-lg">
-                                                        {(item.unitPrice * item.qty).toLocaleString()}
-                                                    </td>
-                                                    <td className="p-2 text-center">
-                                                        <button title="Remove Item" onClick={() => removeItem(item.id)} className="p-1.5 text-gray-400 hover:bg-red-50 hover:text-red-500 rounded-lg transition-colors">
-                                                            <Trash2 size={16} />
-                                                        </button>
-                                                    </td>
-                                                </tr>
-                                            ))}
-                                        </tbody>
-                                    </table>
-                                )}
-                            </div>
-                            {/* Add Button Inside Table Area */}
-                            <div className="mt-4 pt-4 border-t border-gray-100 flex justify-center pb-2">
-                                <button onClick={() => setShowInventorySelector(true)} className="px-6 py-2.5 bg-jilco-50 hover:bg-jilco-100 text-jilco-700 font-bold rounded-full flex items-center gap-2 text-sm transition-all border border-jilco-200 shadow-sm">
-                                    <Plus size={18} /> إضافة بند جديد للتسعيرة
-                                </button>
-                            </div>
-                        </div>
-
-                    </div>
-
-                    {/* RIGHT: Cost Breakdown & Output */}
-                    <div className="lg:col-span-4 flex flex-col space-y-6">
-
-                        {/* Margin Controls */}
-                        <div className="bg-white p-6 rounded-3xl shadow-sm border border-gray-200">
-                            <h3 className="font-black text-sm text-gray-800 mb-4 flex items-center gap-2 border-b border-gray-100 pb-2">
-                                <DollarSign size={18} className="text-jilco-600" /> إعدادات الربح
-                            </h3>
-                            <div>
-                                <div className="flex justify-between items-center mb-2">
-                                    <label className="text-xs font-bold text-gray-500 block">هامش الربح الإجمالي (%)</label>
-                                    <span className="font-mono font-black bg-jilco-100 text-jilco-800 px-2 py-0.5 rounded text-sm">{profitMarginPercent}%</span>
-                                </div>
-                                <input title="Profit Margin" placeholder="هامش الربح" type="range" min="0" max="100" value={profitMarginPercent} onChange={e => setProfitMarginPercent(parseInt(e.target.value))} className="w-full h-2.5 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-jilco-600" />
-                                <p className="text-[10px] text-gray-400 mt-3 flex gap-1"><Info size={12} /> سيتم تطبيق هذا الهامش على إجمالي التكلفة الفعلية عند استخراج العرض النهائي.</p>
-                            </div>
-                        </div>
-
-                        {/* Dashboard Results Ribbon */}
-                        <div className="bg-jilco-900 p-8 rounded-[2rem] text-white shadow-2xl relative overflow-hidden flex-1 flex flex-col justify-between">
-                            <div className="absolute top-0 right-0 w-64 h-64 bg-white/5 rounded-full blur-3xl -translate-y-1/2 translate-x-1/2 pointer-events-none"></div>
-
-                            <div>
-                                <p className="text-gold-400 font-bold text-xs mb-2 uppercase tracking-widest text-center">المقترح للإجمالي الشامل</p>
-                                <h2 className="text-4xl font-black font-mono tracking-tighter text-center mb-8">{grandTotal.toLocaleString()} SR</h2>
-
-                                <div className="space-y-3">
-                                    <div className="flex justify-between items-center border-b border-white/10 pb-2">
-                                        <span className="text-[11px] text-gray-400 font-bold">إجمالي التكلفة الفعلية</span>
-                                        <span className="font-mono text-base font-bold text-white">{totalCost.toLocaleString()}</span>
-                                    </div>
-                                    <div className="flex justify-between items-center border-b border-white/10 pb-2">
-                                        <span className="text-[11px] text-green-300 font-bold">قيمة الربح المستهدف</span>
-                                        <span className="font-mono text-base font-bold text-green-400">+{profitAmount.toLocaleString()}</span>
-                                    </div>
-                                    <div className="flex justify-between items-center pb-2">
-                                        <span className="text-[11px] text-gray-400 font-bold">ضريبة القيمة المضافة (15%)</span>
-                                        <span className="font-mono text-base font-bold text-gold-400">+{taxAmount.toLocaleString()}</span>
-                                    </div>
-                                </div>
-                            </div>
-
-                            <button onClick={handleGenerateQuote} disabled={items.length === 0} className={`mt-8 w-full py-4 font-black rounded-xl text-lg shadow-lg flex items-center justify-center gap-2 transition-all ${items.length > 0 ? 'bg-gold-500 hover:bg-gold-600 text-jilco-900' : 'bg-white/10 text-white/40 cursor-not-allowed'}`}>
-                                <CheckCircle2 size={24} /> اعتماد وتحويل لعرض سعر
-                            </button>
-                        </div>
-
-                    </div>
-                </div>
-
-            </div>
-
-            {/* Inventory Item Selector Modal */}
-            {showInventorySelector && (
-                <div className="fixed inset-0 bg-black/60 z-[100] flex justify-center items-center p-4 backdrop-blur-sm animate-fade-in">
-                    <div className="bg-white rounded-3xl w-full max-w-3xl max-h-[85vh] flex flex-col shadow-2xl overflow-hidden border border-gray-100">
-                        <div className="p-6 border-b border-gray-100 flex justify-between items-center bg-gray-50/50">
-                            <h2 className="text-xl font-black text-jilco-900 flex items-center gap-2">
-                                <ShoppingCart className="text-jilco-600" />
-                                إدراج صنف من المخزون
-                            </h2>
-                            <button title="إغلاق" onClick={() => setShowInventorySelector(false)} className="text-gray-400 hover:text-red-500 transition-colors p-2 hover:bg-white rounded-xl">
-                                <X size={24} />
-                            </button>
-                        </div>
-
-                        <div className="p-4 border-b border-gray-100 bg-white">
-                            <input
-                                type="text"
-                                placeholder="ابحث بالاسم أو رقم القطعة..."
-                                className="w-full p-3 bg-gray-50 border border-gray-200 outline-none focus:ring-2 focus:ring-jilco-500 rounded-xl text-sm font-bold"
-                                value={searchQuery}
-                                onChange={e => setSearchQuery(e.target.value)}
-                                autoFocus
-                            />
-                        </div>
-
-                        <div className="overflow-auto flex-1 bg-gray-50">
-                            {filteredInventory.length === 0 ? (
-                                <div className="p-8 text-center text-gray-500 font-bold">لا يوجد أصناف في المخزون مطابقة لبحثك.</div>
-                            ) : (
-                                <div className="divide-y divide-gray-100">
-                                    {filteredInventory.map(product => (
-                                        <div key={product.id} className="flex justify-between items-center p-4 hover:bg-white transition-colors group cursor-pointer" onClick={() => handleAddFromInventory(product)}>
-                                            <div>
-                                                <p className="font-black text-gray-900 text-sm">{product.name}</p>
-                                                <p className="text-[10px] text-gray-500 mt-1 font-mono">P/N: {product.partNumber || '-'} | الرصيد الحالي: {product.currentQuantity || 0}</p>
-                                            </div>
-                                            <div className="flex items-center gap-4">
-                                                <p className="font-mono text-jilco-700 font-black text-sm bg-jilco-50 px-3 py-1.5 rounded-lg border border-jilco-100">
-                                                    {product.purchasePrice.toLocaleString()} SR
-                                                </p>
-                                                <button className="text-xs font-bold bg-white border border-gray-200 px-4 py-2 rounded-lg group-hover:bg-jilco-600 group-hover:text-white group-hover:border-jilco-600 transition-all shadow-sm">
-                                                    اختيار
-                                                </button>
-                                            </div>
-                                        </div>
-                                    ))}
-                                </div>
-                            )}
-                        </div>
-                    </div>
-                </div>
-            )}
-
+                <aside className="space-y-5 xl:sticky xl:top-5">
+                    <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"><h2 className="mb-4 text-lg font-black">افتراضات التسعير</h2><div className="space-y-3">
+                        {([['contingencyPercent','احتياطي المخاطر %'],['marginPercent','هامش الربح من سعر البيع %'],['taxPercent','ضريبة القيمة المضافة %']] as const).map(([key,name]) => <label key={key} className={labelClass}>{name}<input type="number" min="0" max="100" step="any" value={draft[key]} onChange={e => field(key,num(e.target.value))} className={inputClass}/></label>)}
+                        <p className="text-xs leading-5 text-slate-500">هامش الربح محسوب من سعر البيع قبل الضريبة، وليس نسبة إضافة على التكلفة.</p>
+                    </div></section>
+                    <section className="rounded-2xl bg-jilco-900 p-6 text-white"><h2 className="mb-3 text-lg font-black">ملخص التقدير</h2>{estimate ? <div className="space-y-2 text-sm">
+                        {([['المواد',estimate.materialCost],['العمالة',estimate.laborCost],['غير المباشرة',estimate.overheadCost],['أخرى',estimate.otherCost],['الاحتياطي',estimate.contingencyAmount],['إجمالي التكلفة',estimate.totalCost],['الربح',estimate.marginAmount],['قبل الضريبة',estimate.priceBeforeTax],['الضريبة',estimate.taxAmount]] as const).map(([name,value]) => <div key={name} className="flex justify-between gap-2 border-b border-white/10 py-1"><span>{name}</span><b>{money(value)}</b></div>)}
+                        <div className="pt-4 text-center"><p className="text-xs text-slate-300">المقترح شامل الضريبة</p><p className="text-3xl font-black text-gold-400">{money(estimate.grandTotal)} ر.س</p></div>
+                    </div> : <p className="text-sm text-rose-200">راجع البيانات لحساب الإجمالي.</p>}</section>
+                </aside>
+            </div>}
+            {tab === 'suppliers' && <section className="space-y-5">
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-5"><div><h2 className="text-lg font-black">مقارنة الموردين</h2><p className="text-sm text-slate-500">ترتيب حسب التكلفة الواصلة مع إظهار مدة التوريد. الاختيار يدوي.</p></div><button type="button" onClick={addComparison} className={primary}><Plus size={16}/> صنف للمقارنة</button></div>
+                {!draft.comparisons.length && <p className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center text-slate-500">أضف صنفاً ثم عرضين أو أكثر للمقارنة.</p>}
+                {draft.comparisons.map(item => { const result = supplierResult(item); return <article key={item.id} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+                    <div className="mb-4 flex flex-wrap items-end gap-3"><label className={labelClass + ' min-w-[180px] flex-1'}>الصنف<input value={item.name} onChange={e => comparison(item.id,{name:e.target.value})} className={inputClass}/></label><label className={labelClass + ' w-24'}>الكمية<input type="number" min="0.001" step="any" value={item.quantity} onChange={e => comparison(item.id,{quantity:num(e.target.value)})} className={inputClass}/></label><label className={labelClass + ' w-24'}>الوحدة<input value={item.unit} onChange={e => comparison(item.id,{unit:e.target.value,offers:item.offers.map(o => ({...o,unit:e.target.value}))})} className={inputClass}/></label><button type="button" onClick={() => addOffer(item)} className="rounded-xl bg-blue-50 px-3 py-2 text-sm font-bold text-blue-800">+ عرض مورد</button><button type="button" aria-label="حذف الصنف" onClick={() => field('comparisons',draft.comparisons.filter(row => row.id !== item.id))} className="p-2 text-rose-600"><Trash2 size={18}/></button></div>
+                    {item.chosenId && <button type="button" disabled={!result?.offers.some(entry => entry.id === item.chosenId && !entry.expired)} onClick={() => useChosenOffer(item,result)} className="mb-4 rounded-xl bg-emerald-700 px-4 py-2 text-sm font-bold text-white disabled:opacity-50">إضافة تكلفة المورد المختار للتقدير قبل ضريبته</button>}
+                    <div className="space-y-3">{item.offers.map(o => { const r = result?.offers.find(row => row.id === o.id); return <div key={o.id} className={'rounded-xl border p-4 ' + (item.chosenId === o.id ? 'border-emerald-400 bg-emerald-50' : 'border-slate-200 bg-slate-50')}>
+                        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                            <label className={labelClass}>المورد<input value={o.supplierName} onChange={e => offer(item.id,o.id,{supplierName:e.target.value})} className={inputClass}/></label>
+                            <label className={labelClass}>سعر الوحدة<input type="number" min="0" step="any" value={o.unitPrice} onChange={e => offer(item.id,o.id,{unitPrice:num(e.target.value)})} className={inputClass}/></label>
+                            <label className={labelClass}>الحد الأدنى<input type="number" min="0" step="any" value={o.minimumQuantity || 0} onChange={e => offer(item.id,o.id,{minimumQuantity:num(e.target.value)})} className={inputClass}/></label>
+                            <label className={labelClass}>الشحن<input type="number" min="0" step="any" value={o.shippingCost || 0} onChange={e => offer(item.id,o.id,{shippingCost:num(e.target.value)})} className={inputClass}/></label>
+                            <label className={labelClass}>الخصم %<input type="number" min="0" max="100" step="any" value={o.discountPercent || 0} onChange={e => offer(item.id,o.id,{discountPercent:num(e.target.value)})} className={inputClass}/></label>
+                            <label className={labelClass}>الضريبة %<input type="number" min="0" max="100" step="any" value={o.taxPercent || 0} onChange={e => offer(item.id,o.id,{taxPercent:num(e.target.value)})} className={inputClass}/></label>
+                            <label className={labelClass}>التوريد بالأيام<input type="number" min="0" step="1" value={o.leadDays} onChange={e => offer(item.id,o.id,{leadDays:num(e.target.value)})} className={inputClass}/></label>
+                            <label className={labelClass}>صلاحية العرض<input type="date" value={o.validUntil || ''} onChange={e => offer(item.id,o.id,{validUntil:e.target.value || undefined})} className={inputClass}/></label>
+                        </div><div className="mt-3 flex flex-wrap items-center gap-2 text-xs font-bold">{r && <><span className="rounded-lg bg-white px-2 py-1">الواصلة {money(r.landedTotal)} ر.س</span><span className="rounded-lg bg-white px-2 py-1">للوحدة {money(r.effectiveUnitPrice)} ر.س</span>{result?.cheapestId === o.id && <span className="text-blue-800">أقل تكلفة</span>}{result?.fastestId === o.id && <span className="text-amber-800">أسرع توريد</span>}{r.expired && <span className="text-rose-700">منتهي</span>}</>}<button type="button" disabled={!r || r.expired} onClick={() => comparison(item.id,{chosenId:o.id})} className="rounded-lg bg-emerald-100 px-2 py-1 text-emerald-900 disabled:cursor-not-allowed disabled:opacity-50">{item.chosenId === o.id ? 'المورد المختار' : 'اختيار'}</button><button type="button" aria-label="حذف عرض المورد" onClick={() => comparison(item.id,{offers:item.offers.filter(row => row.id !== o.id),chosenId:item.chosenId === o.id ? '' : item.chosenId})} className="p-1 text-rose-600"><Trash2 size={16}/></button></div>
+                    </div> })}</div>
+                </article>; })}
+            </section>}
+            {tab === 'saved' && <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"><h2 className="mb-4 text-lg font-black">التقديرات المحفوظة</h2>{loading ? <p role="status">جارٍ التحميل…</p> : records.length ? <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{records.map(item => <article key={item.id} className="rounded-xl border border-slate-200 p-4"><h3 className="font-black">{item.title}</h3><p className="mt-1 text-xs text-slate-500">{new Date(item.updatedAt).toLocaleString('ar-SA')}</p><div className="mt-4 flex gap-2"><button type="button" onClick={() => open(item)} className={primary + ' flex-1'}>فتح</button><button type="button" disabled={busy} onClick={() => void remove(item)} className="rounded-xl bg-rose-50 px-3 text-sm font-bold text-rose-800">حذف</button></div></article>)}</div> : <p className="py-8 text-center text-slate-500">لا توجد تقديرات محفوظة.</p>}</section>}
+            {tab !== 'saved' && <footer className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4"><p className="text-xs text-slate-500">{record ? 'آخر حفظ: ' + new Date(record.updatedAt).toLocaleString('ar-SA') : 'لم يحفظ هذا التقدير بعد.'}</p><button type="button" disabled={busy || loading} onClick={() => void save()} className={primary}><Save size={17}/>{busy ? 'جارٍ الحفظ…' : 'حفظ التقدير'}</button></footer>}
         </div>
-    );
+        {catalog && <div role="dialog" aria-modal="true" aria-label="اختيار صنف من المخزن" className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 p-3"><div className="flex max-h-[85vh] w-full max-w-2xl flex-col rounded-2xl bg-white p-4 shadow-xl"><div className="mb-3 flex items-center justify-between"><h2 className="text-lg font-black">أصناف المخزن</h2><button type="button" aria-label="إغلاق" onClick={() => setCatalog(false)}><X size={20}/></button></div><label className="relative"><Search size={17} className="absolute right-3 top-3 text-slate-400"/><input autoFocus value={search} onChange={e => setSearch(e.target.value)} placeholder="ابحث بالاسم أو رقم القطعة" className="w-full rounded-xl border border-slate-300 py-2 pl-3 pr-10"/></label><div className="mt-3 overflow-auto">{supplierProducts.filter(item => item.name.includes(search) || item.partNumber?.includes(search)).map(item => <button type="button" key={item.id} onClick={() => addProduct(item)} className="flex w-full items-center justify-between gap-3 border-b border-slate-100 p-3 text-right hover:bg-slate-50"><span><strong className="block text-sm">{item.name}</strong><small className="text-slate-500">{item.unit || 'حبة'} · رصيد {item.currentQuantity || 0}</small></span><b className="shrink-0 text-sm">{money(Number(item.purchasePrice))} ر.س</b></button>)}</div></div></div>}
+    </div>;
 };
