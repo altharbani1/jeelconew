@@ -34,8 +34,8 @@ export const ProjectReports: React.FC<{ projectId: string; report: 'statement' |
         ].sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
 
         return (
-            <div className="flex-1 bg-gray-200 p-8 overflow-auto flex justify-center items-start print:p-0 print:bg-white print:w-full print:block print:overflow-visible">
-                <div className="bg-white shadow-2xl w-[210mm] min-h-[297mm] p-0 relative flex flex-col print:shadow-none print:w-full print:min-h-0 print:h-auto">
+            <div className="project-report-view min-w-0 flex-1 bg-gray-200 p-3 md:p-8 overflow-auto flex justify-center items-start print:p-0 print:bg-white print:w-full print:block print:overflow-visible">
+                <div className="project-report-page bg-white shadow-2xl w-[210mm] min-h-[297mm] p-0 relative flex flex-col print:shadow-none print:w-full print:min-h-0 print:h-auto">
                     {/* Header */}
                     <div className="px-10 py-6 border-b-2 border-jilco-900 flex justify-between items-center">
                         <div className="w-1/3 text-right">
@@ -93,7 +93,7 @@ export const ProjectReports: React.FC<{ projectId: string; report: 'statement' |
                     <div className="px-10 py-4 flex-1">
                         <h4 className="font-bold text-sm text-gray-800 mb-4 border-b pb-2">سجل العمليات المالية (تفصيلي)</h4>
                         {materials.some(item => getMaterialIssueCost(item) === null) && <p className="mb-3 text-xs text-gray-700">إجمالي التكلفة جزئي — توجد مسحوبات قديمة دون تكلفة تاريخية مسجلة، ولا تدخل ضمن الإجمالي.</p>}
-                        <table className="w-full text-xs text-right border-collapse">
+                        <div className="overflow-x-auto print:overflow-visible"><table className="w-full min-w-[38rem] print:min-w-0 text-xs text-right border-collapse">
                             <thead>
                                 <tr className="bg-gray-100 text-gray-700">
                                     <th className="p-2 border border-gray-300 w-10 text-center">#</th>
@@ -121,11 +121,11 @@ export const ProjectReports: React.FC<{ projectId: string; report: 'statement' |
                                     </tr>
                                 ))}
                             </tbody>
-                        </table>
+                        </table></div>
                     </div>
 
                     {/* Actions (Hidden Print) */}
-                    <div className="fixed bottom-8 left-1/2 -translate-x-1/2 flex gap-4 print:hidden">
+                    <div className="project-report-actions fixed bottom-8 left-1/2 -translate-x-1/2 flex gap-4 print:hidden">
                         <button onClick={() => window.print()} className="bg-jilco-900 text-white px-6 py-3 rounded-full font-bold shadow-lg hover:bg-black flex items-center gap-2" title="طباعة">
                             <Printer size={18} /> طباعة الكشف
                         </button>
@@ -147,8 +147,8 @@ export const ProjectReports: React.FC<{ projectId: string; report: 'statement' |
         const progress = projPhases.length ? deriveProjectExecution(projPhases).progress : project.progress || 0;
 
         return (
-            <div className="flex-1 bg-gray-200 p-8 overflow-auto flex justify-center items-start print:p-0 print:bg-white print:w-full print:block print:overflow-visible">
-                <div className="bg-white shadow-2xl w-[210mm] min-h-[297mm] p-0 relative flex flex-col print:shadow-none print:w-full print:min-h-0 print:h-auto">
+            <div className="project-report-view min-w-0 flex-1 bg-gray-200 p-3 md:p-8 overflow-auto flex justify-center items-start print:p-0 print:bg-white print:w-full print:block print:overflow-visible">
+                <div className="project-report-page bg-white shadow-2xl w-[210mm] min-h-[297mm] p-0 relative flex flex-col print:shadow-none print:w-full print:min-h-0 print:h-auto">
                     {/* Header */}
                     <div className="px-10 py-8 border-b-2 border-jilco-900 flex justify-between items-center">
                         <div className="w-1/3 text-right">
@@ -201,6 +201,7 @@ export const ProjectReports: React.FC<{ projectId: string; report: 'statement' |
                         <div className="space-y-6 relative before:absolute before:inset-0 before:mr-6 before:-translate-x-px md:before:mx-auto md:before:translate-x-0 before:h-full before:w-1 before:bg-gradient-to-b before:from-transparent before:via-gray-300 before:to-transparent">
                             {projPhases.map((phase, idx) => {
                                 const isCompleted = phase.status === 'completed';
+                                const phaseProgress = deriveProjectExecution([phase]).progress;
                                 const isInProgress = phase.status === 'in_progress';
 
                                 return (
@@ -226,9 +227,9 @@ export const ProjectReports: React.FC<{ projectId: string; report: 'statement' |
                                                 </div>
                                             </div>
                                             <div className="w-full bg-gray-100 rounded-full h-2">
-                                                <div className={`h-2 rounded-full ${isCompleted ? 'bg-green-500' : 'bg-blue-500'}`} style={{ width: (isCompleted ? 100 : Math.max(0, Math.min(100, Number(phase.progressPercentage) || 0))) + '%' }}></div>
+                                                <div className={`h-2 rounded-full ${isCompleted ? 'bg-green-500' : 'bg-blue-500'}`} style={{ width: phaseProgress + '%' }}></div>
                                             </div>
-                                            <div className="mt-1 text-left text-xs font-bold text-gray-500">{phase.progressPercentage || 0}%</div>
+                                            <div className="mt-1 text-left text-xs font-bold text-gray-500">{phaseProgress}%</div>
                                         </div>
                                     </div>
                                 );
@@ -243,7 +244,7 @@ export const ProjectReports: React.FC<{ projectId: string; report: 'statement' |
                     </div>
 
                     {/* Actions (Hidden Print) */}
-                    <div className="fixed bottom-8 left-1/2 -translate-x-1/2 flex gap-4 print:hidden">
+                    <div className="project-report-actions fixed bottom-8 left-1/2 -translate-x-1/2 flex gap-4 print:hidden">
                         <button onClick={() => window.print()} className="bg-jilco-900 text-white px-6 py-3 rounded-full font-bold shadow-lg hover:bg-black flex items-center gap-2" title="طباعة">
                             <Printer size={18} /> طباعة التقرير للعميل
                         </button>

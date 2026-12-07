@@ -25,3 +25,25 @@
     #system-nav-panel > :not(nav) { flex-shrink: 0; }
   }
 }
+
+/* Report reflow is screen-only so printed A4 dimensions stay fixed. */
+@media screen and (max-width: 767px) {
+  .project-report-view { display: block; }
+  .project-report-page { width: 100%; min-width: 0; padding-bottom: 6rem; }
+  .project-report-page > div { padding-inline: 1rem; }
+  .project-report-page > div:first-child { flex-wrap: wrap; gap: 1rem; }
+  .project-report-page > div:first-child > div { width: 100%; text-align: center; }
+  .project-report-page > .grid { grid-template-columns: 1fr; }
+  .project-report-page .grid-cols-2 { grid-template-columns: 1fr; }
+  .project-report-page .project-report-actions {
+    inset-inline: 0.5rem;
+    width: auto;
+    bottom: 0.5rem;
+    padding: 0.5rem;
+    transform: none;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 0.5rem;
+  }
+  .project-report-actions button { padding: 0.625rem 0.875rem; font-size: 0.875rem; }
+}
