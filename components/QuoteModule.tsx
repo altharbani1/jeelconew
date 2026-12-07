@@ -9,7 +9,7 @@ import { useAuth } from '../contexts/AuthContext.tsx';
 import { useSales } from '../contexts/SalesContext.tsx';
 import { useData } from '../contexts/DataContext.tsx';
 import { loggerService } from '../services/loggerService.ts';
-import { printDocument } from '../lib/pdfShareService.ts';
+import { openPdfForPrinting } from '../lib/pdfShareService.ts';
 
 interface SavedQuote {
     id: string;
@@ -367,13 +367,19 @@ export const QuoteModule: React.FC = () => {
         );
     }
 
+    const handlePrintQuote = () => {
+        void openPdfForPrinting('printable-area', 'عرض_سعر_' + details.number)
+            .then(result => { if (result === 'downloaded') alert('تم تنزيل PDF. افتحه للطباعة.'); })
+            .catch(() => alert('تعذر تجهيز PDF للطباعة. أعد المحاولة.'));
+    };
+
     if (viewMode === 'preview') {
         return (
             <div className="flex h-full min-h-0 flex-col overflow-hidden print:block">
                 <div className="flex shrink-0 flex-wrap items-center gap-3 border-b bg-white p-3 print:hidden">
                     <button type="button" onClick={() => setViewMode('list')} className="rounded-lg border px-3 py-2">العودة إلى الأرشيف</button>
-                    <button type="button" onClick={() => void printDocument('printable-area').catch(() => alert('تعذر طباعة عرض السعر. أعد المحاولة.'))} className="flex items-center gap-2 rounded-lg bg-jilco-600 px-3 py-2 text-white">
-                        <Printer size={16} /> طباعة العرض
+                    <button type="button" onClick={handlePrintQuote} className="flex items-center gap-2 rounded-lg bg-jilco-600 px-3 py-2 text-white">
+                        <Printer size={16} /> فتح PDF للطباعة
                     </button>
                     <ShareButton
                         elementId="printable-area"
@@ -403,7 +409,7 @@ export const QuoteModule: React.FC = () => {
                     details={details} setDetails={setDetails}
                     techSpecs={techSpecs} setTechSpecs={setTechSpecs}
                     config={config} setConfig={setConfig}
-                    onPrint={() => void printDocument('printable-area')}
+                    onPrint={handlePrintQuote}
                     onSave={handleSaveCurrentQuote} isSaving={isSaving}
                 />
                 <QuotePreview items={items} details={details} techSpecs={techSpecs} config={config} />

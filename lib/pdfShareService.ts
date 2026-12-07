@@ -18,11 +18,11 @@ export type ShareResult =
     | { status: 'error'; message: string };
 
 /** Find a page break between rendered text lines or before an image. */
-function getSafePageEnd(target: HTMLElement, canvas: HTMLCanvasElement, start: number, pageHeight: number): number {
+function getSafePageEnd(target: HTMLElement, canvas: HTMLCanvasElement, start: number, pageHeight: number, tailTolerance = 3, keepRows = false): number {
     const idealEnd = Math.min(start + pageHeight, canvas.height);
     // Independent width/height rounding during rasterization can leave a
     // one- or two-pixel strip after an otherwise exact A4 section.
-    if (canvas.height - idealEnd <= 3) return canvas.height;
+    if (canvas.height - idealEnd <= tailTolerance) return canvas.height;
 
     const targetRect = target.getBoundingClientRect();
     const scale = canvas.width / targetRect.width;
@@ -34,6 +34,23 @@ function getSafePageEnd(target: HTMLElement, canvas: HTMLCanvasElement, start: n
             bottom: Math.min(canvas.height, (rect.bottom - targetRect.top) * scale)
         });
     };
+
+    // A quote item may contain several description lines. Cut at the start of
+    // a crossing row. Do this before line-by-line checks: adjacent table rows
+    // share borders, so repeatedly backing up through them would reach the
+    // table header and force a split at the original page boundary.
+    if (keepRows) {
+        for (const row of Array.from(target.querySelectorAll('tr'))) {
+            const rect = row.getBoundingClientRect();
+            const top = (rect.top - targetRect.top) * scale;
+            const bottom = (rect.bottom - targetRect.top) * scale;
+            if (rect.height * scale < pageHeight * 0.9
+                && top < idealEnd - 2 && bottom > idealEnd + 2
+                && top >= start + pageHeight * 0.5) {
+                return Math.floor(top);
+            }
+        }
+    }
 
     // Range rectangles describe individual text lines, including wrapped Arabic
     // paragraphs. Element rectangles alone would treat an entire paragraph as
@@ -56,7 +73,7 @@ function getSafePageEnd(target: HTMLElement, canvas: HTMLCanvasElement, start: n
         if (!crossing) break;
         safeEnd = Math.floor(crossing.top) - 3;
     }
-    return safeEnd >= start + pageHeight * 0.7 ? safeEnd : idealEnd;
+    return safeEnd >= start + pageHeight * (keepRows ? 0.5 : 0.7) ? safeEnd : idealEnd;
 }
 
 async function waitForDocumentAssets(element: HTMLElement): Promise<void> {
@@ -78,6 +95,32 @@ export async function printDocument(elementId: string): Promise<void> {
     if (!element) throw new Error(`العنصر "${elementId}" غير موجود`);
     await waitForDocumentAssets(element);
     window.print();
+}
+
+/** Open the same paginated PDF used for sharing, so printed quotes match the
+ * file sent to customers. Open the tab before generation to avoid popup blocks. */
+export async function openPdfForPrinting(elementId: string, fileName: string): Promise<'opened' | 'downloaded'> {
+    const preview = window.open('about:blank', '_blank');
+    try {
+        const blob = await generatePdfBlob(elementId, fileName);
+        const url = URL.createObjectURL(blob);
+        if (preview && !preview.closed) {
+            preview.location.replace(url);
+            setTimeout(() => URL.revokeObjectURL(url), 5 * 60 * 1000);
+            return 'opened';
+        }
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = `${fileName}.pdf`;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 60 * 1000);
+        return 'downloaded';
+    } catch (error) {
+        preview?.close();
+        throw error;
+    }
 }
 
 /**
@@ -113,8 +156,16 @@ export async function generatePdfBlob(elementId: string, fileName: string): Prom
         // obligations are long. Slice tall canvases into page-sized images so
         // exporting never squeezes or silently drops their lower content.
         const pageCanvasHeight = Math.floor((canvas.width * 297) / 210);
+        // A quoted A4 section may exceed the ideal raster height by a few
+        // millimetres because CSS millimetres and canvas pixels round
+        // differently. Keep that small tail on its section page instead of
+        // exporting an almost empty page containing only the frame edge.
+        const tailTolerance = element.classList.contains('quote-print-document')
+            ? Math.floor(pageCanvasHeight * 0.04)
+            : 3;
         for (let y = 0; y < canvas.height;) {
-            const pageEnd = getSafePageEnd(targets[index], canvas, y, pageCanvasHeight);
+            const pageEnd = getSafePageEnd(targets[index], canvas, y, pageCanvasHeight, tailTolerance,
+                element.classList.contains('quote-print-document'));
             const sliceHeight = pageEnd - y;
             const pageCanvas = document.createElement('canvas');
             pageCanvas.width = canvas.width;
@@ -126,8 +177,11 @@ export async function generatePdfBlob(elementId: string, fileName: string): Prom
             if (pdfPageIndex > 0) pdf.addPage('a4', 'p');
             pdfPageIndex += 1;
             const image = pageCanvas.toDataURL('image/png');
-            const renderedHeight = Math.min(297, (sliceHeight * 210) / canvas.width);
-            pdf.addImage(image, 'PNG', 0, 0, 210, renderedHeight, undefined, 'FAST');
+            const naturalHeight = (sliceHeight * 210) / canvas.width;
+            const scaleToPage = Math.min(1, 297 / naturalHeight);
+            const renderedWidth = 210 * scaleToPage;
+            const renderedHeight = naturalHeight * scaleToPage;
+            pdf.addImage(image, 'PNG', (210 - renderedWidth) / 2, 0, renderedWidth, renderedHeight, undefined, 'FAST');
             y = pageEnd;
         }
     }
