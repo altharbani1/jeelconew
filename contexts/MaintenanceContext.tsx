@@ -183,7 +183,6 @@ export const MaintenanceProvider: React.FC<{ children: ReactNode }> = ({ childre
             lastUpdatedAt: ticket.lastUpdatedAt || new Date().toISOString(),
             slaResolutionDueDate: ticket.slaResolutionDueDate || ticket.slaDueDate
         };
-        setTickets(prev => [...prev, normalized]);
         const saved = await saveRecord('jilco_maintenance_tickets', normalized.id, normalized);
         if (!saved) throw new Error('تعذر حفظ تذكرة الصيانة');
         await saveTicketEvent(normalized.id, 'created', 'تم إنشاء التذكرة', { toStatus: normalized.status });
@@ -191,14 +190,13 @@ export const MaintenanceProvider: React.FC<{ children: ReactNode }> = ({ childre
 
     const updateTicket = async (id: string, updatedFields: Partial<MaintenanceTicket>) => {
         const current = tickets.find(ticket => ticket.id === id);
-        if (!current) return;
+        if (!current) throw new Error('التذكرة غير موجودة. حدّث البيانات ثم أعد المحاولة.');
         const updated: MaintenanceTicket = {
             ...current,
             ...updatedFields,
             lastUpdatedAt: new Date().toISOString(),
             slaResolutionDueDate: updatedFields.slaResolutionDueDate || current.slaResolutionDueDate || updatedFields.slaDueDate || current.slaDueDate
         };
-        setTickets(prev => prev.map(t => t.id === id ? updated : t));
         const saved = await saveRecord('jilco_maintenance_tickets', id, updated);
         if (!saved) throw new Error('تعذر تحديث تذكرة الصيانة');
         const changedStatus = updated.status !== current.status;
@@ -211,9 +209,9 @@ export const MaintenanceProvider: React.FC<{ children: ReactNode }> = ({ childre
 
     const deleteTicket = async (id: string) => {
         const current = tickets.find(t => t.id === id);
-        if (current) await saveTicketEvent(id, 'deleted', 'تم حذف التذكرة', { fromStatus: current.status });
-        setTickets(prev => prev.filter(t => t.id !== id));
-        await deleteRecord('jilco_maintenance_tickets', id);
+        if (!current) throw new Error('التذكرة غير موجودة.');
+        if (!await deleteRecord('jilco_maintenance_tickets', id)) throw new Error('تعذر حذف التذكرة.');
+        await saveTicketEvent(id, 'deleted', 'تم حذف التذكرة', { fromStatus: current.status });
     };
 
     const getTicketEvents = (ticketId: string) => ticketEvents
@@ -228,7 +226,7 @@ export const MaintenanceProvider: React.FC<{ children: ReactNode }> = ({ childre
 
     const updateVisit = async (id: string, updatedFields: Partial<MaintenanceVisit>) => {
         const current = visits.find(visit => visit.id === id);
-        if (!current) return;
+        if (!current) throw new Error('الزيارة غير موجودة. حدّث البيانات ثم أعد المحاولة.');
         const nextStatus = updatedFields.status ?? current.status;
         const updated: MaintenanceVisit = {
             ...current,
@@ -239,7 +237,6 @@ export const MaintenanceProvider: React.FC<{ children: ReactNode }> = ({ childre
                 : updatedFields.status ? undefined : (updatedFields.completedDate ?? current.completedDate)
         };
         assertNoTechnicianConflict(updated, visits);
-        setVisits(prev => prev.map(v => v.id === id ? updated : v));
         const saved = await saveRecord('jilco_maintenance_visits', id, updated);
         if (!saved) throw new Error('تعذر تحديث موعد الصيانة');
     };
@@ -247,12 +244,8 @@ export const MaintenanceProvider: React.FC<{ children: ReactNode }> = ({ childre
     const addVisit = async (visit: MaintenanceVisit) => {
         const normalized = normalizeVisit(visit);
         assertNoTechnicianConflict(normalized, visits);
-        setVisits(prev => [...prev, normalized]);
         const saved = await saveRecord('jilco_maintenance_visits', normalized.id, normalized);
-        if (!saved) {
-            setVisits(prev => prev.filter(existing => existing.id !== normalized.id));
-            throw new Error('تعذر حفظ موعد الصيانة');
-        }
+        if (!saved) throw new Error('تعذر حفظ موعد الصيانة');
     };
 
     return (

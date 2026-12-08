@@ -20,21 +20,24 @@ export const MaintenanceInsights: React.FC = () => {
     const [productId, setProductId] = useState('');
     const [quantity, setQuantity] = useState(1);
     const [saving, setSaving] = useState(false);
+    const [saveError, setSaveError] = useState('');
 
     const metrics = useMemo(() => {
         const resolved = tickets.filter(ticket => ticket.resolvedDate || ticket.resolvedAt);
         const mttr = resolved.length
             ? resolved.reduce((sum, ticket) => sum + daysBetween(ticket.reportedDate, ticket.resolvedDate || ticket.resolvedAt), 0) / resolved.length
             : 0;
-        const eligible = tickets.filter(ticket => ticket.status === 'resolved' || ticket.status === 'closed');
+        const eligible = resolved.filter(ticket => (ticket.status === 'resolved' || ticket.status === 'closed')
+            && (ticket.slaResolutionDueDate || ticket.slaDueDate));
         const withinSla = eligible.filter(ticket => {
-            const completed = ticket.resolvedDate || ticket.resolvedAt?.slice(0, 10);
-            return completed && ticket.slaResolutionDueDate ? completed <= ticket.slaResolutionDueDate : !ticket.slaBreached;
+            const completed = (ticket.resolvedDate || ticket.resolvedAt || '').slice(0, 10);
+            const deadline = (ticket.slaResolutionDueDate || ticket.slaDueDate || '').slice(0, 10);
+            return completed <= deadline;
         });
         const partsCost = partUsages.reduce((sum, part) => sum + Number(part.totalCost || 0), 0);
         const laborCost = tickets.reduce((sum, ticket) => sum + Number(ticket.laborCost || 0), 0)
             + visits.reduce((sum, visit) => sum + Number(visit.laborCost || 0), 0);
-        return { mttr, sla: eligible.length ? (withinSla.length / eligible.length) * 100 : 100, partsCost, laborCost, totalCost: partsCost + laborCost };
+        return { mttr: resolved.length ? mttr : null, sla: eligible.length ? (withinSla.length / eligible.length) * 100 : null, partsCost, laborCost, totalCost: partsCost + laborCost };
     }, [tickets, visits, partUsages]);
 
     if (!hasPermission('view_maintenance_reports')) return null;
@@ -43,6 +46,7 @@ export const MaintenanceInsights: React.FC = () => {
     const handlePartUsage = async () => {
         if (!hasPermission('manage_maintenance_parts') || !selectedProduct || !targetId || quantity <= 0) return;
         setSaving(true);
+        setSaveError('');
         try {
             const usage: MaintenancePartUsage = {
                 id: `MPU-${Date.now()}`,
@@ -56,19 +60,22 @@ export const MaintenanceInsights: React.FC = () => {
             await addPartUsage(usage, target === 'ticket' ? { ticketId: targetId } : { visitId: targetId });
             setQuantity(1);
             setProductId('');
+        } catch (error) {
+            setSaveError(error instanceof Error ? error.message : 'تعذر تسجيل استخدام القطعة.');
         } finally { setSaving(false); }
     };
 
     return <div className="space-y-6 animate-fade-in">
         <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
-            <Metric icon={<ShieldCheck size={20} />} label="التزام SLA" value={`${metrics.sla.toFixed(0)}%`} tone="green" />
-            <Metric icon={<Timer size={20} />} label="MTTR (يوم)" value={metrics.mttr.toFixed(1)} tone="blue" />
+            <Metric icon={<ShieldCheck size={20} />} label="الحل ضمن الموعد" value={metrics.sla === null ? 'لا بيانات كافية' : `${metrics.sla.toFixed(0)}%`} tone="green" />
+            <Metric icon={<Timer size={20} />} label="متوسط وقت الحل (يوم)" value={metrics.mttr?.toFixed(1) ?? 'لا بيانات كافية'} tone="blue" />
             <Metric icon={<Package size={20} />} label="تكلفة القطع" value={`${metrics.partsCost.toLocaleString('ar-SA')} ر.س`} tone="amber" />
             <Metric icon={<BarChart3 size={20} />} label="تكلفة العمالة" value={`${metrics.laborCost.toLocaleString('ar-SA')} ر.س`} tone="purple" />
             <Metric icon={<BarChart3 size={20} />} label="إجمالي التكلفة" value={`${metrics.totalCost.toLocaleString('ar-SA')} ر.س`} tone="red" />
         </div>
         {hasPermission('manage_maintenance_parts') && <section className="bg-white rounded-2xl border border-gray-200 p-5 shadow-sm">
-            <div className="flex items-center justify-between mb-4"><div><h2 className="font-black text-jilco-900 flex items-center gap-2"><Package size={19} /> تسجيل صرف قطعة غيار</h2><p className="text-xs text-gray-500 mt-1">يُحفظ السجل سحابيًا ويرتبط بتذكرة أو زيارة محددة.</p></div><Plus className="text-jilco-600" size={20} /></div>
+            <div className="flex items-center justify-between mb-4"><div><h2 className="font-black text-jilco-900 flex items-center gap-2"><Package size={19} /> تسجيل استخدام قطعة غيار</h2><p className="text-xs text-gray-500 mt-1">يسجل تكلفة القطعة على التذكرة أو الزيارة.</p></div><Plus className="text-jilco-600" size={20} /></div>
+            {saveError && <p role="alert" className="mb-3 text-sm font-bold text-red-800">{saveError}</p>}
             <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
                 <select title="نوع أمر العمل" value={target} onChange={event => { setTarget(event.target.value as 'ticket' | 'visit'); setTargetId(''); }} className="p-3 border rounded-xl text-sm font-bold"><option value="ticket">تذكرة</option><option value="visit">زيارة</option></select>
                 <select title="التذكرة أو الزيارة" value={targetId} onChange={event => setTargetId(event.target.value)} className="p-3 border rounded-xl text-sm"><option value="">اختر أمر العمل</option>{target === 'ticket' ? tickets.map(ticket => <option key={ticket.id} value={ticket.id}>{ticket.number}</option>) : visits.map(visit => <option key={visit.id} value={visit.id}>{visit.scheduledDate}</option>)}</select>
