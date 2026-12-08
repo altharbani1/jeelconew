@@ -8,6 +8,7 @@ export interface ProjectPortfolioProps {
   phases: ProjectPhase[];
   today: string;
   syncStatus: 'idle' | 'syncing' | 'synced' | 'error';
+  writeStatus: 'idle' | 'saving' | 'saved' | 'error';
   canEdit: boolean;
   onOpen: (id: string) => void;
   onCreate: () => void;
@@ -107,7 +108,7 @@ const attentionStyle: Record<ProjectAttention['kind'], { icon: React.ElementType
   plan: { icon: FilePlus2, chip: 'text-slate-800 bg-slate-100', mark: 'bg-slate-500' }
 };
 
-export const ProjectPortfolio: React.FC<ProjectPortfolioProps> = ({ projects, phases, today, syncStatus, canEdit, onOpen, onCreate }) => {
+export const ProjectPortfolio: React.FC<ProjectPortfolioProps> = ({ projects, phases, today, syncStatus, writeStatus, canEdit, onOpen, onCreate }) => {
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<PortfolioFilter>('all');
 
@@ -144,8 +145,10 @@ export const ProjectPortfolio: React.FC<ProjectPortfolioProps> = ({ projects, ph
     completed: projects.filter(project => project.status === 'completed').length
   }), [projects, attentionItems]);
 
-  const syncCopy = syncStatus === 'syncing' ? 'جارٍ حفظ التغييرات' : syncStatus === 'error' ? 'تعذر الحفظ السحابي' : syncStatus === 'synced' ? 'آخر التغييرات محفوظة' : 'متصل بالسحابة';
-  const syncTone = syncStatus === 'error' ? 'text-rose-800 bg-rose-50' : syncStatus === 'syncing' ? 'text-sky-800 bg-sky-50' : 'text-emerald-800 bg-emerald-50';
+  const hasSaveError = writeStatus === 'error' || syncStatus === 'error';
+  const isSaving = !hasSaveError && (writeStatus === 'saving' || syncStatus === 'syncing');
+  const syncCopy = writeStatus === 'error' ? 'تعذر حفظ آخر تعديل مشروع' : syncStatus === 'error' ? 'تعذرت مزامنة البيانات' : isSaving ? 'جارٍ حفظ التغييرات' : writeStatus === 'saved' ? 'آخر تعديل مشروع محفوظ' : syncStatus === 'synced' ? 'البيانات متزامنة' : 'جارٍ الاتصال بالسحابة';
+  const syncTone = hasSaveError ? 'text-rose-800 bg-rose-50' : isSaving ? 'text-sky-800 bg-sky-50' : 'text-emerald-800 bg-emerald-50';
 
   return (
     <main dir="rtl" className="flex-1 min-h-0 overflow-y-auto bg-[#eef2f5] text-slate-900">
@@ -157,7 +160,7 @@ export const ProjectPortfolio: React.FC<ProjectPortfolioProps> = ({ projects, ph
           </div>
           <div className="flex shrink-0 items-center gap-3">
             <span className={`inline-flex h-10 items-center gap-2 rounded-lg px-3 text-xs font-bold ${syncTone}`}>
-              <span aria-hidden="true" className={`h-2 w-2 rounded-full ${syncStatus === 'error' ? 'bg-rose-600' : syncStatus === 'syncing' ? 'bg-sky-600 animate-pulse' : 'bg-emerald-600'}`} />
+              <span aria-hidden="true" className={`h-2 w-2 rounded-full ${hasSaveError ? 'bg-rose-600' : isSaving ? 'bg-sky-600 animate-pulse' : 'bg-emerald-600'}`} />
               {syncCopy}
             </span>
             {canEdit && <button onClick={onCreate} className="inline-flex h-11 items-center gap-2 rounded-lg bg-[#12334a] px-4 text-sm font-bold text-white shadow-sm transition-colors hover:bg-[#194761] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d39b35] focus-visible:ring-offset-2"><Plus size={18} /> مشروع جديد</button>}

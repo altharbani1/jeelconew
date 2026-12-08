@@ -32,6 +32,12 @@ export function ProjectModule() {
     const [view, setView] = useState<'portfolio' | 'create' | 'execution' | 'statement' | 'client_report'>('portfolio');
     const [today, setToday] = useState(riyadhDate);
     const [projectId, setProjectId] = useState<string | null>(null);
+    const [writeStatus, setWriteStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
+
+    async function trackRpc<T>(operation: PromiseLike<T>): Promise<T> {
+        try { return await operation; }
+        catch (error) { setWriteStatus('error'); throw error; }
+    }
 
     useEffect(() => {
         const timer = window.setInterval(() => setToday(riyadhDate()), 60_000);
@@ -46,16 +52,18 @@ export function ProjectModule() {
 
     const project = projects.find(item => item.id === projectId) as Project | undefined;
     const createProject = async (draft: Project) => {
-        if (!canApprove || !user?.company_id) return false;
+        if (!canApprove || !user?.company_id) { setWriteStatus('error'); return false; }
+        setWriteStatus('saving');
         const template = createProjectPlan(draft.id, draft.type);
         const plan = template.map((phase, index) => ({
             ...phase,
             startDate: index === 0 ? draft.startDate : '',
             endDate: index === template.length - 1 ? draft.endDate : ''
         }));
-        const { data, error } = await supabase.rpc('create_project_execution', { p_project: draft, p_phases: plan });
+        const { data, error } = await trackRpc(supabase.rpc('create_project_execution', { p_project: draft, p_phases: plan }));
         if (error || data !== true) {
             console.error('Project creation failed', error);
+            setWriteStatus('error');
             return false;
         }
         setProjects(previous => previous.some(item => item.id === draft.id) ? previous : [draft, ...previous]);
@@ -65,38 +73,45 @@ export function ProjectModule() {
         });
         setProjectId(draft.id);
         setView('execution');
+        setWriteStatus('saved');
         return true;
     };
 
     const updatePhase = async (id: string, patch: Partial<ProjectPhase>) => {
         const phase = phases.find(item => item.id === id && item.projectId === projectId);
-        if (!canEdit || !phase) return false;
-        const { data, error } = await supabase.rpc('update_project_execution', {
+        if (!canEdit || !phase) { setWriteStatus('error'); return false; }
+        setWriteStatus('saving');
+        const { data, error } = await trackRpc(supabase.rpc('update_project_execution', {
             p_collection: 'jilco_phases', p_id: id, p_patch: { ...patch, __expected: { checklist: phase.checklist || [], approvals: phase.approvals || [] } }
-        });
-        if (error || data?.id !== id) return false;
+        }));
+        if (error || data?.id !== id) { setWriteStatus('error'); return false; }
         setPhases(previous => previous.map(item => item.id === id ? data : item));
+        setWriteStatus('saved');
         return true;
     };
 
     const updateProject = async (patch: Partial<Project>) => {
-        if (!canApprove || !project) return false;
-        const { data, error } = await supabase.rpc('update_project_execution', {
+        if (!canApprove || !project) { setWriteStatus('error'); return false; }
+        setWriteStatus('saving');
+        const { data, error } = await trackRpc(supabase.rpc('update_project_execution', {
             p_collection: 'jilco_projects', p_id: project.id, p_patch: { ...patch, __expected: { checklist: project.checklist || [], approvals: project.approvals || [], attachments: project.attachments || [], files: project.files || [] } }
-        });
-        if (error || data?.id !== project.id) return false;
+        }));
+        if (error || data?.id !== project.id) { setWriteStatus('error'); return false; }
         setProjects(previous => previous.map(item => item.id === project.id ? data : item));
+        setWriteStatus('saved');
         return true;
     };
 
     const deleteProject = async (): Promise<string | null> => {
-        if (!canApprove || !project) return 'لا تملك صلاحية الحذف.';
-        const { data, error } = await supabase.rpc('delete_project_execution', { p_id: project.id, p_expected: project });
-        if (error || data !== true) return error?.message || 'تعذر تأكيد حذف المشروع.';
+        if (!canApprove || !project) { setWriteStatus('error'); return 'لا تملك صلاحية الحذف.'; }
+        setWriteStatus('saving');
+        const { data, error } = await trackRpc(supabase.rpc('delete_project_execution', { p_id: project.id, p_expected: project }));
+        if (error || data !== true) { setWriteStatus('error'); return error?.message || 'تعذر تأكيد حذف المشروع.'; }
         setPhases(previous => previous.filter(phase => phase.projectId !== project.id));
         setProjects(previous => previous.filter(item => item.id !== project.id));
         setProjectId(null);
         setView('portfolio');
+        setWriteStatus('saved');
         return null;
     };
 
@@ -113,7 +128,7 @@ export function ProjectModule() {
         return <ProjectCreateForm contracts={options} people={people.filter(person => managerIds.has(person.id))} today={today} onSave={createProject} onBack={() => setView('portfolio')} />;
     }
     if (view === 'portfolio' || !project) {
-        return <ProjectPortfolio projects={projects} phases={phases} today={today} syncStatus={syncStatus} canEdit={canApprove}
+        return <ProjectPortfolio projects={projects} phases={phases} today={today} syncStatus={syncStatus} writeStatus={writeStatus} canEdit={canApprove}
             onOpen={id => { setProjectId(id); setView('execution'); }} onCreate={() => setView('create')} />;
     }
     const canViewCosts = hasPermission('view_expenses');
