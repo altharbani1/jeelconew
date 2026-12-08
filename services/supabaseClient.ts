@@ -1,4 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
+import { createBrowserSession } from '../lib/browserSession';
 
 
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL as string;
@@ -8,7 +9,10 @@ if (!supabaseUrl || !supabaseKey) {
 	throw new Error('إعدادات الاتصال السحابي ناقصة. أضف VITE_SUPABASE_URL و VITE_SUPABASE_ANON_KEY إلى بيئة البناء ثم أعد النشر.');
 }
 
-export const supabase = createClient(supabaseUrl, supabaseKey);
+export const browserSession = createBrowserSession(supabaseUrl);
+export const supabase = createClient(supabaseUrl, supabaseKey, {
+  auth: { storageKey: browserSession.authKey, storage: browserSession.storage },
+});
 
 // دالة لاختبار الاتصال بقاعدة البيانات
 export async function testConnection() {

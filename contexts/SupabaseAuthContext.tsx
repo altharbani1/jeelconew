@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useState, useEffect, useRef, ReactNode } from 'react';
 import { Permission } from '../types';
-import { supabase } from '../services/supabaseClient';
+import { browserSession, supabase } from '../services/supabaseClient';
+import { SESSION_WARNING } from '../lib/browserSession';
 
 interface SupabaseUser {
   id: string;
@@ -30,8 +31,11 @@ export const SupabaseAuthProvider: React.FC<{ children: ReactNode }> = ({ childr
   const [loadingAuth, setLoadingAuth] = useState(false);
   const [loadingProfile, setLoadingProfile] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [sessionWarning, setSessionWarning] = useState(false);
+  const [sessionExpired, setSessionExpired] = useState(false);
 
   const requestVersion = useRef(0);
+  const expired = useRef(false);
 
   useEffect(() => {
     const session = supabase.auth.getSession();
@@ -45,15 +49,17 @@ export const SupabaseAuthProvider: React.FC<{ children: ReactNode }> = ({ childr
       setLoading(false);
     });
     const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
-      if (session?.user) {
+      if (session?.user && !expired.current) {
         fetchAppUser(session.user.id);
       } else {
+        requestVersion.current += 1;
+        setLoadingProfile(false);
         setUser(null);
       }
     });
     const refresh = () => {
       void supabase.auth.getSession().then(({ data }) => {
-        if (data.session?.user) void fetchAppUser(data.session.user.id, true);
+        if (data.session?.user && !expired.current) void fetchAppUser(data.session.user.id, true);
       });
     };
     const timer = window.setInterval(refresh, 30000);
@@ -65,6 +71,45 @@ export const SupabaseAuthProvider: React.FC<{ children: ReactNode }> = ({ childr
       window.removeEventListener('focus', refresh);
     };
   }, []);
+
+  useEffect(() => {
+    if (!user) return;
+    let timer: number;
+    const check = () => {
+      window.clearTimeout(timer);
+      if (expired.current) return;
+      const remaining = browserSession.remaining();
+      if (!remaining) {
+        expired.current = true;
+        requestVersion.current += 1;
+        setUser(null);
+        setLoadingProfile(false);
+        setSessionWarning(false);
+        setSessionExpired(true);
+        browserSession.expire();
+        void supabase.auth.signOut({ scope: 'local' });
+        return;
+      }
+      setSessionWarning(remaining <= SESSION_WARNING);
+      timer = window.setTimeout(check, remaining > SESSION_WARNING ? remaining - SESSION_WARNING : remaining);
+    };
+
+    const activity = () => {
+      browserSession.touch();
+      check();
+    };
+    const activityEvents = ['pointerdown', 'keydown', 'scroll'] as const;
+    activityEvents.forEach(event => window.addEventListener(event, activity, { capture: true, passive: true }));
+    window.addEventListener('focus', check);
+    document.addEventListener('visibilitychange', check);
+    check();
+    return () => {
+      window.clearTimeout(timer);
+      activityEvents.forEach(event => window.removeEventListener(event, activity, true));
+      window.removeEventListener('focus', check);
+      document.removeEventListener('visibilitychange', check);
+    };
+  }, [user?.id]);
 
   const fetchAppUser = async (id: string, background = false) => {
     const version = ++requestVersion.current;
@@ -122,9 +167,12 @@ export const SupabaseAuthProvider: React.FC<{ children: ReactNode }> = ({ childr
   const signIn = async (email: string, password: string) => {
     setLoadingAuth(true);
     setError(null);
+    browserSession.allowLogin();
     const { data, error } = await supabase.auth.signInWithPassword({ email, password });
     let result = { hasSession: !!data?.session, hasUser: !!data?.user, error: error?.message };
     if (data?.user) {
+      expired.current = false;
+      setSessionExpired(false);
       await fetchAppUser(data.user.id);
       setLoadingAuth(false);
       return result;
@@ -146,6 +194,12 @@ export const SupabaseAuthProvider: React.FC<{ children: ReactNode }> = ({ childr
   return (
     <SupabaseAuthContext.Provider value={{ user, loading, loadingAuth, loadingProfile, error, signIn, signOut }}>
       {children}
+      {user && sessionWarning && <div role="alert" dir="rtl" className="fixed inset-x-4 bottom-4 z-[1000] mx-auto max-w-lg rounded-lg bg-amber-100 p-3 text-sm text-amber-950 shadow">
+        ستنتهي الجلسة خلال دقيقة. احفظ عملك قبل طلب تسجيل الدخول مجددًا.
+      </div>}
+      {!user && sessionExpired && <div role="status" dir="rtl" className="fixed inset-x-4 bottom-4 z-[1000] mx-auto max-w-lg rounded-lg bg-slate-100 p-3 text-sm text-slate-900 shadow">
+        انتهت الجلسة. سجل الدخول بكلمة المرور للمتابعة.
+      </div>}
     </SupabaseAuthContext.Provider>
   );
 };
