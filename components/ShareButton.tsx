@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Share2, Download, MessageCircle, X, Loader2, CheckCircle, AlertCircle, Phone } from 'lucide-react';
-import { shareDocument, downloadPdf } from '../lib/pdfShareService';
+import { Download, MessageCircle, X, Loader2, CheckCircle, AlertCircle, Phone } from 'lucide-react';
+import { shareDocument, downloadPdf, prepareShareFile } from '../lib/pdfShareService';
+import { normalizeWhatsAppPhone } from '../lib/whatsappShare';
 
 interface ShareButtonProps {
     language?: string;
@@ -48,6 +49,9 @@ export const ShareButton: React.FC<ShareButtonProps> = ({
     const [phone, setPhone] = useState(defaultPhone);
     const [feedback, setFeedback] = useState('');
     const [whatsappLink, setWhatsappLink] = useState('');
+    const [preparedFile, setPreparedFile] = useState<File | null>(null);
+    const [filePreparing, setFilePreparing] = useState(false);
+    const [nativeShareAvailable, setNativeShareAvailable] = useState(false);
     const dropdownRef = useRef<HTMLDivElement>(null);
     const feedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -60,6 +64,29 @@ export const ShareButton: React.FC<ShareButtonProps> = ({
     useEffect(() => {
         setMessage(autoMessage);
     }, [autoMessage]);
+
+    useEffect(() => {
+        if (!isOpen || typeof navigator.share !== 'function' || typeof navigator.canShare !== 'function') return;
+        let active = true;
+        setPreparedFile(null);
+        setFilePreparing(true);
+        prepareShareFile(elementId, fileName).then(file => {
+            if (!active) return;
+            setPreparedFile(file);
+            try {
+                setNativeShareAvailable(typeof navigator.share === 'function'
+                    && typeof navigator.canShare === 'function'
+                    && navigator.canShare({ files: [file] }));
+            } catch {
+                setNativeShareAvailable(false);
+            }
+        }).catch(() => {
+            if (active) setNativeShareAvailable(false);
+        }).finally(() => {
+            if (active) setFilePreparing(false);
+        });
+        return () => { active = false; };
+    }, [isOpen, elementId, fileName]);
 
     useEffect(() => {
         const handler = (e: MouseEvent) => {
@@ -75,6 +102,11 @@ export const ShareButton: React.FC<ShareButtonProps> = ({
     }, []);
 
     const handleShare = async (type: 'whatsapp' | 'download') => {
+        if (type === 'whatsapp' && phone.trim() && !normalizeWhatsAppPhone(phone)) {
+            setStatus('error');
+            setFeedback(copy('رقم الواتساب غير صحيح. استخدم رقمًا دوليًا أو جوالًا سعوديًا.', 'Enter a valid international or Saudi mobile number.'));
+            return;
+        }
         if (feedbackTimerRef.current) clearTimeout(feedbackTimerRef.current);
         setStatus('loading');
         setIsOpen(false);
@@ -117,6 +149,32 @@ export const ShareButton: React.FC<ShareButtonProps> = ({
             setStatus('error');
             setFeedback(copy(error instanceof Error ? error.message : "تعذر تجهيز المستند.", "Could not prepare the document."));
             feedbackTimerRef.current = setTimeout(() => setStatus('idle'), 4000);
+        }
+    };
+
+    const handleNativeShare = async () => {
+        if (!preparedFile || !nativeShareAvailable) return;
+        const finalMessage = message.trim();
+        // Call share immediately in the click handler while user activation exists.
+        let operation: Promise<void>;
+        try {
+            operation = navigator.share({ title: documentTitle || label, text: finalMessage, files: [preparedFile] });
+        } catch (error) {
+            setStatus('error');
+            setFeedback(copy('تعذر فتح قائمة المشاركة.', 'Could not open the share menu.'));
+            return;
+        }
+        setIsOpen(false);
+        setStatus('loading');
+        try {
+            await operation;
+            setStatus('success');
+            setFeedback(copy('تم تسليم الملف لتطبيق المشاركة. تأكد من اختيار واتساب والمستلم ثم أرسل.', 'File handed to your share app. Choose WhatsApp and the recipient, then send.'));
+        } catch (error) {
+            const cancelled = error instanceof DOMException && error.name === 'AbortError';
+            setStatus(cancelled ? 'idle' : 'error');
+            setFeedback(cancelled ? copy('أُلغيت المشاركة، ولم يُرسل الملف.', 'Sharing cancelled; the file was not sent.')
+                : copy('تعذرت المشاركة عبر الجهاز. استخدم واتساب أو حمّل PDF.', 'Device sharing failed. Use WhatsApp or download the PDF.'));
         }
     };
 
@@ -167,7 +225,7 @@ export const ShareButton: React.FC<ShareButtonProps> = ({
             </button>
 
             {feedback && status !== 'loading' && (
-                <div role="status" className={`mt-2 max-w-80 rounded-xl p-3 text-xs font-bold shadow-sm ${status === 'error' ? 'bg-red-50 text-red-700' : status === 'manual' ? 'bg-amber-50 text-amber-900' : 'bg-green-50 text-green-800'}`}>
+                <div role="status" className={`mt-2 max-w-80 rounded-xl p-3 text-xs font-bold shadow-sm ${status === 'error' ? 'bg-red-50 text-red-700' : status === 'manual' ? 'bg-amber-50 text-amber-900' : status === 'idle' ? 'bg-gray-50 text-gray-700' : 'bg-green-50 text-green-800'}`}>
                     {feedback}
                     {status === 'manual' && whatsappLink && (
                         <a href={whatsappLink} target="_blank" rel="noopener noreferrer" className="mt-2 block underline">{copy("فتح واتساب", "Open WhatsApp")}</a>
@@ -205,11 +263,11 @@ export const ShareButton: React.FC<ShareButtonProps> = ({
                                 title={copy("رقم واتساب مع كود الدولة", "WhatsApp number with country code")}
                                 placeholder="966501234567"
                                 value={phone}
-                                onChange={e => setPhone(e.target.value.replace(/[^0-9+]/g, ''))}
+                                onChange={e => setPhone(e.target.value)}
                                 className="w-full p-2.5 border border-gray-300 rounded-xl text-sm text-gray-900 bg-white font-mono font-bold outline-none focus:border-[#25D366] focus:ring-2 focus:ring-[#25D366] text-left placeholder-gray-400"
                                 dir="ltr"
                             />
-                            <p className="text-[10px] text-gray-500 mt-1">{copy("بدون + أو 00 — مثال: 966501234567", "Omit + or 00. Example: 966501234567")}</p>
+                            <p className="text-[10px] text-gray-500 mt-1">{copy("يقبل 05 أو +966 أو 00966. يجهز واتساب الرسالة فقط.", "Accepts 05, +966 or 00966. WhatsApp pre-fills text only.")}</p>
                         </div>
 
                         {/* الرسالة */}
@@ -225,6 +283,13 @@ export const ShareButton: React.FC<ShareButtonProps> = ({
                                 className="w-full p-2.5 border border-gray-300 rounded-xl text-xs text-gray-900 bg-white font-bold outline-none focus:border-[#25D366] focus:ring-2 focus:ring-[#25D366] resize-none leading-relaxed"
                             />
                         </div>
+
+                        {nativeShareAvailable && preparedFile && (
+                            <button onClick={handleNativeShare} className="w-full bg-[#128C7E] hover:bg-[#0e7267] text-white py-2.5 rounded-xl font-black text-xs">
+                                {copy('مشاركة ملف PDF عبر تطبيقات الجهاز', 'Share PDF using device apps')}
+                            </button>
+                        )}
+                        {filePreparing && <p className="text-[10px] text-gray-500">{copy('جاري تجهيز خيار مشاركة الملف…', 'Preparing file sharing…')}</p>}
 
                         {/* أزرار الإجراءات */}
                         <div className="grid grid-cols-2 gap-2 pt-1">
@@ -250,7 +315,7 @@ export const ShareButton: React.FC<ShareButtonProps> = ({
 
                         {/* ملاحظة طريقة العمل */}
                         <div className="bg-blue-50 rounded-xl p-3 text-[10px] text-blue-700 font-bold leading-relaxed">
-                            {copy("على الهاتف، تفتح قائمة المشاركة. على الكمبيوتر، أرفق ملف PDF في واتساب بعد تنزيله.", "On a phone, the share menu opens. On a computer, attach the downloaded PDF in WhatsApp.")}
+                            {copy("زر واتساب يفتح محادثة برسالة جاهزة وينزّل PDF؛ أرفق الملف وأرسله بنفسك. مشاركة الملف عبر تطبيقات الجهاز لا تحدد رقم المستلم تلقائياً.", "WhatsApp opens a pre-filled chat and downloads the PDF; attach and send it yourself. Device file sharing does not select the recipient number.")}
                         </div>
                     </div>
                 </div>

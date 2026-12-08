@@ -5,6 +5,7 @@ import { ElevatorSurveyForm } from './ElevatorSurveyForm';
 import { useSales } from '../contexts/SalesContext';
 import { FormRecord, listFormRecords, saveFormRecord, deleteFormRecord } from '../services/formRecords';
 import { shareFormDocument, generatePdfBlob } from '../lib/pdfShareService';
+import { normalizeWhatsAppPhone } from '../lib/whatsappShare';
 
 const INITIAL_CONFIG: CompanyConfig = {
   taxNumber: '',
@@ -83,8 +84,8 @@ export const FormsModule: React.FC = () => {
   const handleShare = async (channel: 'whatsapp' | 'email') => {
     if (!selectedForm || sharing) return;
     const recipient = shareRecipient.trim();
-    if (recipient && (channel === 'email' ? !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recipient) : !/^\+?[1-9]\d{7,14}$/.test(recipient))) {
-      setShareMessage(channel === 'email' ? 'أدخل بريداً إلكترونياً صحيحاً.' : 'أدخل رقم واتساب دولياً مثل 9665xxxxxxxx.');
+    if (recipient && (channel === 'email' ? !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recipient) : !normalizeWhatsAppPhone(recipient))) {
+      setShareMessage(channel === 'email' ? 'أدخل بريداً إلكترونياً صحيحاً.' : 'أدخل رقم واتساب مثل 05xxxxxxxx أو 9665xxxxxxxx.');
       return;
     }
     const title = currentRecord?.title || forms.find(form => form.id === selectedForm)?.title || 'نموذج';

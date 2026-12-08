@@ -1,4 +1,6 @@
 
+import { normalizeWhatsAppPhone, whatsappMessageUrl } from './whatsappShare';
+
 /**
  * 📄 خدمة PDF الاحترافية — JilcoPdfService
  * توليد PDF من عنصر HTML ومشاركته عبر واتساب أو تحميله
@@ -16,6 +18,22 @@ export type ShareResult =
     | { status: 'shared' }         // تم المشاركة عبر Web Share API
     | { status: 'manual_attachment'; whatsappUrl: string; whatsappOpened: boolean }
     | { status: 'error'; message: string };
+
+export async function prepareShareFile(elementId: string, fileName: string): Promise<File> {
+    const blob = await generatePdfBlob(elementId, fileName);
+    return new File([blob], `${fileName}.pdf`, { type: 'application/pdf', lastModified: Date.now() });
+}
+
+function savePdfBlob(blob: Blob, fileName: string): void {
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = `${fileName}.pdf`;
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
 
 /** Find a page break between rendered text lines or before an image. */
 function getSafePageEnd(target: HTMLElement, canvas: HTMLCanvasElement, start: number, pageHeight: number, tailTolerance = 3, keepRows = false): number {
@@ -194,14 +212,7 @@ export async function generatePdfBlob(elementId: string, fileName: string): Prom
  */
 export async function downloadPdf(elementId: string, fileName: string): Promise<void> {
     const blob = await generatePdfBlob(elementId, fileName);
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${fileName}.pdf`;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    savePdfBlob(blob, fileName);
 }
 
 /** Browser mail and WhatsApp links cannot attach local files. Download the PDF
@@ -216,98 +227,51 @@ export async function shareFormDocument(options: {
 }): Promise<{ opened: boolean; url: string }> {
     const { elementId, fileName, channel, title, recipientPhone, recipientEmail } = options;
     const message = `يرجى الاطلاع على ${title}. ملف PDF جاهز للإرفاق.`;
+    const phone = recipientPhone?.trim() ? normalizeWhatsAppPhone(recipientPhone) : null;
+    if (channel === 'whatsapp' && recipientPhone?.trim() && !phone) {
+        throw new Error('رقم الواتساب غير صحيح. أدخل رقمًا دوليًا أو رقم جوال سعودي.');
+    }
     const url = channel === 'whatsapp'
-        ? `https://wa.me/${(recipientPhone || '').replace(/[^0-9]/g, '')}?text=${encodeURIComponent(message)}`
+        ? whatsappMessageUrl(phone, message)
         : `mailto:${encodeURIComponent(recipientEmail || '')}?subject=${encodeURIComponent(title)}&body=${encodeURIComponent(message)}`;
 
     // Open synchronously after the user click so popup blockers do not discard
     // the destination while PDF generation waits for images and fonts.
     const windowReference = channel === 'whatsapp' ? window.open('about:blank', '_blank') : null;
+    if (windowReference) windowReference.opener = null;
     try {
         await downloadPdf(elementId, fileName);
-        if (windowReference) windowReference.location.href = url;
-        else window.location.href = url;
-        return { opened: channel === 'email' || Boolean(windowReference), url };
+        if (windowReference && !windowReference.closed) windowReference.location.href = url;
+        else if (channel === 'email') window.location.href = url;
+        return { opened: channel === 'email' || Boolean(windowReference && !windowReference.closed), url };
     } catch (error) {
         windowReference?.close();
         throw error;
     }
 }
 
-/**
- * المشاركة الرئيسية — تجرب Web Share API أولاً ثم تتراجع للبدائل
- */
+/** Download the PDF and open a WhatsApp composer. Click-to-chat cannot attach files. */
 export async function shareDocument(options: ShareOptions): Promise<ShareResult> {
     const { elementId, fileName, recipientPhone, message, documentTitle } = options;
-
+    const phone = recipientPhone?.trim() ? normalizeWhatsAppPhone(recipientPhone) : null;
+    if (recipientPhone?.trim() && !phone) {
+        return { status: 'error', message: 'رقم الواتساب غير صحيح. أدخل رقمًا دوليًا أو رقم جوال سعودي.' };
+    }
+    const defaultMessage = `مرحباً،\n\nيرجى مراجعة ${documentTitle || fileName} والتواصل معنا لأي استفسار.\n\nجيلكو للمصاعد 🏢`;
+    const whatsappUrl = whatsappMessageUrl(phone, message?.trim() || defaultMessage);
+    // The click handler calls this before its first await. Reserve the tab while
+    // transient user activation is available, then generate the PDF.
+    const whatsappWindow = window.open('about:blank', '_blank');
+    if (whatsappWindow) whatsappWindow.opener = null;
     try {
-        // 1. توليد PDF
         const blob = await generatePdfBlob(elementId, fileName);
-        const file = new File([blob], `${fileName}.pdf`, { type: 'application/pdf', lastModified: Date.now() });
-
-        // 3. تجهيز رسالة الواتساب
-        const defaultMessage = `مرحباً،\n\nيرجى مراجعة ${documentTitle || fileName} والتواصل معنا لأي استفسار.\n\nجيلكو للمصاعد 🏢`;
-        const finalMessage = message ? message.trim() : defaultMessage;
-
-        // --- محاولة استخدام Web Share API (تدعم إرفاق ملفات في الموبايل) ---
-        if (navigator.canShare && navigator.canShare({ files: [file] })) {
-            try {
-                await navigator.share({
-                    title: documentTitle || fileName,
-                    text: finalMessage,
-                    files: [file]
-                });
-                return { status: 'shared' };
-            } catch (error: any) {
-                // المستخدم ألغى المشاركة
-                if (error.name === 'AbortError') {
-                    return { status: 'error', message: 'تم الإلغاء' };
-                }
-                // في حالة فشل أخرى، نكمل للـ Fallback
-                console.error('Web Share API failed', error);
-            }
-        }
-
-        // --- Fallback للـ Desktop والمتصفحات غير الداعمة ---
-
-        // 2. تحميل الملف للمستخدم (ليتمكن من إرساله يدوياً)
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = `${fileName}.pdf`;
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-        setTimeout(() => URL.revokeObjectURL(url), 1000);
-
-        const encodedMessage = encodeURIComponent(finalMessage);
-
-        // 4. تحديد الرابط بناءً على وجود رقم الهاتف ونوع الجهاز
-        let whatsappUrl = '';
-        const isMobile = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent);
-
-        if (recipientPhone) {
-            const phone = recipientPhone.replace(/[^0-9]/g, '');
-            // استخدام رابط wa.me الموحد الذي يفتح التطبيق أو الويب تلقائياً
-            whatsappUrl = `https://wa.me/${phone}?text=${encodedMessage}`;
-        } else {
-            // في حال عدم وجود رقم، توجيه المستخدم لفتح الواتساب عام للبحث عن جهة الاتصال
-            whatsappUrl = isMobile
-                ? `whatsapp://send?text=${encodedMessage}`
-                : `https://web.whatsapp.com/send?text=${encodedMessage}`;
-        }
-
-        // 5. محاولة فتح الرابط في نافذة جديدة
-        const newWindow = window.open(whatsappUrl, '_blank');
-
-        // A blocked popup must not navigate away from an unsaved quote draft.
-        // The caller offers a direct link and explains that the PDF still needs
-        // to be attached manually before the user sends the WhatsApp message.
-        const whatsappOpened = Boolean(newWindow && !newWindow.closed);
+        savePdfBlob(blob, fileName);
+        const whatsappOpened = Boolean(whatsappWindow && !whatsappWindow.closed);
+        if (whatsappOpened && whatsappWindow) whatsappWindow.location.href = whatsappUrl;
         return { status: 'manual_attachment', whatsappUrl, whatsappOpened };
-
-    } catch (error: any) {
+    } catch (error: unknown) {
+        whatsappWindow?.close();
         console.error('Share Error:', error);
-        return { status: 'error', message: error?.message || 'تعذر المعالجة' };
+        return { status: 'error', message: error instanceof Error ? error.message : 'تعذر المعالجة' };
     }
 }
