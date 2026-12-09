@@ -934,116 +934,128 @@ ${share ? '' : '<div class="toolbar no-print"><button type="button" onclick="win
             , document.body)}
 
             {/* Ticket Modal */}
-            {showTicketCreator && (
-                <div className="fixed inset-0 bg-black/60 z-50 flex items-start sm:items-center justify-center overflow-y-auto p-2 sm:p-4 backdrop-blur-sm">
-                    <div role="dialog" aria-modal="true" aria-labelledby="maintenance-ticket-title" onKeyDown={(event: React.KeyboardEvent<HTMLDivElement>) => {
+            {showTicketCreator && createPortal(
+                <div className="fixed inset-0 bg-black/60 z-[10000] flex items-stretch justify-center sm:items-center sm:p-4 backdrop-blur-sm">
+                    <div dir="rtl" role="dialog" aria-busy={savingTicket} aria-modal="true" aria-labelledby="maintenance-ticket-title" onKeyDown={(event: React.KeyboardEvent<HTMLDivElement>) => {
                             if (event.key === 'Escape') { event.preventDefault(); if (!savingTicket) setShowTicketCreator(false); }
                             if (event.key !== 'Tab') return;
                             const fields = (Array.from(event.currentTarget.querySelectorAll('button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled)')) as HTMLElement[]).filter(field => field.getClientRects().length);
                             const first = fields[0], last = fields[fields.length - 1];
                             if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
                             if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
-                        }} className="bg-white rounded-2xl shadow-2xl w-full max-w-2xl my-2 sm:my-0 max-h-[calc(100dvh-1rem)] sm:max-h-[92dvh] flex flex-col overflow-hidden animate-in zoom-in-95">
-                        <div className="bg-red-600 p-4 flex justify-between items-center text-white">
-                            <h2 id="maintenance-ticket-title" className="text-xl font-bold flex items-center gap-2"><AlertTriangle /> {currentTicket.id ? 'تعديل التذكرة' : 'إنشاء تذكرة صيانة/عطل'}</h2>
-                            <button autoFocus title="إغلاق" disabled={savingTicket} onClick={() => setShowTicketCreator(false)} className="hover:bg-white/10 p-2 rounded-full"><Plus className="rotate-45" /></button>
+                        }} className="flex h-dvh min-w-0 w-full max-w-4xl flex-col overflow-hidden bg-slate-50 shadow-2xl sm:h-auto sm:max-h-[calc(100dvh-2rem)] sm:rounded-2xl">
+                        <div className="shrink-0 border-b border-slate-200 bg-white px-4 py-3 flex justify-between items-center gap-3 text-jilco-900 sm:px-6">
+                            <h2 id="maintenance-ticket-title" className="text-base sm:text-xl font-black flex items-center gap-2"><AlertTriangle size={20} className="shrink-0 text-amber-700" /> {currentTicket.id ? 'تعديل التذكرة' : 'إنشاء تذكرة صيانة/عطل'}</h2>
+                            <button autoFocus title="إغلاق" disabled={savingTicket} onClick={() => setShowTicketCreator(false)} className="min-h-11 min-w-11 grid place-items-center rounded-lg hover:bg-slate-100"><Plus className="rotate-45" /></button>
                         </div>
-                        <fieldset disabled={savingTicket} className="p-4 sm:p-6 space-y-4 sm:space-y-5 overflow-y-auto overscroll-contain min-h-0 flex-1">
-                            {currentTicket.id && <label className="block text-sm font-bold text-slate-800">حالة التذكرة
-                                <select value={currentTicket.status || 'open'} onChange={event => setCurrentTicket({ ...currentTicket, status: event.target.value as TicketStatus })}
-                                    disabled={tickets.find(ticket => ticket.id === currentTicket.id)?.status === 'closed' && !hasPermission('close_maintenance_tickets')}
-                                    className="mt-1 block w-full rounded-lg border border-slate-300 bg-white p-3">
-                                    {Object.entries(ticketStatusLabels).map(([key, value]) => (
-                                        <option key={key} value={key} disabled={key === 'closed' && currentTicket.status !== 'closed' &&
-                                            (!hasPermission('close_maintenance_tickets') || tickets.find(ticket => ticket.id === currentTicket.id)?.status !== 'resolved')}>{value}</option>
-                                    ))}
-                                </select>
-                            </label>}
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <fieldset disabled={savingTicket} className="min-w-0 min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain p-3 sm:p-6">
+                            <section className="min-w-0 space-y-4 rounded-xl border border-slate-200 bg-white p-4 sm:p-5"><h3 className="border-b border-slate-100 pb-3 text-sm font-black text-jilco-900">بيانات البلاغ</h3>
+                                {currentTicket.id && <label className="block text-sm font-bold text-slate-800">حالة التذكرة
+                                    <select value={currentTicket.status || 'open'} onChange={event => setCurrentTicket({ ...currentTicket, status: event.target.value as TicketStatus })}
+                                        disabled={tickets.find(ticket => ticket.id === currentTicket.id)?.status === 'closed' && !hasPermission('close_maintenance_tickets')}
+                                        className="mt-1 block w-full rounded-lg border border-slate-300 bg-white p-3">
+                                        {Object.entries(ticketStatusLabels).map(([key, value]) => (
+                                            <option key={key} value={key} disabled={key === 'closed' && currentTicket.status !== 'closed' &&
+                                                (!hasPermission('close_maintenance_tickets') || tickets.find(ticket => ticket.id === currentTicket.id)?.status !== 'resolved')}>{value}</option>
+                                        ))}
+                                    </select>
+                                </label>}
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                                    <div>
+                                        <label htmlFor="maintenance-work-field-1" className="block text-xs font-bold text-gray-700 mb-1">العميل المُبلغ</label><select id="maintenance-work-field-1" title="العميل المُبلغ" value={currentTicket.customerId || ''} onChange={(e) => setCurrentTicket({ ...currentTicket, customerId: e.target.value, assetId: undefined, elevatorId: undefined, visitId: undefined })} className="w-full p-3 border border-gray-200 rounded-xl font-bold text-sm outline-none focus:border-red-500">
+                                            <option value="">-- اختر العميل --</option>
+                                            {customers.map(c => <option key={c.id} value={c.id}>{c.fullName}</option>)}
+                                        </select>
+                                    </div>
+                                    <div><label htmlFor="maintenance-work-field-2" className="block text-xs font-bold text-gray-700 mb-1">رقم التذكرة</label><input id="maintenance-work-field-2" title="رقم التذكرة" placeholder="رقم التذكرة" type="text" value={currentTicket.number} readOnly className="w-full p-3 border bg-gray-50 rounded-xl font-mono text-sm text-gray-500" /></div>
+                                </div>
+
+                            </section>
+                            <section className="min-w-0 space-y-4 rounded-xl border border-slate-200 bg-white p-4 sm:p-5"><h3 className="border-b border-slate-100 pb-3 text-sm font-black text-jilco-900">الموقع والمصعد</h3>
                                 <div>
-                                    <label htmlFor="maintenance-work-field-1" className="block text-xs font-bold text-gray-700 mb-1">العميل المُبلغ</label><select id="maintenance-work-field-1" title="العميل المُبلغ" value={currentTicket.customerId || ''} onChange={(e) => setCurrentTicket({ ...currentTicket, customerId: e.target.value, assetId: undefined, elevatorId: undefined, visitId: undefined })} className="w-full p-3 border border-gray-200 rounded-xl font-bold text-sm outline-none focus:border-red-500">
-                                        <option value="">-- اختر العميل --</option>
-                                        {customers.map(c => <option key={c.id} value={c.id}>{c.fullName}</option>)}
+                                    <label htmlFor="maintenance-work-field-3" className="block text-xs font-bold text-gray-700 mb-1">موقع المصعد / الوحدة</label><input id="maintenance-work-field-3" title="موقع المصعد / الوحدة" type="text" value={currentTicket.elevatorLocation || ''} onChange={e => setCurrentTicket({ ...currentTicket, elevatorLocation: e.target.value })} placeholder="مثال: فلة رقم 4، حي الياسمين، الرياض" className="w-full p-3 border rounded-xl text-sm font-bold" />
+                                </div>
+
+                                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                                    <div><label htmlFor="maintenance-work-field-4" className="block text-xs font-bold text-gray-700 mb-1">رقم المصعد / الأصل</label><input id="maintenance-work-field-4" title="رقم المصعد أو الأصل" type="text" value={currentTicket.elevatorNumber || ''} onChange={e => setCurrentTicket({ ...currentTicket, elevatorNumber: e.target.value })} placeholder="مثال: E-04" className="w-full p-3 border rounded-xl text-sm font-bold" /></div>
+                                    <AssetSelect id="maintenance-work-field-5" value={currentTicket.assetId || currentTicket.elevatorId}
+                                        assets={assets.filter(asset => asset.customerId === currentTicket.customerId && (asset.status === 'active' || asset.id === currentTicket.assetId))}
+                                        onChange={id => {
+                                            const asset = assets.find(item => item.id === id);
+                                            setCurrentTicket({ ...currentTicket, assetId: id || undefined, elevatorId: id || undefined,
+                                                elevatorLocation: asset?.location || currentTicket.elevatorLocation });
+                                        }} />
+                                    <div><label htmlFor="maintenance-work-field-6" className="block text-xs font-bold text-gray-700 mb-1">نوع الأصل</label><select id="maintenance-work-field-6" title="نوع الأصل" value={currentTicket.assetType || 'elevator'} onChange={e => setCurrentTicket({ ...currentTicket, assetType: e.target.value as any })} className="w-full p-3 border rounded-xl font-bold text-sm"><option value="elevator">مصعد</option><option value="escalator">سلم متحرك</option><option value="other">أصل آخر</option></select></div>
+                                </div>
+
+                            </section>
+                            <section className="min-w-0 space-y-4 rounded-xl border border-slate-200 bg-white p-4 sm:p-5"><h3 className="border-b border-slate-100 pb-3 text-sm font-black text-jilco-900">تصنيف البلاغ ووصفه</h3>
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                                    <div>
+                                        <label htmlFor="maintenance-work-field-7" className="block text-xs font-bold text-gray-700 mb-1">نوع الاستدعاء</label><select id="maintenance-work-field-7" title="نوع الاستدعاء" value={currentTicket.type} onChange={e => setCurrentTicket({ ...currentTicket, type: e.target.value as any })} className="w-full p-3 border rounded-xl font-bold text-sm">
+                                            <option value="routine">صيانة دورية</option>
+                                            <option value="emergency">عطل طارئ</option>
+                                            <option value="installation">تركيب</option>
+                                        </select>
+                                    </div>
+                                    <div>
+                                        <label htmlFor="maintenance-work-field-8" className="block text-xs font-bold text-gray-700 mb-1">الأولوية</label><select id="maintenance-work-field-8" title="الأولوية" value={currentTicket.priority} onChange={e => setCurrentTicket({ ...currentTicket, priority: e.target.value as any })} className="w-full p-3 border rounded-xl font-bold text-sm">
+                                            <option value="low">منخفض</option>
+                                            <option value="medium">متوسط</option>
+                                            <option value="high">مرتفع</option>
+                                            <option value="critical">حرج (محتجز في كابينة!)</option>
+                                        </select>
+                                    </div>
+                                </div>
+
+                                <div>
+                                    <label htmlFor="maintenance-work-field-9" className="block text-xs font-bold text-gray-700 mb-1">وصف العطل أو الطلب</label><textarea id="maintenance-work-field-9" title="وصف العطل أو الطلب" value={currentTicket.description || ''} onChange={e => setCurrentTicket({ ...currentTicket, description: e.target.value })} className="w-full p-3 border rounded-xl text-sm h-20 resize-none font-bold" placeholder="اشرح المشكلة..."></textarea>
+                                </div>
+
+                            </section>
+                            <section className="min-w-0 space-y-4 rounded-xl border border-slate-200 bg-white p-4 sm:p-5"><h3 className="border-b border-slate-100 pb-3 text-sm font-black text-jilco-900">مواعيد الاستجابة والحل</h3>
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                                    <div><label htmlFor="maintenance-work-field-10" className="block text-xs font-bold text-gray-700 mb-1">موعد استجابة SLA</label><input id="maintenance-work-field-10" title="موعد استجابة SLA" type="datetime-local" value={(currentTicket.slaResponseDueDate || '').slice(0, 16)} onChange={e => setCurrentTicket({ ...currentTicket, slaResponseDueDate: e.target.value })} className="w-full p-3 border rounded-xl text-sm" /></div>
+                                    <div><label htmlFor="maintenance-work-field-11" className="block text-xs font-bold text-gray-700 mb-1">موعد حل SLA</label><input id="maintenance-work-field-11" title="موعد حل SLA" type="date" value={(currentTicket.slaResolutionDueDate || currentTicket.slaDueDate || '').slice(0, 10)} onChange={e => setCurrentTicket({ ...currentTicket, slaResolutionDueDate: e.target.value, slaDueDate: e.target.value })} className="w-full p-3 border rounded-xl text-sm" /></div>
+                                </div>
+
+                            </section>
+                            <section className="min-w-0 space-y-4 rounded-xl border border-slate-200 bg-white p-4 sm:p-5"><h3 className="border-b border-slate-100 pb-3 text-sm font-black text-jilco-900">معالجة البلاغ</h3>
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                                    <div><label htmlFor="maintenance-work-field-12" className="block text-xs font-bold text-gray-700 mb-1">السبب الجذري</label><textarea id="maintenance-work-field-12" title="السبب الجذري" value={currentTicket.rootCause || ''} onChange={e => setCurrentTicket({ ...currentTicket, rootCause: e.target.value })} className="w-full p-3 border rounded-xl text-sm h-20 resize-none" placeholder="تحليل سبب العطل..." /></div>
+                                    <div><label htmlFor="maintenance-work-field-13" className="block text-xs font-bold text-gray-700 mb-1">الإجراء / الحل المنفذ</label><textarea id="maintenance-work-field-13" title="الإجراء والحل المنفذ" value={currentTicket.resolution || ''} onChange={e => setCurrentTicket({ ...currentTicket, resolution: e.target.value })} className="w-full p-3 border rounded-xl text-sm h-20 resize-none" placeholder="ما تم تنفيذه لإغلاق العطل..." /></div>
+                                </div>
+
+                                {currentTicket.id && <div className="rounded-xl border border-gray-200 bg-gray-50 p-3"><p className="text-xs font-black text-gray-700 mb-2">سجل أحداث التذكرة</p><div className="space-y-2 max-h-28 overflow-y-auto">{getTicketEvents(currentTicket.id).map(event => <div key={event.id} className="text-[11px] text-gray-600 flex justify-between gap-3"><span>{event.description}</span><span className="text-gray-400 whitespace-nowrap">{new Date(event.createdAt).toLocaleString('ar-SA')}</span></div>)}{getTicketEvents(currentTicket.id).length === 0 && <span className="text-[11px] text-gray-400">لا توجد أحداث مسجلة بعد</span>}</div></div>}
+
+                            </section>
+                            <section className="min-w-0 space-y-4 rounded-xl border border-slate-200 bg-white p-4 sm:p-5"><h3 className="border-b border-slate-100 pb-3 text-sm font-black text-jilco-900">إسناد العمل والزيارة</h3>
+                                <div>
+                                    <label htmlFor="maintenance-work-field-14" className="block text-xs font-bold text-gray-700 mb-1">إسناد إلى فني / فريق الصيانة (من الموارد البشرية)</label><select id="maintenance-work-field-14" title="إسناد إلى فني معدات" value={currentTicket.technicianId || ''} onChange={e => setCurrentTicket({ ...currentTicket, technicianId: e.target.value })} className="w-full p-3 border rounded-xl font-bold text-sm bg-blue-50">
+                                        <option value="">-- قيد الانتظار (لم يتم التعيين) --</option>
+                                        {currentTicket.technicianId && !technicians.some(technician => technician.id === currentTicket.technicianId) &&
+                                            <option value={currentTicket.technicianId}>{getTechName(currentTicket.technicianId)} (تعيين سابق)</option>}
+                                        {technicians.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
                                     </select>
                                 </div>
-                                <div><label htmlFor="maintenance-work-field-2" className="block text-xs font-bold text-gray-700 mb-1">رقم التذكرة</label><input id="maintenance-work-field-2" title="رقم التذكرة" placeholder="رقم التذكرة" type="text" value={currentTicket.number} readOnly className="w-full p-3 border bg-gray-50 rounded-xl font-mono text-sm text-gray-500" /></div>
-                            </div>
 
-                            <div>
-                                <label htmlFor="maintenance-work-field-3" className="block text-xs font-bold text-gray-700 mb-1">موقع المصعد / الوحدة</label><input id="maintenance-work-field-3" title="موقع المصعد / الوحدة" type="text" value={currentTicket.elevatorLocation || ''} onChange={e => setCurrentTicket({ ...currentTicket, elevatorLocation: e.target.value })} placeholder="مثال: فلة رقم 4، حي الياسمين، الرياض" className="w-full p-3 border rounded-xl text-sm font-bold" />
-                            </div>
-
-                            <h3 className="text-sm font-bold text-jilco-900 border-b pb-2">بيانات المصعد والموقع</h3><div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                                <div><label htmlFor="maintenance-work-field-4" className="block text-xs font-bold text-gray-700 mb-1">رقم المصعد / الأصل</label><input id="maintenance-work-field-4" title="رقم المصعد أو الأصل" type="text" value={currentTicket.elevatorNumber || ''} onChange={e => setCurrentTicket({ ...currentTicket, elevatorNumber: e.target.value })} placeholder="مثال: E-04" className="w-full p-3 border rounded-xl text-sm font-bold" /></div>
-                                <AssetSelect id="maintenance-work-field-5" value={currentTicket.assetId || currentTicket.elevatorId}
-                                    assets={assets.filter(asset => asset.customerId === currentTicket.customerId && (asset.status === 'active' || asset.id === currentTicket.assetId))}
-                                    onChange={id => {
-                                        const asset = assets.find(item => item.id === id);
-                                        setCurrentTicket({ ...currentTicket, assetId: id || undefined, elevatorId: id || undefined,
-                                            elevatorLocation: asset?.location || currentTicket.elevatorLocation });
-                                    }} />
-                                <div><label htmlFor="maintenance-work-field-6" className="block text-xs font-bold text-gray-700 mb-1">نوع الأصل</label><select id="maintenance-work-field-6" title="نوع الأصل" value={currentTicket.assetType || 'elevator'} onChange={e => setCurrentTicket({ ...currentTicket, assetType: e.target.value as any })} className="w-full p-3 border rounded-xl font-bold text-sm"><option value="elevator">مصعد</option><option value="escalator">سلم متحرك</option><option value="other">أصل آخر</option></select></div>
-                            </div>
-
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                                 <div>
-                                    <label htmlFor="maintenance-work-field-7" className="block text-xs font-bold text-gray-700 mb-1">نوع الاستدعاء</label><select id="maintenance-work-field-7" title="نوع الاستدعاء" value={currentTicket.type} onChange={e => setCurrentTicket({ ...currentTicket, type: e.target.value as any })} className="w-full p-3 border rounded-xl font-bold text-sm">
-                                        <option value="routine">صيانة دورية</option>
-                                        <option value="emergency">عطل طارئ</option>
-                                        <option value="installation">تركيب</option>
+                                    <label htmlFor="maintenance-work-field-15" className="block text-xs font-bold text-gray-700 mb-1">ربط بموعد / أمر عمل</label><select disabled={!canLinkWork} id="maintenance-work-field-15" title="ربط التذكرة بموعد" value={currentTicket.visitId || ''} onChange={e => setCurrentTicket({ ...currentTicket, visitId: e.target.value || undefined })} className="w-full p-3 border rounded-xl font-bold text-sm bg-purple-50">
+                                        <option value="" disabled={!!tickets.find(ticket => ticket.id === currentTicket.id)?.visitId}>-- بدون موعد مرتبط --</option>
+                                        {visits.filter(visit => visit.id === currentTicket.visitId || (
+                                            !tickets.find(ticket => ticket.id === currentTicket.id)?.visitId &&
+                                            !visit.ticketId && !['completed', 'cancelled'].includes(visit.status) &&
+                                            contracts.some(contract => contract.id === visit.contractId && contract.customerId === currentTicket.customerId)
+                                        )).map(v => <option key={v.id} value={v.id}>{v.scheduledDate}{v.startTime ? ` ${v.startTime}-${v.endTime || ''}` : ''} · {getCustomerName(contracts.find(c => c.id === v.contractId)?.customerId || '')}</option>)}
                                     </select>
                                 </div>
-                                <div>
-                                    <label htmlFor="maintenance-work-field-8" className="block text-xs font-bold text-gray-700 mb-1">الأولوية</label><select id="maintenance-work-field-8" title="الأولوية" value={currentTicket.priority} onChange={e => setCurrentTicket({ ...currentTicket, priority: e.target.value as any })} className="w-full p-3 border rounded-xl font-bold text-sm">
-                                        <option value="low">منخفض</option>
-                                        <option value="medium">متوسط</option>
-                                        <option value="high">مرتفع</option>
-                                        <option value="critical">حرج (محتجز في كابينة!)</option>
-                                    </select>
-                                </div>
-                            </div>
 
-                            <div>
-                                <label htmlFor="maintenance-work-field-9" className="block text-xs font-bold text-gray-700 mb-1">وصف العطل أو الطلب</label><textarea id="maintenance-work-field-9" title="وصف العطل أو الطلب" value={currentTicket.description || ''} onChange={e => setCurrentTicket({ ...currentTicket, description: e.target.value })} className="w-full p-3 border rounded-xl text-sm h-20 resize-none font-bold" placeholder="اشرح المشكلة..."></textarea>
-                            </div>
-
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                                <div><label htmlFor="maintenance-work-field-10" className="block text-xs font-bold text-gray-700 mb-1">موعد استجابة SLA</label><input id="maintenance-work-field-10" title="موعد استجابة SLA" type="datetime-local" value={(currentTicket.slaResponseDueDate || '').slice(0, 16)} onChange={e => setCurrentTicket({ ...currentTicket, slaResponseDueDate: e.target.value })} className="w-full p-3 border rounded-xl text-sm" /></div>
-                                <div><label htmlFor="maintenance-work-field-11" className="block text-xs font-bold text-gray-700 mb-1">موعد حل SLA</label><input id="maintenance-work-field-11" title="موعد حل SLA" type="date" value={(currentTicket.slaResolutionDueDate || currentTicket.slaDueDate || '').slice(0, 10)} onChange={e => setCurrentTicket({ ...currentTicket, slaResolutionDueDate: e.target.value, slaDueDate: e.target.value })} className="w-full p-3 border rounded-xl text-sm" /></div>
-                            </div>
-
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                                <div><label htmlFor="maintenance-work-field-12" className="block text-xs font-bold text-gray-700 mb-1">السبب الجذري</label><textarea id="maintenance-work-field-12" title="السبب الجذري" value={currentTicket.rootCause || ''} onChange={e => setCurrentTicket({ ...currentTicket, rootCause: e.target.value })} className="w-full p-3 border rounded-xl text-sm h-20 resize-none" placeholder="تحليل سبب العطل..." /></div>
-                                <div><label htmlFor="maintenance-work-field-13" className="block text-xs font-bold text-gray-700 mb-1">الإجراء / الحل المنفذ</label><textarea id="maintenance-work-field-13" title="الإجراء والحل المنفذ" value={currentTicket.resolution || ''} onChange={e => setCurrentTicket({ ...currentTicket, resolution: e.target.value })} className="w-full p-3 border rounded-xl text-sm h-20 resize-none" placeholder="ما تم تنفيذه لإغلاق العطل..." /></div>
-                            </div>
-
-                            {currentTicket.id && <div className="rounded-xl border border-gray-200 bg-gray-50 p-3"><p className="text-xs font-black text-gray-700 mb-2">سجل أحداث التذكرة</p><div className="space-y-2 max-h-28 overflow-y-auto">{getTicketEvents(currentTicket.id).map(event => <div key={event.id} className="text-[11px] text-gray-600 flex justify-between gap-3"><span>{event.description}</span><span className="text-gray-400 whitespace-nowrap">{new Date(event.createdAt).toLocaleString('ar-SA')}</span></div>)}{getTicketEvents(currentTicket.id).length === 0 && <span className="text-[11px] text-gray-400">لا توجد أحداث مسجلة بعد</span>}</div></div>}
-
-                            <div>
-                                <label htmlFor="maintenance-work-field-14" className="block text-xs font-bold text-gray-700 mb-1">إسناد إلى فني / فريق الصيانة (من الموارد البشرية)</label><select id="maintenance-work-field-14" title="إسناد إلى فني معدات" value={currentTicket.technicianId || ''} onChange={e => setCurrentTicket({ ...currentTicket, technicianId: e.target.value })} className="w-full p-3 border rounded-xl font-bold text-sm bg-blue-50">
-                                    <option value="">-- قيد الانتظار (لم يتم التعيين) --</option>
-                                    {currentTicket.technicianId && !technicians.some(technician => technician.id === currentTicket.technicianId) &&
-                                        <option value={currentTicket.technicianId}>{getTechName(currentTicket.technicianId)} (تعيين سابق)</option>}
-                                    {technicians.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
-                                </select>
-                            </div>
-
-                            <div>
-                                <label htmlFor="maintenance-work-field-15" className="block text-xs font-bold text-gray-700 mb-1">ربط بموعد / أمر عمل</label><select disabled={!canLinkWork} id="maintenance-work-field-15" title="ربط التذكرة بموعد" value={currentTicket.visitId || ''} onChange={e => setCurrentTicket({ ...currentTicket, visitId: e.target.value || undefined })} className="w-full p-3 border rounded-xl font-bold text-sm bg-purple-50">
-                                    <option value="" disabled={!!tickets.find(ticket => ticket.id === currentTicket.id)?.visitId}>-- بدون موعد مرتبط --</option>
-                                    {visits.filter(visit => visit.id === currentTicket.visitId || (
-                                        !tickets.find(ticket => ticket.id === currentTicket.id)?.visitId &&
-                                        !visit.ticketId && !['completed', 'cancelled'].includes(visit.status) &&
-                                        contracts.some(contract => contract.id === visit.contractId && contract.customerId === currentTicket.customerId)
-                                    )).map(v => <option key={v.id} value={v.id}>{v.scheduledDate}{v.startTime ? ` ${v.startTime}-${v.endTime || ''}` : ''} · {getCustomerName(contracts.find(c => c.id === v.contractId)?.customerId || '')}</option>)}
-                                </select>
-                            </div>
-
+                            </section>
                         </fieldset>
                         {ticketError && <p role="alert" className="shrink-0 border-t border-red-200 bg-red-50 px-4 py-3 text-sm font-bold text-red-900">{ticketError}</p>}
-                        <div className="shrink-0 flex flex-col-reverse sm:flex-row justify-end gap-3 p-4 border-t bg-white"><button type="button" disabled={savingTicket} onClick={() => setShowTicketCreator(false)} className="px-5 py-3 rounded-xl border font-bold text-sm">إلغاء</button><button type="button" disabled={savingTicket} onClick={handleSaveTicket} className="bg-jilco-900 hover:bg-jilco-800 text-white font-bold px-6 py-3 rounded-xl disabled:opacity-60">{savingTicket ? 'جارٍ الحفظ…' : 'حفظ التذكرة'}</button></div>
+                        <div className="shrink-0 flex items-center justify-end gap-2 px-4 py-3 border-t bg-white sm:px-6"><button type="button" disabled={savingTicket} onClick={() => setShowTicketCreator(false)} className="px-5 py-3 rounded-xl border font-bold text-sm">إلغاء</button><button type="button" disabled={savingTicket} onClick={handleSaveTicket} className="bg-jilco-900 hover:bg-jilco-800 text-white font-bold px-6 py-3 rounded-xl disabled:opacity-60">{savingTicket ? 'جارٍ الحفظ…' : 'حفظ التذكرة'}</button></div>
                     </div>
-                </div>
+                </div>, document.body
             )}
 
             {/* Appointment Modal */}
