@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { prepareShareFile } from '../lib/pdfShareService';
 import { normalizeWhatsAppPhone, whatsappMessageUrl } from '../lib/whatsappShare';
 
-export function TicketPdfActions({ source, number, phone }: { source?: Document; number: string; phone?: string }) {
+export function TicketPdfActions({ source, number, phone, message }: { message: string; source?: Document; number: string; phone?: string }) {
     const [file, setFile] = useState<File>();
     const [url, setUrl] = useState('');
     const [attempt, setAttempt] = useState(0);
@@ -31,7 +31,7 @@ export function TicketPdfActions({ source, number, phone }: { source?: Document;
         if (!file) return;
         setSharing(true);
         setNotice('');
-        try { await navigator.share({ files: [file] }); }
+        try { await navigator.share({ files: [file], text: message }); }
         catch (error) {
             if (!(error instanceof Error && error.name === 'AbortError')) {
                 setNative(false);
@@ -46,7 +46,7 @@ export function TicketPdfActions({ source, number, phone }: { source?: Document;
             : !file ? <span>جارٍ تجهيز ملف التذكرة…</span> : <>
                 {native && <button className={action + ' bg-green-700 text-white'} disabled={sharing} onClick={share}>مشاركة الملف واختيار واتساب</button>}
                 <a className={action} href={url} download={file.name} onClick={() => setDownloaded(true)}>تنزيل ملف التذكرة</a>
-                {downloaded && <a className={action} target="_blank" rel="noopener noreferrer" href={whatsappMessageUrl(normalizeWhatsAppPhone(phone || ''), `مرفق تذكرة العطل رقم ${number}`)}>فتح واتساب وإرفاق الملف</a>}
+                {downloaded && <a className={action} target="_blank" rel="noopener noreferrer" href={whatsappMessageUrl(normalizeWhatsAppPhone(phone || ''), message)}>فتح واتساب وإرفاق الملف</a>}
                 <p className="w-full text-xs text-slate-700">{notice} {downloaded ? 'اختر الملف من التنزيلات وأرفقه في المحادثة.' : native ? 'اختر واتساب ثم حدد المستلم من قائمة المشاركة.' : 'نزّل الملف أولًا، ثم افتح واتساب وأرفقه في المحادثة.'}</p>
             </>}
     </div>;

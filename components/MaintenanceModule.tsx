@@ -92,7 +92,7 @@ export const MaintenanceModule: React.FC = () => {
     const [savingVisit, setSavingVisit] = useState(false);
     const [visitSaveError, setVisitSaveError] = useState('');
     const [currentVisit, setCurrentVisit] = useState<Partial<MaintenanceVisit>>({ status: 'pending', workOrderStatus: 'not_started' });
-    const [sharePreview, setSharePreview] = useState<{ type: 'contract' | 'ticket'; html: string; number: string; phone?: string; name?: string } | null>(null);
+    const [sharePreview, setSharePreview] = useState<{ type: 'contract' | 'ticket'; message?: string; html: string; number: string; phone?: string; name?: string } | null>(null);
     const [shareDocumentSource, setShareDocumentSource] = useState<Document>();
     const handlePrintContract = (contract: MaintenanceContract, share = false) => {
         const customer = customers.find(c => c.id === contract.customerId);
@@ -541,11 +541,11 @@ ${share ? '' : '<div class="toolbar no-print"><button type="button" onclick="win
         printWindow.document.close();
     };
 
-    const handleShareTicket = async (ticket: MaintenanceTicket) => {
+    const ticketMessage = (ticket: MaintenanceTicket) => {
         const customer = customers.find(c => c.id === ticket.customerId);
         const priorityLabels: Record<TicketPriority, string> = { critical: 'حرجة', high: 'مرتفعة', medium: 'متوسطة', low: 'منخفضة' };
         const phone = customer?.phone?.trim();
-        const text = [
+        return [
             `تذكرة عطل ${ticket.number}`,
             `العميل: ${customer?.fullName || 'غير محدد'}`,
             ...(phone ? [`جوال العميل: ${phone}`] : []),
@@ -556,6 +556,10 @@ ${share ? '' : '<div class="toolbar no-print"><button type="button" onclick="win
             `موعد الحل: ${getTicketDueDate(ticket) || 'غير محدد'}`,
             `الوصف: ${ticket.description}`,
         ].join('\n');
+    };
+
+    const handleShareTicket = async (ticket: MaintenanceTicket) => {
+        const text = ticketMessage(ticket);
         try {
             if (navigator.share) await navigator.share({ title: `تذكرة عطل ${ticket.number}`, text });
             else throw new Error('share-unavailable');
@@ -741,7 +745,7 @@ ${share ? '' : '<div class="toolbar no-print"><button type="button" onclick="win
             onSharePdf={ticket => {
                 const customer = customers.find(item => item.id === ticket.customerId);
                 setShareDocumentSource(undefined);
-                setSharePreview({ type: 'ticket', html: buildTicketPrintHtml(ticket, false), number: ticket.number, phone: customer?.phone, name: customer?.fullName });
+                setSharePreview({ type: 'ticket', message: ticketMessage(ticket), html: buildTicketPrintHtml(ticket, false), number: ticket.number, phone: customer?.phone, name: customer?.fullName });
             }}
             onPrint={handlePrintTicket} onShare={ticket => void handleShareTicket(ticket)} />
     );
@@ -853,7 +857,7 @@ ${share ? '' : '<div class="toolbar no-print"><button type="button" onclick="win
                                 recipientPhone={sharePreview.phone} recipientName={sharePreview.name} documentType={sharePreview.type} />}
                             <button type="button" autoFocus onClick={() => setSharePreview(null)} className="rounded-lg border px-3 py-2 text-sm">إغلاق</button>
                         </header>
-                        {sharePreview.type === 'ticket' && <TicketPdfActions source={shareDocumentSource} number={sharePreview.number} phone={sharePreview.phone} />}
+                        {sharePreview.type === 'ticket' && <TicketPdfActions message={sharePreview.message || previewTitle} source={shareDocumentSource} number={sharePreview.number} phone={sharePreview.phone} />}
                         <iframe title={`معاينة ${previewTitle}`} sandbox="allow-same-origin" srcDoc={sharePreview.html}
                             onLoad={event => {
                                 const source = event.currentTarget.contentDocument;
