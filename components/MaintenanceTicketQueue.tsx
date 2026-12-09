@@ -30,10 +30,11 @@ interface Props {
     canDispatch: (ticket: MaintenanceTicket) => boolean;
     onDelete?: (ticket: MaintenanceTicket) => Promise<void>;
     onPrint: (ticket: MaintenanceTicket) => void;
+    onSharePdf: (ticket: MaintenanceTicket) => void;
     onShare: (ticket: MaintenanceTicket) => void;
 }
 
-export function MaintenanceTicketQueue({ tickets, customer, technician, dueDate, overdue, onCreate, onEdit, onDispatch, canDispatch, onDelete, onPrint, onShare }: Props) {
+export function MaintenanceTicketQueue({ tickets, customer, technician, dueDate, overdue, onCreate, onEdit, onDispatch, canDispatch, onDelete, onPrint, onShare, onSharePdf }: Props) {
     const [queue, setQueue] = useState<Queue>('active');
     const [query, setQuery] = useState('');
     const [priority, setPriority] = useState('all');
@@ -99,6 +100,7 @@ export function MaintenanceTicketQueue({ tickets, customer, technician, dueDate,
                             {onDispatch && isActiveTicket(ticket) && canDispatch(ticket) && <button type="button" onClick={() => onDispatch(ticket)} className={actionClass}><CalendarPlus size={16} /> جدولة زيارة</button>}
                             <button type="button" onClick={() => onPrint(ticket)} className={actionClass} aria-label="طباعة التذكرة"><Printer size={16} /></button>
                             <button type="button" onClick={() => onShare(ticket)} className={actionClass} aria-label="مشاركة التذكرة"><Share2 size={16} /></button>
+                            <button type="button" onClick={() => onSharePdf(ticket)} className={actionClass}>مشاركة PDF عبر واتساب</button>
                             {onDelete && <button type="button" disabled={!!deleting} onClick={() => void remove(ticket)} className={`${actionClass} text-red-800`}>{deleting === ticket.id ? 'جارٍ الحذف…' : 'حذف'}</button>}
                         </div>
                     </li>;

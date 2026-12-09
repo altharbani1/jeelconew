@@ -91,7 +91,7 @@ export const MaintenanceModule: React.FC = () => {
     const [savingVisit, setSavingVisit] = useState(false);
     const [visitSaveError, setVisitSaveError] = useState('');
     const [currentVisit, setCurrentVisit] = useState<Partial<MaintenanceVisit>>({ status: 'pending', workOrderStatus: 'not_started' });
-    const [sharePreview, setSharePreview] = useState<{ html: string; number: string; phone?: string; name?: string } | null>(null);
+    const [sharePreview, setSharePreview] = useState<{ type: 'contract' | 'ticket'; html: string; number: string; phone?: string; name?: string } | null>(null);
     const [shareDocumentSource, setShareDocumentSource] = useState<Document>();
     const handlePrintContract = (contract: MaintenanceContract, share = false) => {
         const customer = customers.find(c => c.id === contract.customerId);
@@ -243,7 +243,7 @@ ${share ? '' : '<div class="toolbar no-print"><button type="button" onclick="win
 </html>`;
         if (share) {
             setShareDocumentSource(undefined);
-            setSharePreview({ html, number: contract.number, phone: customer?.phone, name: customer?.fullName });
+            setSharePreview({ type: 'contract', html, number: contract.number, phone: customer?.phone, name: customer?.fullName });
             return;
         }
         const printWindow = window.open('', '_blank', 'width=900,height=700');
@@ -518,19 +518,19 @@ ${share ? '' : '<div class="toolbar no-print"><button type="button" onclick="win
         .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
         .replace(/"/g, '&quot;').replace(/'/g, '&#039;');
 
-    const buildTicketPrintHtml = (ticket: MaintenanceTicket) => {
+    const buildTicketPrintHtml = (ticket: MaintenanceTicket, printOnLoad = true) => {
         const customer = customers.find(c => c.id === ticket.customerId);
         const events = getTicketEvents(ticket.id);
         const eventRows = events.length
             ? events.map(event => `<li><strong>${escapeHtml(event.description)}</strong><span>${escapeHtml(new Date(event.createdAt).toLocaleString('ar-SA'))}</span></li>`).join('')
             : '<li>لا توجد أحداث مسجلة</li>';
         return `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>تذكرة عطل ${escapeHtml(ticket.number)}</title>
-        <style>@page{size:A4;margin:14mm}*{box-sizing:border-box}body{font-family:Arial,"Tahoma",sans-serif;color:#172033;margin:0;line-height:1.7}.page{max-width:780px;margin:auto}.header{display:flex;justify-content:space-between;gap:20px;border-bottom:4px solid #b91c1c;padding-bottom:18px}.brand{font-size:22px;font-weight:800;color:#173b5c}.title{font-size:25px;font-weight:800;color:#b91c1c}.muted{color:#64748b;font-size:12px}.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:20px}.card{border:1px solid #dbe2ea;border-radius:10px;padding:14px;background:#f8fafc}.label{color:#64748b;font-size:11px;font-weight:700}.value{font-weight:700;white-space:pre-wrap}.description{margin-top:14px;border:1px solid #dbe2ea;border-radius:10px;padding:14px;min-height:90px}.section{margin-top:22px}.section h2{font-size:16px;border-bottom:2px solid #e2e8f0;padding-bottom:6px}.events{list-style:none;padding:0;margin:0}.events li{display:flex;justify-content:space-between;gap:16px;border-bottom:1px solid #edf2f7;padding:7px 0;font-size:12px}.footer{margin-top:35px;border-top:1px solid #cbd5e1;padding-top:10px;display:flex;justify-content:space-between;color:#64748b;font-size:11px}@media print{.no-print{display:none}}</style></head><body><main class="page">
+        <style>@page{size:A4;margin:14mm}*{box-sizing:border-box}body{font-family:Arial,"Tahoma",sans-serif;color:#172033;margin:0;line-height:1.7}.page{max-width:780px;margin:auto}.header{display:flex;justify-content:space-between;gap:20px;border-bottom:4px solid #b91c1c;padding-bottom:18px}.brand{font-size:22px;font-weight:800;color:#173b5c}.title{font-size:25px;font-weight:800;color:#b91c1c}.muted{color:#64748b;font-size:12px}.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:20px}.card{border:1px solid #dbe2ea;border-radius:10px;padding:14px;background:#f8fafc}.label{color:#64748b;font-size:11px;font-weight:700}.value{font-weight:700;white-space:pre-wrap}.description{margin-top:14px;border:1px solid #dbe2ea;border-radius:10px;padding:14px;min-height:90px}.section{margin-top:22px}.section h2{font-size:16px;border-bottom:2px solid #e2e8f0;padding-bottom:6px}.events{list-style:none;padding:0;margin:0}.events li{display:flex;justify-content:space-between;gap:16px;border-bottom:1px solid #edf2f7;padding:7px 0;font-size:12px}.footer{margin-top:35px;border-top:1px solid #cbd5e1;padding-top:10px;display:flex;justify-content:space-between;color:#64748b;font-size:11px}@media print{.no-print{display:none}}</style></head><body><main class="page" id="maintenance-ticket-pdf">
         <header class="header"><div><div class="title">تذكرة بلاغ عطل</div><div class="muted">رقم التذكرة: ${escapeHtml(ticket.number)}</div></div><div class="brand">شركة جيلكو للمصاعد<div class="muted">نظام إدارة الصيانة</div></div></header>
         <section class="grid"><div class="card"><div class="label">العميل</div><div class="value">${escapeHtml(customer?.fullName || 'غير محدد')}</div><div class="muted">${escapeHtml(customer?.phone || '')}</div></div><div class="card"><div class="label">الموقع / الأصل</div><div class="value">${escapeHtml(ticket.elevatorLocation)}</div><div class="muted">${escapeHtml(ticket.elevatorNumber || ticket.assetId || 'غير محدد')}</div></div><div class="card"><div class="label">الأولوية والحالة</div><div class="value">${escapeHtml(ticket.priority === 'critical' ? 'حرج' : ticket.priority === 'high' ? 'مرتفع' : ticket.priority === 'medium' ? 'متوسط' : 'منخفض')} · ${escapeHtml(ticketStatusLabel(ticket.status))}</div></div><div class="card"><div class="label">الفني المسؤول</div><div class="value">${escapeHtml(getTechName(ticket.technicianId))}</div><div class="muted">تاريخ البلاغ: ${escapeHtml(ticket.reportedDate)}</div></div><div class="card"><div class="label">موعد استجابة SLA</div><div class="value">${escapeHtml(ticket.slaResponseDueDate || 'غير محدد')}</div></div><div class="card"><div class="label">موعد حل SLA</div><div class="value">${escapeHtml(getTicketDueDate(ticket))}</div></div></section>
         <section class="description"><div class="label">وصف العطل</div><div class="value">${escapeHtml(ticket.description)}</div></section>
         ${ticket.rootCause || ticket.resolution ? `<section class="grid"><div class="card"><div class="label">السبب الجذري</div><div class="value">${escapeHtml(ticket.rootCause || 'لم يحدد بعد')}</div></div><div class="card"><div class="label">الحل / الإجراء المنفذ</div><div class="value">${escapeHtml(ticket.resolution || 'لم يحدد بعد')}</div></div></section>` : ''}
-        <section class="section"><h2>سجل حالة التذكرة</h2><ul class="events">${eventRows}</ul></section><footer class="footer"><span>طُبع بواسطة نظام جيلكو</span><span>${escapeHtml(new Date().toLocaleString('ar-SA'))}</span></footer></main><script>window.onload=function(){window.print();};<\/script></body></html>`;
+        <section class="section"><h2>سجل حالة التذكرة</h2><ul class="events">${eventRows}</ul></section><footer class="footer"><span>طُبع بواسطة نظام جيلكو</span><span>${escapeHtml(new Date().toLocaleString('ar-SA'))}</span></footer></main>${printOnLoad ? '<script>window.onload=function(){window.print();};<\/script>' : ''}</body></html>`;
     };
 
     const handlePrintTicket = (ticket: MaintenanceTicket) => {
@@ -717,6 +717,9 @@ ${share ? '' : '<div class="toolbar no-print"><button type="button" onclick="win
         );
     };
 
+    const previewTitle = sharePreview?.type === 'ticket' ? 'تذكرة عطل' : 'عقد الصيانة';
+    const previewElementId = `maintenance-${sharePreview?.type}-pdf`;
+
     const renderTickets = () => (
         <MaintenanceTicketQueue tickets={tickets} customer={getCustomerName} technician={getTechName}
             dueDate={getTicketDueDate} overdue={isTicketOverdue}
@@ -734,6 +737,11 @@ ${share ? '' : '<div class="toolbar no-print"><button type="button" onclick="win
             canDispatch={ticket => contracts.some(contract => contract.status === 'active' && contract.customerId === ticket.customerId)
                 && !ticket.visitId && !visits.some(visit => visit.ticketId === ticket.id)}
             onDelete={hasPermission('delete_records') ? ticket => deleteTicket(ticket.id) : undefined}
+            onSharePdf={ticket => {
+                const customer = customers.find(item => item.id === ticket.customerId);
+                setShareDocumentSource(undefined);
+                setSharePreview({ type: 'ticket', html: buildTicketPrintHtml(ticket, false), number: ticket.number, phone: customer?.phone, name: customer?.fullName });
+            }}
             onPrint={handlePrintTicket} onShare={ticket => void handleShareTicket(ticket)} />
     );
 
@@ -838,16 +846,16 @@ ${share ? '' : '<div class="toolbar no-print"><button type="button" onclick="win
                     className="fixed inset-0 z-[10000] m-0 flex h-full max-h-none w-full max-w-none items-center justify-center bg-slate-900/60 p-3">
                     <section className="flex h-[90dvh] w-full max-w-4xl flex-col rounded-xl bg-white p-3 shadow-xl">
                         <header className="flex flex-wrap items-center justify-between gap-2 pb-3">
-                            <h2 id="maintenance-share-title" className="font-bold">عقد الصيانة {sharePreview.number}</h2>
-                            {shareDocumentSource && <ShareButton sourceDocument={shareDocumentSource} elementId="maintenance-contract-pdf"
-                                fileName={`عقد_صيانة_${sharePreview.number}`} documentTitle={`عقد الصيانة رقم ${sharePreview.number}`}
-                                recipientPhone={sharePreview.phone} recipientName={sharePreview.name} documentType="contract" />}
+                            <h2 id="maintenance-share-title" className="font-bold">{previewTitle} {sharePreview.number}</h2>
+                            {shareDocumentSource && <ShareButton sourceDocument={shareDocumentSource} elementId={previewElementId}
+                                fileName={`${previewTitle.replace(' ', '_')}_${sharePreview.number}`} documentTitle={`${previewTitle} رقم ${sharePreview.number}`}
+                                recipientPhone={sharePreview.phone} recipientName={sharePreview.name} documentType={sharePreview.type} />}
                             <button type="button" autoFocus onClick={() => setSharePreview(null)} className="rounded-lg border px-3 py-2 text-sm">إغلاق</button>
                         </header>
-                        <iframe title="معاينة عقد الصيانة" sandbox="allow-same-origin" srcDoc={sharePreview.html}
+                        <iframe title={`معاينة ${previewTitle}`} sandbox="allow-same-origin" srcDoc={sharePreview.html}
                             onLoad={event => {
                                 const source = event.currentTarget.contentDocument;
-                                if (source?.getElementById('maintenance-contract-pdf')) setShareDocumentSource(source);
+                                if (source?.getElementById(previewElementId)) setShareDocumentSource(source);
                             }} className="min-h-0 w-full flex-1 rounded-lg border" />
                     </section>
                 </dialog>, document.body)}

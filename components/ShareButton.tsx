@@ -11,7 +11,7 @@ interface ShareButtonProps {
     documentTitle?: string;    // عنوان المستند
     recipientPhone?: string;   // رقم الهاتف (اختياري)
     recipientName?: string;    // اسم المستلم للرسالة
-    documentType?: 'quote' | 'invoice' | 'receipt' | 'contract';
+    documentType?: 'quote' | 'invoice' | 'receipt' | 'contract' | 'ticket';
     className?: string;
 }
 
@@ -20,6 +20,7 @@ const DOC_LABELS: Record<string, string> = {
     invoice: 'الفاتورة',
     receipt: 'سند القبض',
     contract: 'العقد',
+    ticket: 'التذكرة',
 };
 
 const DOC_MESSAGES: Record<string, (name: string, title: string) => string> = {
@@ -29,6 +30,7 @@ const DOC_MESSAGES: Record<string, (name: string, title: string) => string> = {
         `🏢 *جيلكو للمصاعد*\n\nالسلام عليكم ${name ? `${name} ` : ''}☀️\n\nيُرجى مراجعة ${title} وإفادتنا بأي ملاحظة.\n\n📞 للتواصل: شركة جيلكو للمصاعد`,
     receipt: (name, title) =>
         `🏢 *جيلكو للمصاعد*\n\nالسلام عليكم ${name ? `${name} ` : ''}☀️\n\nيُرجى مراجعة ${title}.\n\nشكراً لثقتكم بنا 🙏\n\n📞 للتواصل: شركة جيلكو للمصاعد`,
+    ticket: (name, title) => `السلام عليكم ${name}، مرفق ${title}.`,
     contract: (name, title) =>
         `🏢 *جيلكو للمصاعد*\n\nالسلام عليكم ${name ? `${name} ` : ''}☀️\n\nيُرجى مراجعة ${title} والإفادة.\n\n📞 للتواصل: شركة جيلكو للمصاعد`,
 };
