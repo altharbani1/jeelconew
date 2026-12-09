@@ -16,7 +16,7 @@ const priorities: Record<TicketPriority, { label: string; rank: number; style: s
     low: { label: 'منخفضة', rank: 3, style: 'bg-slate-100 text-slate-800' },
 };
 
-type Queue = 'active' | 'unassigned' | 'overdue' | 'resolved' | 'all';
+type Queue = 'active' | 'unassigned' | 'response_overdue' | 'overdue' | 'resolved' | 'all';
 
 interface Props {
     tickets: MaintenanceTicket[];
@@ -24,6 +24,7 @@ interface Props {
     technician: (id?: string) => string;
     dueDate: (ticket: MaintenanceTicket) => string;
     overdue: (ticket: MaintenanceTicket) => boolean;
+    responseOverdue: (ticket: MaintenanceTicket) => boolean;
     onCreate?: () => void;
     onEdit?: (ticket: MaintenanceTicket) => void;
     onDispatch?: (ticket: MaintenanceTicket) => void;
@@ -34,16 +35,18 @@ interface Props {
     onShare: (ticket: MaintenanceTicket) => void;
 }
 
-export function MaintenanceTicketQueue({ tickets, customer, technician, dueDate, overdue, onCreate, onEdit, onDispatch, canDispatch, onDelete, onPrint, onShare, onSharePdf }: Props) {
+export function MaintenanceTicketQueue({ tickets, customer, technician, dueDate, overdue, responseOverdue, onCreate, onEdit, onDispatch, canDispatch, onDelete, onPrint, onShare, onSharePdf }: Props) {
     const [queue, setQueue] = useState<Queue>('active');
     const [query, setQuery] = useState('');
     const [priority, setPriority] = useState('all');
     const [status, setStatus] = useState('all');
     const [feedback, setFeedback] = useState('');
     const [deleting, setDeleting] = useState<string>();
+    const [viewing, setViewing] = useState<MaintenanceTicket>();
     const queues: { key: Queue; label: string; matches: (ticket: MaintenanceTicket) => boolean }[] = [
         { key: 'active', label: 'نشطة', matches: isActiveTicket },
         { key: 'unassigned', label: 'بلا فني', matches: ticket => isActiveTicket(ticket) && !ticket.technicianId },
+        { key: 'response_overdue', label: 'تجاوزت موعد الاستجابة', matches: responseOverdue },
         { key: 'overdue', label: 'تجاوزت موعد الحل', matches: overdue },
         { key: 'resolved', label: 'بانتظار الإغلاق', matches: ticket => ticket.status === 'resolved' },
         { key: 'all', label: 'جميع التذاكر', matches: () => true },
@@ -95,8 +98,9 @@ export function MaintenanceTicketQueue({ tickets, customer, technician, dueDate,
                         <div><h3 className="break-words font-bold text-slate-900">{customer(ticket.customerId)}</h3><p className="break-words text-sm text-slate-600">{ticket.elevatorLocation}</p></div>
                         <p className="line-clamp-3 break-words text-sm text-slate-700">{ticket.description}</p>
                         <dl className="grid grid-cols-2 gap-2 text-sm"><div><dt className="text-xs text-slate-600">الفني</dt><dd className="break-words font-bold">{technician(ticket.technicianId)}</dd></div><div><dt className="text-xs text-slate-600">موعد الحل</dt><dd className={overdue(ticket) ? 'font-bold text-red-800' : 'font-bold'}>{dueDate(ticket) || 'غير محدد'}{overdue(ticket) && ' · متجاوز'}</dd></div></dl>
+                        {responseOverdue(ticket) && <p className="rounded-md bg-red-50 px-3 py-2 text-sm font-bold text-red-800">تجاوزت التذكرة موعد الاستجابة ولم يُسجل رد عليها</p>}
                         <div className="mt-auto flex flex-wrap gap-2 border-t border-slate-100 pt-3">
-                            {onEdit && <button type="button" onClick={() => onEdit(ticket)} className={actionClass}>فتح التذكرة</button>}
+                            <button type="button" onClick={() => onEdit ? onEdit(ticket) : setViewing(ticket)} className={actionClass}>{onEdit ? 'فتح التذكرة' : 'عرض التفاصيل'}</button>
                             {onDispatch && isActiveTicket(ticket) && canDispatch(ticket) && <button type="button" onClick={() => onDispatch(ticket)} className={actionClass}><CalendarPlus size={16} /> جدولة زيارة</button>}
                             <button type="button" onClick={() => onPrint(ticket)} className={actionClass} aria-label="طباعة التذكرة"><Printer size={16} /></button>
                             <button type="button" onClick={() => onShare(ticket)} className={actionClass} aria-label="مشاركة التذكرة"><Share2 size={16} /></button>
@@ -106,6 +110,21 @@ export function MaintenanceTicketQueue({ tickets, customer, technician, dueDate,
                     </li>;
                 })}
             </ul>
+            {viewing && <div role="presentation" className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-3" onMouseDown={event => { if (event.target === event.currentTarget) setViewing(undefined); }}>
+                <section role="dialog" aria-modal="true" aria-labelledby="ticket-readonly-title" dir="rtl" className="max-h-[90dvh] w-full max-w-2xl overflow-y-auto rounded-xl bg-white p-5 shadow-xl">
+                    <header className="mb-4 flex items-center justify-between gap-3"><h2 id="ticket-readonly-title" className="text-lg font-black">تفاصيل التذكرة {viewing.number}</h2><button type="button" className={actionClass} onClick={() => setViewing(undefined)}>إغلاق</button></header>
+                    <dl className="grid gap-3 sm:grid-cols-2">
+                        <div><dt className="text-xs text-slate-500">العميل</dt><dd className="font-bold">{customer(viewing.customerId)}</dd></div>
+                        <div><dt className="text-xs text-slate-500">الموقع / الأصل</dt><dd className="font-bold">{viewing.elevatorLocation}{viewing.elevatorNumber ? ` · ${viewing.elevatorNumber}` : ''}</dd></div>
+                        <div><dt className="text-xs text-slate-500">الحالة والأولوية</dt><dd className="font-bold">{ticketStatusLabels[viewing.status] || viewing.status} · {priorities[viewing.priority]?.label || 'غير محددة'}</dd></div>
+                        <div><dt className="text-xs text-slate-500">الفني المسؤول</dt><dd className="font-bold">{technician(viewing.technicianId)}</dd></div>
+                        <div><dt className="text-xs text-slate-500">موعد الحل</dt><dd className="font-bold">{dueDate(viewing) || 'غير محدد'}</dd></div>
+                        <div><dt className="text-xs text-slate-500">تاريخ البلاغ</dt><dd className="font-bold">{viewing.reportedDate}</dd></div>
+                        <div className="sm:col-span-2"><dt className="text-xs text-slate-500">وصف البلاغ</dt><dd className="whitespace-pre-wrap font-bold">{viewing.description}</dd></div>
+                        {viewing.resolution && <div className="sm:col-span-2"><dt className="text-xs text-slate-500">الحل المنفذ</dt><dd className="whitespace-pre-wrap font-bold">{viewing.resolution}</dd></div>}
+                    </dl>
+                </section>
+            </div>}
         </section>
     );
 }

@@ -512,6 +512,9 @@ ${share ? '' : '<div class="toolbar no-print"><button type="button" onclick="win
     const getTicketDueDate = (ticket: MaintenanceTicket) => ticket.slaResolutionDueDate || ticket.slaDueDate || (ticket.reportedDate ? ticketSlaDueDate(ticket.reportedDate, ticket.priority) : '');
     const isTicketOverdue = (ticket: MaintenanceTicket) =>
         Boolean(getTicketDueDate(ticket) && getTicketDueDate(ticket).slice(0, 10) < today && !['resolved', 'closed', 'cancelled'].includes(ticket.status));
+    const isResponseOverdue = (ticket: MaintenanceTicket) =>
+        Boolean(ticket.slaResponseDueDate && !ticket.firstResponseAt && isActiveTicket(ticket)
+            && Date.parse(ticket.slaResponseDueDate) < Date.now());
 
     const ticketStatusLabel = (status: TicketStatus) => ticketStatusLabels[status] || status;
 
@@ -727,7 +730,7 @@ ${share ? '' : '<div class="toolbar no-print"><button type="button" onclick="win
 
     const renderTickets = () => (
         <MaintenanceTicketQueue tickets={tickets} customer={getCustomerName} technician={getTechName}
-            dueDate={getTicketDueDate} overdue={isTicketOverdue}
+            dueDate={getTicketDueDate} overdue={isTicketOverdue} responseOverdue={isResponseOverdue}
             onCreate={hasPermission('manage_maintenance_tickets') ? openNewTicket : undefined}
             onEdit={hasPermission('manage_maintenance_tickets') ? openExistingTicket : undefined}
             onDispatch={canLinkWork ? ticket => {
