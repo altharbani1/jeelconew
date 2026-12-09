@@ -523,18 +523,91 @@ ${share ? '' : '<div class="toolbar no-print"><button type="button" onclick="win
         .replace(/"/g, '&quot;').replace(/'/g, '&#039;');
 
     const buildTicketPrintHtml = (ticket: MaintenanceTicket, printOnLoad = true) => {
-        const customer = customers.find(c => c.id === ticket.customerId);
+        const customer = customers.find(item => item.id === ticket.customerId);
         const events = getTicketEvents(ticket.id);
+        const priorityLabels: Record<TicketPriority, string> = { critical: 'حرجة', high: 'مرتفعة', medium: 'متوسطة', low: 'منخفضة' };
+        const field = (label: string, value?: string, ltr = false) =>
+            `<div class="field"><dt>${escapeHtml(label)}</dt><dd dir="${ltr ? 'ltr' : 'auto'}">${escapeHtml(value || 'غير محدد')}</dd></div>`;
+        const dateTime = (date: string | Date) => new Date(date).toLocaleString('ar-SA', { calendar: 'gregory', timeZone: 'Asia/Riyadh' });
         const eventRows = events.length
-            ? events.map(event => `<li><strong>${escapeHtml(event.description)}</strong><span>${escapeHtml(new Date(event.createdAt).toLocaleString('ar-SA'))}</span></li>`).join('')
+            ? events.map(event => `<li><strong>${escapeHtml(event.description)}</strong><span>${escapeHtml(dateTime(event.createdAt))}</span></li>`).join('')
             : '<li>لا توجد أحداث مسجلة</li>';
-        return `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>تذكرة عطل ${escapeHtml(ticket.number)}</title>
-        <style>@page{size:A4;margin:14mm}*{box-sizing:border-box}body{font-family:Arial,"Tahoma",sans-serif;color:#172033;margin:0;line-height:1.7}.page{max-width:780px;margin:auto}.header{display:flex;justify-content:space-between;gap:20px;border-bottom:4px solid #b91c1c;padding-bottom:18px}.brand{font-size:22px;font-weight:800;color:#173b5c}.title{font-size:25px;font-weight:800;color:#b91c1c}.muted{color:#64748b;font-size:12px}.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:20px}.card{border:1px solid #dbe2ea;border-radius:10px;padding:14px;background:#f8fafc}.label{color:#64748b;font-size:11px;font-weight:700}.value{font-weight:700;white-space:pre-wrap}.description{margin-top:14px;border:1px solid #dbe2ea;border-radius:10px;padding:14px;min-height:90px}.section{margin-top:22px}.section h2{font-size:16px;border-bottom:2px solid #e2e8f0;padding-bottom:6px}.events{list-style:none;padding:0;margin:0}.events li{display:flex;justify-content:space-between;gap:16px;border-bottom:1px solid #edf2f7;padding:7px 0;font-size:12px}.footer{margin-top:35px;border-top:1px solid #cbd5e1;padding-top:10px;display:flex;justify-content:space-between;color:#64748b;font-size:11px}@media print{.no-print{display:none}}</style></head><body><main class="page" id="maintenance-ticket-pdf">
-        <header class="header"><div><div class="title">تذكرة بلاغ عطل</div><div class="muted">رقم التذكرة: ${escapeHtml(ticket.number)}</div></div><div class="brand">شركة جيلكو للمصاعد<div class="muted">نظام إدارة الصيانة</div></div></header>
-        <section class="grid"><div class="card"><div class="label">العميل</div><div class="value">${escapeHtml(customer?.fullName || 'غير محدد')}</div><div class="muted">${escapeHtml(customer?.phone || '')}</div></div><div class="card"><div class="label">الموقع / الأصل</div><div class="value">${escapeHtml(ticket.elevatorLocation)}</div><div class="muted">${escapeHtml(ticket.elevatorNumber || ticket.assetId || 'غير محدد')}</div></div><div class="card"><div class="label">الأولوية والحالة</div><div class="value">${escapeHtml(ticket.priority === 'critical' ? 'حرج' : ticket.priority === 'high' ? 'مرتفع' : ticket.priority === 'medium' ? 'متوسط' : 'منخفض')} · ${escapeHtml(ticketStatusLabel(ticket.status))}</div></div><div class="card"><div class="label">الفني المسؤول</div><div class="value">${escapeHtml(getTechName(ticket.technicianId))}</div><div class="muted">تاريخ البلاغ: ${escapeHtml(ticket.reportedDate)}</div></div><div class="card"><div class="label">موعد استجابة SLA</div><div class="value">${escapeHtml(ticket.slaResponseDueDate || 'غير محدد')}</div></div><div class="card"><div class="label">موعد حل SLA</div><div class="value">${escapeHtml(getTicketDueDate(ticket))}</div></div></section>
-        <section class="description"><div class="label">وصف العطل</div><div class="value">${escapeHtml(ticket.description)}</div></section>
-        ${ticket.rootCause || ticket.resolution ? `<section class="grid"><div class="card"><div class="label">السبب الجذري</div><div class="value">${escapeHtml(ticket.rootCause || 'لم يحدد بعد')}</div></div><div class="card"><div class="label">الحل / الإجراء المنفذ</div><div class="value">${escapeHtml(ticket.resolution || 'لم يحدد بعد')}</div></div></section>` : ''}
-        <section class="section"><h2>سجل حالة التذكرة</h2><ul class="events">${eventRows}</ul></section><footer class="footer"><span>طُبع بواسطة نظام جيلكو</span><span>${escapeHtml(new Date().toLocaleString('ar-SA'))}</span></footer></main>${printOnLoad ? '<script>window.onload=function(){window.print();};<\/script>' : ''}</body></html>`;
+
+        return `<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>تذكرة صيانة ${escapeHtml(ticket.number)}</title>
+<style>
+    @page { size: A4; margin: 12mm; }
+    * { box-sizing: border-box; }
+    body { margin: 0; color: #172b3e; background: #eef2f6; font: 14px/1.65 Arial, Tahoma, sans-serif; }
+    .sheet { max-width: 210mm; margin: 0 auto; padding: clamp(14px, 4vw, 34px); background: white; overflow-wrap: anywhere; }
+    .masthead { display: flex; flex-wrap: wrap; align-items: start; justify-content: space-between; gap: 12px; padding: 16px; border-top: 5px solid #1a4263; background: #edf4f9; }
+    .brand { font-size: 17px; font-weight: 700; }
+    h1 { margin: 4px 0 0; font-size: 26px; line-height: 1.35; }
+    .reference { color: #314c64; font-size: 12px; }
+    .reference bdi { display: block; font-size: 15px; font-weight: 700; }
+    section { margin-top: 16px; }
+    h2 { color: #1a4263; font-size: 15px; margin: 0 0 7px; padding-bottom: 4px; border-bottom: 1px solid #a7bfd2; break-after: avoid; }
+    .fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); margin: 0; border: 1px solid #d5e1eb; gap: 1px; background: #d5e1eb; }
+    .field { background: #f8fafc; padding: 7px 10px; }
+    dt { font-size: 12px; color: #41596e; }
+    dd { margin: 0; font-weight: 700; text-align: right; }
+    .prose { margin: 0; white-space: pre-wrap; }
+    h3 { font-size: 13px; margin: 7px 0 2px; break-after: avoid; }
+    .events { margin: 0; padding: 0; list-style: none; }
+    .events li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 16px; align-items: baseline; padding: 6px 0; border-bottom: 1px solid #e2eaf1; }
+    .events span, footer { color: #41596e; font-size: 12px; }
+    footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; padding-top: 8px; margin-top: 18px; border-top: 2px solid #1a4263; }
+    @media screen and (max-width: 350px) { .fields { grid-template-columns: 1fr; } }
+    @media print {
+        body { background: white; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+        .sheet { padding: 0; }
+        .masthead, .field, footer { break-inside: avoid; }
+        p { orphans: 3; widows: 3; }
+    }
+</style>
+</head>
+<body>
+<main class="sheet" id="maintenance-ticket-pdf">
+    <header class="masthead">
+        <div><div class="brand">شركة جيلكو للمصاعد</div><h1>تذكرة بلاغ صيانة</h1></div>
+        <div class="reference">رقم التذكرة<bdi dir="ltr">${escapeHtml(ticket.number)}</bdi></div>
+    </header>
+    <section>
+        <h2>بيانات العميل والموقع</h2>
+        <dl class="fields">
+            ${field('اسم العميل', customer?.fullName)}
+            ${field('جوال العميل', customer?.phone, true)}
+            ${field('موقع المصعد', ticket.elevatorLocation)}
+            ${field('رقم المصعد / الأصل', ticket.elevatorNumber || ticket.assetId, true)}
+        </dl>
+    </section>
+    <section>
+        <h2>متابعة البلاغ</h2>
+        <dl class="fields">
+            ${field('الحالة', ticketStatusLabel(ticket.status))}
+            ${field('الأولوية', priorityLabels[ticket.priority])}
+            ${field('الفني المسؤول', getTechName(ticket.technicianId))}
+            ${field('تاريخ البلاغ', ticket.reportedDate, true)}
+            ${field('الموعد المستهدف للاستجابة', ticket.slaResponseDueDate, true)}
+            ${field('الموعد المستهدف للحل', getTicketDueDate(ticket), true)}
+        </dl>
+    </section>
+    <section><h2>وصف البلاغ</h2><p class="prose">${escapeHtml(ticket.description)}</p></section>
+    ${ticket.rootCause || ticket.resolution ? `<section>
+        <h2>التشخيص والإجراء</h2>
+        ${ticket.rootCause ? `<h3>السبب الجذري</h3><p class="prose">${escapeHtml(ticket.rootCause)}</p>` : ''}
+        ${ticket.resolution ? `<h3>الحل المنفذ</h3><p class="prose">${escapeHtml(ticket.resolution)}</p>` : ''}
+    </section>` : ''}
+    <section><h2>سجل حالة التذكرة</h2><ul class="events">${eventRows}</ul></section>
+    <footer><span>نظام إدارة الصيانة · جيلكو للمصاعد</span><span>وقت الإصدار: ${escapeHtml(dateTime(new Date()))}</span></footer>
+</main>
+${printOnLoad ? '<script>window.addEventListener("load", function () { window.print(); });<\/script>' : ''}
+</body>
+</html>`;
     };
 
     const handlePrintTicket = (ticket: MaintenanceTicket) => {
