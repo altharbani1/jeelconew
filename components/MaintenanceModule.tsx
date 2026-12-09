@@ -50,7 +50,7 @@ const addDays = (date: string, days: number) => {
 const ticketSlaDueDate = (reportedDate: string, priority: TicketPriority) => addDays(reportedDate, SLA_DAYS[priority] ?? SLA_DAYS.medium);
 
 export const MaintenanceModule: React.FC = () => {
-    const { assets, saveAsset, contracts, tickets, visits, addContract, updateContract, deleteContract, saveLinkedTicket, deleteTicket, updateVisit, saveLinkedVisit, getTicketEvents } = useMaintenance();
+    const { assets, saveAsset, contracts, tickets, visits, addContract, updateContract, deleteContract, saveLinkedTicket, deleteTicket, saveLinkedVisit, getTicketEvents } = useMaintenance();
     const { warranties } = useProject();
     const { config } = useData();
     const { customers = [] } = useSales();
@@ -83,9 +83,8 @@ export const MaintenanceModule: React.FC = () => {
     const [visitStatusFilter, setVisitStatusFilter] = useState<'all' | VisitStatus>('all');
     const [visitWorkOrderFilter, setVisitWorkOrderFilter] = useState<'all' | NonNullable<MaintenanceVisit['workOrderStatus']>>('all');
     const [visitRange, setVisitRange] = useState<'all' | 'today' | 'overdue' | 'upcoming'>('all');
-    const [visitFeedback, setVisitFeedback] = useState('');
-    const [visitUpdating, setVisitUpdating] = useState<string | null>(null);
     const [visitContractFilter, setVisitContractFilter] = useState('');
+    const [visitTechnicianFilter, setVisitTechnicianFilter] = useState('all');
     const [showVisitCreator, setShowVisitCreator] = useState(false);
     const visitDraftId = useRef('');
     const savingVisitRef = useRef(false);
@@ -454,6 +453,30 @@ ${share ? '' : '<div class="toolbar no-print"><button type="button" onclick="win
             setVisitSaveError('حدد وقت نهاية بعد وقت البداية.');
             return;
         }
+        const previous = visits.find(item => item.id === currentVisit.id);
+        const status = currentVisit.status || 'pending';
+        const result = currentVisit.workOrderResult?.trim();
+        const rescheduleReason = currentVisit.rescheduleReason?.trim();
+        const scheduleChanged = previous && (previous.scheduledDate !== currentVisit.scheduledDate
+            || (previous.startTime || '') !== (currentVisit.startTime || '')
+            || (previous.endTime || '') !== (currentVisit.endTime || ''));
+        if (status === 'rescheduled' && (!previous || previous.status !== status || scheduleChanged || rescheduleReason !== previous.rescheduleReason)) {
+            if (!scheduleChanged || !rescheduleReason) {
+                setVisitSaveError('أدخل موعدًا بديلًا وسبب التأجيل قبل الحفظ.');
+                return;
+            }
+        }
+        if (status === 'completed' && !result && (previous?.status !== 'completed' || previous.workOrderResult)) {
+            setVisitSaveError('سجّل نتيجة الزيارة قبل إكمال أمر العمل.');
+            return;
+        }
+        if (status === 'completed' && currentVisit.completedDate && currentVisit.completedDate > today) {
+            setVisitSaveError('تاريخ التنفيذ الفعلي لا يمكن أن يكون في المستقبل.');
+            return;
+        }
+        const draftWorkStatus = currentVisit.workOrderStatus;
+        const workOrderStatus = status === 'completed' ? 'completed' : status === 'cancelled' ? 'cancelled'
+            : draftWorkStatus === 'in_progress' || draftWorkStatus === 'on_hold' ? draftWorkStatus : 'not_started';
         if (!currentVisit.id && !visitDraftId.current) visitDraftId.current = `VISIT-${crypto.randomUUID()}`;
         const visit: MaintenanceVisit = {
             id: currentVisit.id || visitDraftId.current,
@@ -470,11 +493,12 @@ ${share ? '' : '<div class="toolbar no-print"><button type="button" onclick="win
             priority: currentVisit.priority || (currentVisit.ticketId ? 'high' : 'medium'),
             technicianId: currentVisit.technicianId,
             ticketId: currentVisit.ticketId,
-            workOrderStatus: currentVisit.workOrderStatus || 'not_started',
+            workOrderStatus,
             workOrderNotes: currentVisit.workOrderNotes?.trim() || undefined,
-            rescheduleReason: currentVisit.rescheduleReason?.trim() || undefined,
-            status: (currentVisit.status || 'pending') as VisitStatus,
-            completedDate: currentVisit.status === 'completed' ? currentVisit.completedDate || today : undefined,
+            workOrderResult: result || undefined,
+            rescheduleReason: rescheduleReason || undefined,
+            status,
+            completedDate: status === 'completed' ? currentVisit.completedDate || today : undefined,
             notes: currentVisit.notes?.trim() || undefined
         };
         savingVisitRef.current = true;
@@ -495,6 +519,9 @@ ${share ? '' : '<div class="toolbar no-print"><button type="button" onclick="win
     };
 
     const getCustomerName = (id: string) => customers.find(c => c.id === id)?.fullName || 'عميل غير معروف';
+    const linkedVisitResult = currentTicket.id
+        ? visits.find(visit => visit.id === currentTicket.visitId || visit.ticketId === currentTicket.id)?.workOrderResult
+        : undefined;
     const visitTicket = tickets.find(ticket => ticket.id === currentVisit.ticketId);
     const visitContract = contracts.find(contract => contract.id === currentVisit.contractId);
     const visitContracts = contracts.filter(contract =>
@@ -843,9 +870,13 @@ ${printOnLoad ? '<script>window.addEventListener("load", function () { window.pr
     const renderVisits = () => {
         const query = searchTerm.trim().toLowerCase();
         const today = riyadhDate();
+        const linkedTickets = new Map<string, MaintenanceTicket>(tickets.map(ticket => [ticket.id, ticket]));
+        const technicianIds = [...new Set<string>(visits.flatMap(visit => visit.technicianId ? [visit.technicianId] : []))]
+            .sort((first, second) => getTechName(first).localeCompare(getTechName(second), 'ar'));
         const scheduled = (visit: MaintenanceVisit) => visit.status === 'pending' || visit.status === 'rescheduled';
         const filteredVisits = visits
             .filter(visit => !visitContractFilter || visit.contractId === visitContractFilter)
+            .filter(visit => visitTechnicianFilter === 'all' || (visit.technicianId || 'unassigned') === visitTechnicianFilter)
             .filter(visit => visitRange === 'all'
                 || (visitRange === 'today' && scheduled(visit) && visit.scheduledDate === today)
                 || (visitRange === 'overdue' && scheduled(visit) && visit.scheduledDate < today)
@@ -854,7 +885,8 @@ ${printOnLoad ? '<script>window.addEventListener("load", function () { window.pr
             .filter(visit => visitWorkOrderFilter === 'all' || visit.workOrderStatus === visitWorkOrderFilter)
             .filter(visit => {
                 const contract = contracts.find(item => item.id === visit.contractId);
-                const haystack = `${contract?.number || ''} ${getCustomerName(contract?.customerId || '')} ${getTechName(visit.technicianId)} ${visit.location || ''} ${visit.assetId || ''} ${visit.notes || ''}`.toLowerCase();
+                const ticketNumber = visit.ticketId ? linkedTickets.get(visit.ticketId)?.number : '';
+                const haystack = `${contract?.number || ''} ${getCustomerName(contract?.customerId || '')} ${getTechName(visit.technicianId)} ${visit.location || ''} ${visit.assetId || ''} ${visit.notes || ''} ${ticketNumber || ''}`.toLowerCase();
                 return !query || haystack.includes(query) || visit.scheduledDate.includes(query);
             })
             .sort((a, b) => a.scheduledDate.localeCompare(b.scheduledDate) || (a.startTime || '').localeCompare(b.startTime || ''));
@@ -877,37 +909,54 @@ ${printOnLoad ? '<script>window.addEventListener("load", function () { window.pr
                         العقد {contracts.find(contract => contract.id === visitContractFilter)?.number || 'المحدد'}
                         <button type="button" onClick={() => setVisitContractFilter('')} className="min-h-10 rounded-lg border border-slate-200 bg-white px-3 text-jilco-700">عرض كل العقود</button>
                     </p>}
-                    <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_auto_auto]">
-                        <div className="relative flex-1 max-w-md"><Search className="absolute right-3 top-2.5 text-gray-400" size={18} /><input title="بحث المواعيد" type="search" placeholder="بحث بالعقد أو العميل أو الفني..." value={searchTerm} onChange={e => setSearchTerm(e.target.value)} className="w-full pr-10 pl-4 py-2 border border-gray-200 rounded-lg text-sm outline-none focus:ring-2 focus:ring-purple-500" /></div>
+                    <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_auto_auto_auto]">
+                        <div className="relative flex-1 max-w-md"><Search className="absolute right-3 top-2.5 text-gray-400" size={18} /><input title="بحث المواعيد" type="search" placeholder="بحث بالعقد أو العميل أو رقم التذكرة" value={searchTerm} onChange={e => setSearchTerm(e.target.value)} className="w-full pr-10 pl-4 py-2 border border-gray-200 rounded-lg text-sm outline-none focus:ring-2 focus:ring-purple-500" /></div>
                         <select title="تصفية حالة الموعد" value={visitStatusFilter} onChange={e => setVisitStatusFilter(e.target.value as 'all' | VisitStatus)} className="p-2 border border-gray-200 rounded-lg text-sm font-bold"><option value="all">كل الحالات</option><option value="pending">مجدولة</option><option value="completed">مكتملة</option><option value="rescheduled">مؤجلة</option><option value="missed">فائتة</option><option value="cancelled">ملغاة</option></select><select title="تصفية حالة أمر العمل" value={visitWorkOrderFilter} onChange={e => setVisitWorkOrderFilter(e.target.value as typeof visitWorkOrderFilter)} className="p-2 border border-gray-200 rounded-lg text-sm font-bold"><option value="all">كل أوامر العمل</option><option value="not_started">لم يبدأ</option><option value="in_progress">قيد التنفيذ</option><option value="on_hold">معلق</option><option value="completed">مكتمل</option><option value="cancelled">ملغى</option></select>
+                        <select aria-label="تصفية حسب الفني" value={visitTechnicianFilter} onChange={event => setVisitTechnicianFilter(event.target.value)} className="rounded-lg border border-gray-200 p-2 text-sm font-bold">
+                            <option value="all">كل الفنيين</option>
+                            <option value="unassigned">بلا فني</option>
+                            {technicianIds.map(id => <option key={id} value={id}>{getTechName(id)}</option>)}
+                        </select>
                     </div>
                     <p className="text-xs font-bold text-slate-600" role="status">{filteredVisits.length} موعد</p>
-                    {visitFeedback && <p role="alert" className="text-sm font-bold text-rose-800">{visitFeedback}</p>}
                 </div>
                 <div className="p-4 grid gap-3">
                     {filteredVisits.map(visit => {
                         const contract = contracts.find(item => item.id === visit.contractId);
+                        const ticket = visit.ticketId ? linkedTickets.get(visit.ticketId) : undefined;
                         return <div key={visit.id} className="grid grid-cols-1 items-center gap-3 rounded-xl border border-slate-200 p-4 transition-colors hover:border-slate-400 sm:grid-cols-2 xl:grid-cols-[1.5fr_1fr_1fr_1fr_auto]">
-                            <div><div className="flex items-center gap-2 font-black text-jilco-900"><CalendarDays size={18} className="text-purple-600" />{visit.scheduledDate}{visit.startTime && <span className="text-xs text-gray-500">{visit.startTime} - {visit.endTime}</span>}<span className={`px-2 py-1 rounded-full text-[10px] ${statusClasses[visit.status]}`}>{statusLabels[visit.status]}</span></div><p className="text-xs text-gray-500 mt-2">{contract?.number || 'عقد غير معروف'} · {getCustomerName(contract?.customerId || '')} · {visit.workOrderStatus === 'in_progress' ? 'أمر العمل قيد التنفيذ' : visit.workOrderStatus === 'completed' ? 'أمر العمل مكتمل' : ''}</p></div>
+                            <div><div className="flex items-center gap-2 font-black text-jilco-900"><CalendarDays size={18} className="text-purple-600" />{visit.scheduledDate}{visit.startTime && visit.endTime
+                                ? <span dir="ltr" className="text-xs text-gray-500">{visit.startTime} – {visit.endTime}</span>
+                                : <span className="rounded bg-amber-50 px-2 py-1 text-xs text-amber-800">الوقت غير محدد</span>}<span className={`px-2 py-1 rounded-full text-[10px] ${statusClasses[visit.status]}`}>{statusLabels[visit.status]}</span></div><p className="text-xs text-gray-500 mt-2">{contract?.number || 'عقد غير معروف'} · {getCustomerName(contract?.customerId || '')} · {visit.workOrderStatus === 'in_progress' ? 'أمر العمل قيد التنفيذ' : visit.workOrderStatus === 'completed' ? 'أمر العمل مكتمل' : ''}</p>
+                                {ticket && (hasPermission('manage_maintenance_tickets')
+                                    ? <button type="button" onClick={() => openExistingTicket(ticket)} className="mt-1 min-h-10 text-sm font-bold text-jilco-700 underline">فتح التذكرة <bdi>{ticket.number}</bdi></button>
+                                    : <p className="mt-2 text-xs font-semibold text-slate-700">التذكرة <bdi>{ticket.number}</bdi></p>)}
+                            </div>
                             <div className="text-sm flex items-center gap-2 text-gray-600"><UserRound size={15} />{getTechName(visit.technicianId)}</div>
                             <div className="text-sm flex items-center gap-2 text-gray-500"><Clock size={15} /><span>{workOrderLabels[visit.workOrderStatus || 'not_started']}<br /><span className="text-[11px]">{visit.completedDate ? `التنفيذ: ${visit.completedDate}` : `المدة: ${visit.plannedDurationMinutes || 60} دقيقة`}</span></span></div>
                             <div className="text-xs text-gray-500">{visit.assetId || visit.location || 'الموقع غير محدد'}</div>
                             {canManageSchedule && <div className="flex flex-wrap gap-1 xl:justify-end">
                                 <button type="button" title="تعديل الموعد" onClick={() => { setVisitSaveError(''); setCurrentVisit(visit); setShowVisitCreator(true); }} className="min-h-11 min-w-11 rounded-lg p-2 text-blue-700 hover:bg-blue-50"><Edit size={16} className="mx-auto" /></button>
-                                <select title="تحديث حالة الموعد" disabled={visitUpdating !== null} value={visit.status} onChange={async event => {
-                                    const status = event.target.value as VisitStatus;
-                                    setVisitFeedback('');
-                                    setVisitUpdating(visit.id);
-                                    try {
-                                        await updateVisit(visit.id, { status, completedDate: status === 'completed' ? today : visit.completedDate });
-                                    } catch (error) {
-                                        setVisitFeedback(error instanceof Error ? error.message : 'تعذر تحديث الموعد. حاول مرة أخرى.');
-                                    } finally {
-                                        setVisitUpdating(null);
-                                    }
-                                }} className={`min-h-11 rounded-lg border-0 px-2 text-xs font-bold ${statusClasses[visit.status]}`}>
-                                    {Object.entries(statusLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-                                </select>
+                                {(['pending', 'rescheduled'] as VisitStatus[]).includes(visit.status) && (
+                                    <select aria-label="إجراءات أمر العمل" value="" onChange={event => {
+                                        const action = event.target.value;
+                                        if (!action) return;
+                                        const changes: Partial<MaintenanceVisit> =
+                                            action === 'start' ? { workOrderStatus: 'in_progress' } :
+                                            action === 'complete' ? { status: 'completed', workOrderStatus: 'completed' } :
+                                            action === 'reschedule' ? { status: 'rescheduled', rescheduleReason: undefined } :
+                                            { status: 'cancelled', workOrderStatus: 'cancelled' };
+                                        setVisitSaveError('');
+                                        setCurrentVisit({ ...visit, ...changes });
+                                        setShowVisitCreator(true);
+                                    }} className="min-h-11 rounded-lg border border-slate-200 px-2 text-xs font-bold">
+                                        <option value="">إجراءات أمر العمل</option>
+                                        {visit.workOrderStatus !== 'in_progress' && <option value="start">بدء العمل</option>}
+                                        <option value="complete">إكمال الزيارة</option>
+                                        <option value="reschedule">إعادة الجدولة</option>
+                                        <option value="cancel">إلغاء الزيارة</option>
+                                    </select>
+                                )}
                             </div>}
                         </div>;
                     })}
@@ -1139,6 +1188,10 @@ ${printOnLoad ? '<script>window.addEventListener("load", function () { window.pr
                                 </div>
 
                             </section>
+                        {linkedVisitResult && <section className="rounded-xl border border-slate-200 bg-white p-4">
+                                <h3 className="font-bold text-slate-800">نتيجة الزيارة المرتبطة</h3>
+                                <p className="mt-2 whitespace-pre-wrap break-words text-sm text-slate-700">{linkedVisitResult}</p>
+                            </section>}
                         </fieldset>
                         </div>
                         <div>{ticketError && <p role="alert" className="shrink-0 border-t border-red-200 bg-red-50 px-4 py-3 text-sm font-bold text-red-900">{ticketError}</p>}</div>
@@ -1166,10 +1219,23 @@ ${printOnLoad ? '<script>window.addEventListener("load", function () { window.pr
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4"><div><label htmlFor="maintenance-work-field-21" className="block text-xs font-bold text-gray-700 mb-1">وقت البداية</label><input id="maintenance-work-field-21" title="وقت بداية الموعد" type="time" value={currentVisit.startTime || ''} onChange={e => setCurrentVisit({ ...currentVisit, startTime: e.target.value })} className="w-full p-3 border rounded-xl font-bold" /></div><div><label htmlFor="maintenance-work-field-22" className="block text-xs font-bold text-gray-700 mb-1">وقت النهاية</label><input id="maintenance-work-field-22" title="وقت نهاية الموعد" type="time" value={currentVisit.endTime || ''} onChange={e => setCurrentVisit({ ...currentVisit, endTime: e.target.value })} className="w-full p-3 border rounded-xl font-bold" /></div></div>
                             <div><label htmlFor="maintenance-work-field-23" className="block text-xs font-bold text-gray-700 mb-1">الفني المسؤول</label><select id="maintenance-work-field-23" title="الفني المسؤول" value={currentVisit.technicianId || ''} onChange={e => setCurrentVisit({ ...currentVisit, technicianId: e.target.value })} className="w-full p-3 border rounded-xl font-bold"><option value="">-- لم يتم التعيين --</option>{technicians.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}</select></div>
                             <div><label htmlFor="maintenance-work-field-24" className="block text-xs font-bold text-gray-700 mb-1">ربط بتذكرة عطل</label><select disabled={!canLinkWork} id="maintenance-work-field-24" title="ربط الموعد بتذكرة" value={currentVisit.ticketId || ''} onChange={e => setCurrentVisit({ ...currentVisit, ticketId: e.target.value || undefined })} className="w-full p-3 border rounded-xl font-bold bg-red-50"><option value="">-- بدون تذكرة --</option>{visitTickets.map(t => <option key={t.id} value={t.id}>{t.number} · {getCustomerName(t.customerId)}</option>)}</select></div>
-                            <div><label htmlFor="maintenance-work-field-25" className="block text-xs font-bold text-gray-700 mb-1">حالة أمر العمل</label><select id="maintenance-work-field-25" title="حالة أمر العمل" value={currentVisit.workOrderStatus || 'not_started'} onChange={e => setCurrentVisit({ ...currentVisit, workOrderStatus: e.target.value as MaintenanceVisit['workOrderStatus'] })} className="w-full p-3 border rounded-xl font-bold"><option value="not_started">لم يبدأ</option><option value="in_progress">قيد التنفيذ</option><option value="on_hold">معلق</option><option value="completed">مكتمل</option><option value="cancelled">ملغى</option></select></div>
+                            <label className="block text-sm font-bold text-slate-700">حالة أمر العمل
+                                <select disabled={currentVisit.status === 'completed' || currentVisit.status === 'cancelled'}
+                                    value={currentVisit.status === 'completed' || currentVisit.status === 'cancelled' ? currentVisit.status : currentVisit.workOrderStatus === 'in_progress' || currentVisit.workOrderStatus === 'on_hold' ? currentVisit.workOrderStatus : 'not_started'}
+                                    onChange={event => setCurrentVisit({ ...currentVisit, workOrderStatus: event.target.value as MaintenanceVisit['workOrderStatus'] })}
+                                    className="mt-1 block w-full rounded-xl border p-3 disabled:bg-slate-100">
+                                    {currentVisit.status === 'completed' ? <option value="completed">مكتمل</option>
+                                        : currentVisit.status === 'cancelled' ? <option value="cancelled">ملغى</option>
+                                            : <><option value="not_started">لم يبدأ</option><option value="in_progress">قيد التنفيذ</option><option value="on_hold">معلق</option></>}
+                                </select>
+                            </label>
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4"><AssetSelect id="maintenance-work-field-26" value={currentVisit.assetId} assets={assets.filter(asset => asset.customerId === visitContract?.customerId && (asset.status === 'active' || asset.id === currentVisit.assetId))} onChange={id => setCurrentVisit({ ...currentVisit, assetId: id || undefined, location: assets.find(asset => asset.id === id)?.location || currentVisit.location })} /><div><label htmlFor="maintenance-work-field-27" className="block text-xs font-bold text-gray-700 mb-1">موقع التنفيذ</label><input id="maintenance-work-field-27" title="موقع التنفيذ" value={currentVisit.location || ''} onChange={e => setCurrentVisit({ ...currentVisit, location: e.target.value })} className="w-full p-3 border rounded-xl text-sm" placeholder="المبنى / الموقع" /></div></div>
-                            <div><label htmlFor="maintenance-work-field-28" className="block text-xs font-bold text-gray-700 mb-1">ملاحظات أمر العمل</label><textarea id="maintenance-work-field-28" title="ملاحظات أمر العمل" value={currentVisit.workOrderNotes || ''} onChange={e => setCurrentVisit({ ...currentVisit, workOrderNotes: e.target.value })} className="w-full p-3 border rounded-xl text-sm resize-none" rows={2} placeholder="المهام المطلوبة ونتيجة الزيارة..." /></div>
+                            <div><label htmlFor="maintenance-work-field-28" className="block text-xs font-bold text-gray-700 mb-1">ملاحظات أمر العمل</label><textarea id="maintenance-work-field-28" title="ملاحظات أمر العمل" value={currentVisit.workOrderNotes || ''} onChange={e => setCurrentVisit({ ...currentVisit, workOrderNotes: e.target.value })} className="w-full p-3 border rounded-xl text-sm resize-none" rows={2} placeholder="المهام المطلوبة من الفني..." /></div>
                             <div><label htmlFor="maintenance-work-field-29" className="block text-xs font-bold text-gray-700 mb-1">ملاحظات الموعد</label><textarea id="maintenance-work-field-29" title="ملاحظات الموعد" value={currentVisit.notes || ''} onChange={e => setCurrentVisit({ ...currentVisit, notes: e.target.value })} className="w-full p-3 border rounded-xl text-sm resize-none" rows={3} placeholder="تفاصيل الزيارة أو متطلبات العميل..." /></div>
+                            {currentVisit.status === 'completed' && <label className="block text-sm font-bold text-slate-700">نتيجة الزيارة
+                                <textarea value={currentVisit.workOrderResult || ''} onChange={event => setCurrentVisit({ ...currentVisit, workOrderResult: event.target.value })}
+                                    className="mt-1 block w-full rounded-xl border p-3 text-sm" rows={3} placeholder="صف ما تم تنفيذه ونتيجة الفحص…" />
+                            </label>}
                             {currentVisit.status === 'rescheduled' && <div><label htmlFor="maintenance-work-field-30" className="block text-xs font-bold text-gray-700 mb-1">سبب التأجيل</label><input id="maintenance-work-field-30" title="سبب التأجيل" value={currentVisit.rescheduleReason || ''} onChange={e => setCurrentVisit({ ...currentVisit, rescheduleReason: e.target.value })} className="w-full p-3 border rounded-xl text-sm" placeholder="سبب تأجيل الزيارة" /></div>}
                             {currentVisit.status === 'completed' && <label className="block text-sm font-bold text-slate-700">تاريخ التنفيذ الفعلي<input type="date" max={today} value={currentVisit.completedDate || today} onChange={e => setCurrentVisit({ ...currentVisit, completedDate: e.target.value })} className="mt-1 block w-full rounded-xl border p-3" /></label>}
                         </div>

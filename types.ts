@@ -958,6 +958,7 @@ export interface MaintenanceVisit {
   rescheduleReason?: string;
   workOrderStatus?: WorkOrderStatus;
   workOrderNotes?: string;
+  workOrderResult?: string;
   status: VisitStatus;
   notes?: string;
   partsUsed?: MaintenancePartUsage[];
