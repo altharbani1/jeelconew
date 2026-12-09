@@ -943,12 +943,13 @@ ${share ? '' : '<div class="toolbar no-print"><button type="button" onclick="win
                             const first = fields[0], last = fields[fields.length - 1];
                             if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
                             if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
-                        }} className="flex h-dvh min-w-0 w-full max-w-4xl flex-col overflow-hidden bg-slate-50 shadow-2xl sm:h-auto sm:max-h-[calc(100dvh-2rem)] sm:rounded-2xl">
+                        }} className="grid h-dvh min-w-0 w-full max-w-4xl grid-rows-[auto_minmax(0,1fr)_auto_auto] overflow-hidden bg-slate-50 shadow-2xl sm:h-auto sm:max-h-[calc(100dvh-2rem)] sm:rounded-2xl">
                         <div className="shrink-0 border-b border-slate-200 bg-white px-4 py-3 flex justify-between items-center gap-3 text-jilco-900 sm:px-6">
                             <h2 id="maintenance-ticket-title" className="text-base sm:text-xl font-black flex items-center gap-2"><AlertTriangle size={20} className="shrink-0 text-amber-700" /> {currentTicket.id ? 'تعديل التذكرة' : 'إنشاء تذكرة صيانة/عطل'}</h2>
                             <button autoFocus title="إغلاق" disabled={savingTicket} onClick={() => setShowTicketCreator(false)} className="min-h-11 min-w-11 grid place-items-center rounded-lg hover:bg-slate-100"><Plus className="rotate-45" /></button>
                         </div>
-                        <fieldset disabled={savingTicket} className="min-w-0 min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain p-3 sm:p-6">
+                        <div className="min-h-0 overflow-y-auto overscroll-contain">
+                        <fieldset disabled={savingTicket} className="min-w-0 space-y-4 p-3 sm:p-6">
                             <section className="min-w-0 space-y-4 rounded-xl border border-slate-200 bg-white p-4 sm:p-5"><h3 className="border-b border-slate-100 pb-3 text-sm font-black text-jilco-900">بيانات البلاغ</h3>
                                 {currentTicket.id && <label className="block text-sm font-bold text-slate-800">حالة التذكرة
                                     <select value={currentTicket.status || 'open'} onChange={event => setCurrentTicket({ ...currentTicket, status: event.target.value as TicketStatus })}
@@ -1052,8 +1053,9 @@ ${share ? '' : '<div class="toolbar no-print"><button type="button" onclick="win
 
                             </section>
                         </fieldset>
-                        {ticketError && <p role="alert" className="shrink-0 border-t border-red-200 bg-red-50 px-4 py-3 text-sm font-bold text-red-900">{ticketError}</p>}
-                        <div className="shrink-0 flex items-center justify-end gap-2 px-4 py-3 border-t bg-white sm:px-6"><button type="button" disabled={savingTicket} onClick={() => setShowTicketCreator(false)} className="px-5 py-3 rounded-xl border font-bold text-sm">إلغاء</button><button type="button" disabled={savingTicket} onClick={handleSaveTicket} className="bg-jilco-900 hover:bg-jilco-800 text-white font-bold px-6 py-3 rounded-xl disabled:opacity-60">{savingTicket ? 'جارٍ الحفظ…' : 'حفظ التذكرة'}</button></div>
+                        </div>
+                        <div>{ticketError && <p role="alert" className="shrink-0 border-t border-red-200 bg-red-50 px-4 py-3 text-sm font-bold text-red-900">{ticketError}</p>}</div>
+                        <div className="shrink-0 flex items-center justify-end gap-2 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] border-t bg-white sm:px-6"><button type="button" disabled={savingTicket} onClick={() => setShowTicketCreator(false)} className="px-5 py-3 rounded-xl border font-bold text-sm">إلغاء</button><button type="button" disabled={savingTicket} onClick={handleSaveTicket} className="bg-jilco-900 hover:bg-jilco-800 text-white font-bold px-6 py-3 rounded-xl disabled:opacity-60">{savingTicket ? 'جارٍ الحفظ…' : 'حفظ التذكرة'}</button></div>
                     </div>
                 </div>, document.body
             )}
