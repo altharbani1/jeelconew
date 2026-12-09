@@ -158,6 +158,10 @@ export async function generatePdfBlob(elementId: string, fileName: string, sourc
     const [{ default: html2canvas }, { jsPDF }] = await Promise.all([import('html2canvas'), import('jspdf')]);
     const pdf = new jsPDF('p', 'mm', 'a4');
 
+    const ticketReference = element.dataset.ticketReference;
+    const margin = ticketReference === undefined ? 0 : 12;
+    const contentWidth = 210 - 2 * margin;
+    const contentHeight = 297 - 2 * margin;
     let pdfPageIndex = 0;
     for (let index = 0; index < targets.length; index += 1) {
         const canvas = await html2canvas(targets[index], {
@@ -174,7 +178,7 @@ export async function generatePdfBlob(elementId: string, fileName: string, sourc
         // A quote section can grow beyond one A4 sheet when editable terms or
         // obligations are long. Slice tall canvases into page-sized images so
         // exporting never squeezes or silently drops their lower content.
-        const pageCanvasHeight = Math.floor((canvas.width * 297) / 210);
+        const pageCanvasHeight = Math.floor((canvas.width * contentHeight) / contentWidth);
         // A quoted A4 section may exceed the ideal raster height by a few
         // millimetres because CSS millimetres and canvas pixels round
         // differently. Keep that small tail on its section page instead of
@@ -196,11 +200,11 @@ export async function generatePdfBlob(elementId: string, fileName: string, sourc
             if (pdfPageIndex > 0) pdf.addPage('a4', 'p');
             pdfPageIndex += 1;
             const image = pageCanvas.toDataURL('image/png');
-            const naturalHeight = (sliceHeight * 210) / canvas.width;
-            const scaleToPage = Math.min(1, 297 / naturalHeight);
-            const renderedWidth = 210 * scaleToPage;
+            const naturalHeight = (sliceHeight * contentWidth) / canvas.width;
+            const scaleToPage = Math.min(1, contentHeight / naturalHeight);
+            const renderedWidth = contentWidth * scaleToPage;
             const renderedHeight = naturalHeight * scaleToPage;
-            pdf.addImage(image, 'PNG', (210 - renderedWidth) / 2, 0, renderedWidth, renderedHeight, undefined, 'FAST');
+            pdf.addImage(image, 'PNG', (210 - renderedWidth) / 2, margin, renderedWidth, renderedHeight, undefined, 'FAST');
             y = pageEnd;
         }
     }

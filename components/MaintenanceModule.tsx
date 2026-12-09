@@ -561,7 +561,9 @@ ${share ? '' : '<div class="toolbar no-print"><button type="button" onclick="win
     .events li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 16px; align-items: baseline; padding: 6px 0; border-bottom: 1px solid #e2eaf1; }
     .events span, footer { color: #41596e; font-size: 12px; }
     footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; padding-top: 8px; margin-top: 18px; border-top: 2px solid #1a4263; }
-    @media screen and (max-width: 350px) { .fields { grid-template-columns: 1fr; } }
+    @media screen { .sheet { width: 186mm; padding: 0; } }
+    .summary { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+    .summary span { border: 1px solid #a7bfd2; border-radius: 4px; padding: 2px 7px; font-weight: 700; }
     @media print {
         body { background: white; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
         .sheet { padding: 0; }
@@ -571,10 +573,10 @@ ${share ? '' : '<div class="toolbar no-print"><button type="button" onclick="win
 </style>
 </head>
 <body>
-<main class="sheet" id="maintenance-ticket-pdf">
+<main class="sheet" id="maintenance-ticket-pdf" data-ticket-reference="${escapeHtml(ticket.number)}">
     <header class="masthead">
         <div><div class="brand">شركة جيلكو للمصاعد</div><h1>تذكرة بلاغ صيانة</h1></div>
-        <div class="reference">رقم التذكرة<bdi dir="ltr">${escapeHtml(ticket.number)}</bdi></div>
+        <div class="reference">رقم التذكرة<bdi dir="ltr">${escapeHtml(ticket.number)}</bdi><div class="summary"><span>${escapeHtml(ticketStatusLabel(ticket.status))}</span><span>الأولوية: ${escapeHtml(priorityLabels[ticket.priority] || "غير محددة")}</span></div></div>
     </header>
     <section>
         <h2>بيانات العميل والموقع</h2>
