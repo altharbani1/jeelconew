@@ -1,11 +1,14 @@
 import { useSupabaseAuth } from './SupabaseAuthContext';
-import React, { createContext, useContext, useState, ReactNode } from 'react';
+import React, { createContext, useContext, useRef, useState, ReactNode } from 'react';
 import { MaintenanceContract, MaintenanceTicket, MaintenanceTicketEvent, MaintenanceVisit, MaintenancePartUsage, TicketEventType } from '../types';
 import { maintenanceVisitDates, canReplaceMaintenanceVisit } from '../lib/maintenanceSchedule';
 import { cloudService } from '../services/cloudService';
 import { useCloudSync } from '../lib/useCloudSync';
+import type { MaintenanceAsset } from '../types';
 
 interface MaintenanceContextType {
+    assets: MaintenanceAsset[];
+    saveAsset: (asset: MaintenanceAsset) => Promise<void>;
     contracts: MaintenanceContract[];
     tickets: MaintenanceTicket[];
     ticketEvents: MaintenanceTicketEvent[];
@@ -15,6 +18,8 @@ interface MaintenanceContextType {
     updateContract: (id: string, contract: Partial<MaintenanceContract>) => Promise<void>;
     deleteContract: (id: string) => Promise<void>;
     addTicket: (ticket: MaintenanceTicket) => Promise<void>;
+    saveLinkedTicket: (ticket: MaintenanceTicket) => Promise<void>;
+    saveLinkedVisit: (visit: MaintenanceVisit) => Promise<void>;
     updateTicket: (id: string, ticket: Partial<MaintenanceTicket>) => Promise<void>;
     deleteTicket: (id: string) => Promise<void>;
     getTicketEvents: (ticketId: string) => MaintenanceTicketEvent[];
@@ -48,6 +53,7 @@ const assertNoTechnicianConflict = (candidate: MaintenanceVisit, visits: Mainten
 };
 
 export const MaintenanceProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
+    const [assets, setAssets] = useState<MaintenanceAsset[]>([]);
     const [contracts, setContracts] = useState<MaintenanceContract[]>([]);
     const [tickets, setTickets] = useState<MaintenanceTicket[]>([]);
     const [ticketEvents, setTicketEvents] = useState<MaintenanceTicketEvent[]>([]);
@@ -73,6 +79,7 @@ export const MaintenanceProvider: React.FC<{ children: ReactNode }> = ({ childre
     };
     const { user: cloudUser } = useSupabaseAuth();
     const modules = [
+        { collection: 'jilco_maintenance_assets', stateSetter: setAssets },
         { collection: 'jilco_maintenance_contracts', stateSetter: setContracts as React.Dispatch<React.SetStateAction<any[]>> },
         { collection: 'jilco_maintenance_tickets', stateSetter: setTickets as React.Dispatch<React.SetStateAction<any[]>> },
         { collection: 'jilco_maintenance_ticket_events', stateSetter: setTicketEvents as React.Dispatch<React.SetStateAction<any[]>> },
@@ -80,6 +87,47 @@ export const MaintenanceProvider: React.FC<{ children: ReactNode }> = ({ childre
         { collection: 'jilco_maintenance_visits', stateSetter: setNormalizedVisits }
     ];
     const { syncStatus, saveRecord, deleteRecord, loadAll } = useCloudSync(modules, cloudUser?.id);
+    const workRequests = useRef(new Map<string, { fingerprint: string; id: string }>());
+
+    const saveLinkedWork = async (kind: 'ticket' | 'visit', record: MaintenanceTicket | MaintenanceVisit, expectedLink?: string) => {
+        const key = [cloudUser?.id, kind, record.id].join(':');
+        const fingerprint = JSON.stringify(record, (field, value) =>
+            ['lastUpdatedAt', 'resolvedAt', 'closedAt'].includes(field) ? undefined : value);
+        const previous = workRequests.current.get(key);
+        const request = previous?.fingerprint === fingerprint ? previous : { fingerprint, id: crypto.randomUUID() };
+        workRequests.current.set(key, request);
+        await cloudService.saveMaintenanceWorkLink(kind, record, expectedLink || null, request.id);
+        workRequests.current.delete(key);
+        await loadAll();
+    };
+
+    const saveLinkedTicket = (ticket: MaintenanceTicket) => saveLinkedWork(
+        'ticket', ticket, tickets.find(current => current.id === ticket.id)?.visitId,
+    );
+
+    const saveLinkedVisit = (visit: MaintenanceVisit) => {
+        const current = visits.find(candidate => candidate.id === visit.id);
+        const normalized = normalizeVisit({ ...current, ...visit });
+        assertNoTechnicianConflict(normalized, visits);
+        return saveLinkedWork('visit', normalized, current?.ticketId);
+    };
+
+    const saveAsset = async (asset: MaintenanceAsset) => {
+        const contract = contracts.find(item => item.id === asset.contractId);
+        const previous = assets.find(item => item.id === asset.id);
+        if (previous && previous.customerId !== asset.customerId &&
+            (tickets.some(ticket => (ticket.assetId || ticket.elevatorId) === asset.id) ||
+                visits.some(visit => visit.assetId === asset.id))) {
+            throw new Error('لا يمكن تغيير عميل مصعد مرتبط بتذاكر أو زيارات.');
+        }
+        if (!asset.customerId || !asset.name.trim() || !asset.location.trim()
+            || (asset.contractId && contract?.customerId !== asset.customerId)) {
+            throw new Error('تحقق من العميل والموقع والعقد المرتبط بالمصعد.');
+        }
+        if (!await saveRecord('jilco_maintenance_assets', asset.id, asset)) {
+            throw new Error('تعذر حفظ سجل المصعد.');
+        }
+    };
 
     const reconcileVisitsForContract = async (contract: MaintenanceContract) => {
         const today = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
@@ -149,7 +197,8 @@ export const MaintenanceProvider: React.FC<{ children: ReactNode }> = ({ childre
         const today = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
         const linkedVisits = visits.filter(visit => visit.contractId === id);
         const hasHistory = linkedVisits.some(visit => !canReplaceMaintenanceVisit(visit, today))
-            || tickets.some(ticket => ticket.contractId === id);
+            || tickets.some(ticket => ticket.contractId === id)
+            || assets.some(asset => asset.contractId === id);
         try {
             // Keep the contract available as the parent of historical work.
             if (hasHistory && !await saveRecord('jilco_maintenance_contracts', id, { ...current, status: 'cancelled' })) {
@@ -210,6 +259,9 @@ export const MaintenanceProvider: React.FC<{ children: ReactNode }> = ({ childre
     const deleteTicket = async (id: string) => {
         const current = tickets.find(t => t.id === id);
         if (!current) throw new Error('التذكرة غير موجودة.');
+        if (current.visitId || visits.some(visit => visit.ticketId === id)) {
+            throw new Error('افصل التذكرة عن أمر العمل قبل حذفها.');
+        }
         if (!await deleteRecord('jilco_maintenance_tickets', id)) throw new Error('تعذر حذف التذكرة.');
         await saveTicketEvent(id, 'deleted', 'تم حذف التذكرة', { fromStatus: current.status });
     };
@@ -250,9 +302,10 @@ export const MaintenanceProvider: React.FC<{ children: ReactNode }> = ({ childre
 
     return (
         <MaintenanceContext.Provider value={{
+            assets, saveAsset,
             contracts, tickets, ticketEvents, partUsages, visits,
             addContract, updateContract, deleteContract,
-            addTicket, updateTicket, deleteTicket, getTicketEvents, addPartUsage,
+            addTicket, updateTicket, deleteTicket, saveLinkedTicket, saveLinkedVisit, getTicketEvents, addPartUsage,
             updateVisit, addVisit,
             syncStatus
         }}>

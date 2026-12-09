@@ -1,13 +1,14 @@
-import { Activity, AlertTriangle, BarChart3, CalendarDays, FileText, Wrench } from 'lucide-react';
+import { Activity, AlertTriangle, BarChart3, Building2, CalendarDays, FileText, Wrench } from 'lucide-react';
 import type { ReactNode } from 'react';
 
-export type MaintenanceSection = 'dashboard' | 'contracts' | 'tickets' | 'visits' | 'reports';
+export type MaintenanceSection = 'dashboard' | 'contracts' | 'tickets' | 'visits' | 'assets' | 'reports';
 
 const sections = [
     { id: 'dashboard', title: 'نظرة عامة', icon: Activity },
     { id: 'tickets', title: 'التذاكر', icon: AlertTriangle },
     { id: 'visits', title: 'أوامر العمل', icon: CalendarDays },
     { id: 'contracts', title: 'العقود', icon: FileText },
+    { id: 'assets', title: 'سجل المصاعد', icon: Building2 },
     { id: 'reports', title: 'التقارير', icon: BarChart3 },
 ] as const;
 

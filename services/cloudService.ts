@@ -39,7 +39,7 @@ const isHRCollection = (collection: string) => collection.startsWith('jilco_hr_'
   ['subcontractors', 'subcontracts', 'jilco_projects', 'jilco_phases', 'jilco_expenses_archive',
     'jilco_maintenance_contracts', 'jilco_maintenance_tickets',
     'jilco_maintenance_visits', 'jilco_maintenance_appointments',
-    'jilco_maintenance_ticket_events', 'jilco_maintenance_part_usages'].includes(collection);
+    'jilco_maintenance_ticket_events', 'jilco_maintenance_part_usages', 'jilco_maintenance_assets'].includes(collection);
 
 async function getCurrentCompanyId(): Promise<string> {
   const { data: authData, error: authError } = await supabase.auth.getUser();
@@ -175,6 +175,13 @@ export const cloudService = {
       console.error('Company config save failed:', error);
       return false;
     }
+  },
+
+  async saveMaintenanceWorkLink(kind: 'ticket' | 'visit', record: unknown, expectedLink: string | null, requestId: string): Promise<void> {
+    const { error } = await supabase.rpc('save_maintenance_work_link', {
+      p_kind: kind, p_record: record, p_expected_link: expectedLink, p_request_id: requestId
+    }).abortSignal(AbortSignal.timeout(20000));
+    if (error) throw new Error(error.message);
   },
 
   async reconcileMaintenanceVisit(id: string, expected: unknown, replacement: unknown): Promise<void> {

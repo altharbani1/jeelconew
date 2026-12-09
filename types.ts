@@ -834,6 +834,18 @@ export const ALL_PERMISSIONS: { id: Permission, label: string, type: 'view' | 'a
 ];
 
 // --- Maintenance & Ticketing Types ---
+export interface MaintenanceAsset {
+  id: string;
+  customerId: string;
+  contractId?: string;
+  name: string;
+  location: string;
+  serialNumber?: string;
+  status: 'active' | 'inactive';
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface MaintenanceContract {
   warrantyId?: string;
   projectName?: string;

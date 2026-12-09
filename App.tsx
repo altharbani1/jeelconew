@@ -50,7 +50,8 @@ const MainApp: React.FC = () => {
   const { syncStatus: maintSync } = useMaintenance();
   const { syncStatus: subcSync } = useSubcontract();
 
-  const [currentView, setCurrentView] = useState<SystemView>('dashboard');
+  const [currentView, setCurrentView] = useState<SystemView>(() =>
+    new URLSearchParams(window.location.search).has('maintenanceAsset') ? 'maintenance' : 'dashboard');
 
   const activeSyncStatus = (() => {
     if (currentView === 'specs_manager' || currentView === 'company_profile') return dataSync;
