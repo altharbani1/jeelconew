@@ -315,6 +315,7 @@ ${share ? '' : '<div class="toolbar no-print"><button type="button" onclick="win
     const ticketDraftId = useRef('');
 
     function openExistingTicket(ticket: MaintenanceTicket) {
+        setTicketAssetName(null);
         ticketDraftId.current = ticket.id;
         setTicketError('');
         setCurrentTicket(ticket);
@@ -322,6 +323,7 @@ ${share ? '' : '<div class="toolbar no-print"><button type="button" onclick="win
     }
 
     function openNewTicket() {
+        setTicketAssetName(null);
         ticketDraftId.current = crypto.randomUUID();
         const year = new Date().getFullYear();
         setTicketError('');
@@ -334,6 +336,10 @@ ${share ? '' : '<div class="toolbar no-print"><button type="button" onclick="win
 
     // Technicians for Assignment
     const technicians = employees.filter(isMaintenanceTechnician);
+
+    const [contractAssetPlan, setContractAssetPlan] = useState<Record<number, { name?: string; existingId?: string }>>({});
+    const [registerContractAssets, setRegisterContractAssets] = useState(false);
+    const [ticketAssetName, setTicketAssetName] = useState<string | null>(null);
 
     const handleSaveContract = async () => {
         if (savingContract) return;
@@ -349,16 +355,49 @@ ${share ? '' : '<div class="toolbar no-print"><button type="button" onclick="win
         if (!Number.isInteger(currentContract.visitsPerYear) || (currentContract.visitsPerYear ?? 0) < 1 || (currentContract.visitsPerYear ?? 0) > 366) return fail('عدد الزيارات السنوية يجب أن يكون عددًا صحيحًا من ١ إلى ٣٦٦');
 
         if (contracts.some(contract => contract.id !== currentContract.id && currentContract.number && contract.number.trim() === currentContract.number.trim())) return fail('رقم العقد مستخدم بالفعل');
+        const assetLocation = currentContract.location?.trim() || currentContract.projectName?.trim();
+        const assetCount = currentContract.elevatorCount ?? 1;
+        if (registerContractAssets && assetCount > 200) return fail("أضف حتى ٢٠٠ مصعد من نموذج العقد.");
+        const selectedIds = Array.from({ length: registerContractAssets ? assetCount : 0 }, (_, index) => contractAssetPlan[index]?.existingId).filter(Boolean);
+        if (registerContractAssets && !assetLocation) return fail('أدخل موقع المصاعد قبل إضافتها إلى السجل.');
+        if (new Set(selectedIds).size !== selectedIds.length) return fail('اختر مصعدًا مختلفًا لكل سجل.');
+        if (registerContractAssets) {
+            for (const id of selectedIds) {
+                const asset = assets.find(item => item.id === id);
+                if (!asset || asset.customerId !== currentContract.customerId ||
+                    (asset.contractId && asset.contractId !== currentContract.id)) return fail('أعد اختيار المصاعد المسجلة لهذا العميل.');
+            }
+        }
         setSavingContract(true);
         setContractError('');
         try {
             const number = currentContract.number?.trim() || await cloudService.reserveMaintenanceNumber(new Date().getFullYear(), currentContract.id || newContractIdentity().id);
             setCurrentContract(previous => ({ ...previous, number }));
-            const savedContract = { ...currentContract, number };
+            const savedContract = { ...currentContract, number, id: currentContract.id || newContractIdentity().id } as MaintenanceContract;
             if (contracts.some(contract => contract.id === currentContract.id)) {
                 await updateContract(currentContract.id!, savedContract);
             } else {
-                await addContract({ ...savedContract, id: currentContract.id || newContractIdentity().id } as MaintenanceContract);
+                await addContract(savedContract);
+            }
+            if (registerContractAssets && assetLocation) {
+                for (let index = 0; index < assetCount; index += 1) {
+                    const plan = contractAssetPlan[index];
+                    const id = plan?.existingId || `contract-${savedContract.id}-lift-${index + 1}`;
+                    const existing = assets.find(asset => asset.id === id);
+                    if (existing?.contractId === savedContract.id) continue;
+                    const now = new Date().toISOString();
+                    try {
+                        await saveAsset({
+                            id, name: existing?.name || plan?.name?.trim() || `مصعد ${index + 1}`,
+                            location: existing?.location || assetLocation, customerId: savedContract.customerId,
+                            contractId: savedContract.id, status: existing?.status || 'active',
+                            serialNumber: existing?.serialNumber || (assetCount === 1 ? savedContract.machineNumber : undefined),
+                            createdAt: existing?.createdAt || now, updatedAt: now,
+                        }, savedContract);
+                    } catch (error) {
+                        throw new Error(`حُفظ العقد وتعذّر حفظ المصعد ${index + 1}. أعد المحاولة لإكمال السجل. ${error instanceof Error ? error.message : ''}`);
+                    }
+                }
             }
             setShowContractCreator(false);
         } catch (error) {
@@ -422,7 +461,18 @@ ${share ? '' : '<div class="toolbar no-print"><button type="button" onclick="win
         setSavingTicket(true);
         setTicketError('');
         try {
-            await saveLinkedTicket({ ...ticketToSave as MaintenanceTicket, id: ticketId });
+            let assetId = ticketToSave.assetId || ticketToSave.elevatorId;
+            if (!assetId && ticketAssetName !== null && canManageSchedule && ticketToSave.assetType !== 'escalator' && ticketToSave.assetType !== 'other') {
+                const name = ticketAssetName.trim() || ticketToSave.elevatorNumber?.trim() || 'مصعد';
+                assetId = "ticket-" + ticketId + "-lift";
+                const candidates = assets.filter(asset => asset.id !== assetId && asset.customerId === ticketToSave.customerId
+                    && asset.location.trim() === ticketToSave.elevatorLocation && asset.name.trim() === name);
+                if (candidates.length) throw new Error('يوجد مصعد بهذا الاسم والموقع. اختره من السجل أو أدخل اسمًا مميزًا للمصعد الجديد.');
+                await saveAsset({ id: assetId, name, location: ticketToSave.elevatorLocation,
+                    customerId: ticketToSave.customerId!, status: 'active', createdAt: now, updatedAt: now });
+                setCurrentTicket(previous => ({ ...previous, assetId, elevatorId: assetId }));
+            }
+            await saveLinkedTicket({ ...ticketToSave as MaintenanceTicket, id: ticketId, assetId, elevatorId: assetId });
         } catch (error) {
             setTicketError(error instanceof Error ? error.message : 'تعذر حفظ تذكرة الصيانة.');
             return;
@@ -791,6 +841,8 @@ ${printOnLoad ? '<script>window.addEventListener("load", function () { window.pr
                     <input title="بحث باسم العميل او رقم العقد" type="text" placeholder="بحث باسم العميل او رقم العقد..." value={searchTerm} onChange={e => setSearchTerm(e.target.value)} className="w-full pr-10 pl-4 py-2 border border-gray-200 rounded-lg text-sm focus:ring-2 focus:ring-jilco-500 outline-none" />
                 </div>
                 {canManageSchedule && <button onClick={() => {
+                    setContractAssetPlan({});
+                    setRegisterContractAssets(true);
                     const identity = newContractIdentity();
                     const draft: Partial<MaintenanceContract> = { ...identity, startDate: new Date().toISOString().slice(0, 10),
                         endDate: new Date(new Date().setFullYear(new Date().getFullYear() + 1)).toISOString().slice(0, 10),
@@ -826,7 +878,7 @@ ${printOnLoad ? '<script>window.addEventListener("load", function () { window.pr
                                 <button onClick={() => { setVisitContractFilter(contract.id); setVisitRange('all'); setVisitStatusFilter('all'); setVisitWorkOrderFilter('all'); navigate('visits'); }} className="p-1.5 text-purple-600 hover:bg-purple-50 rounded" title="جدول الزيارات"><Calendar size={16} /></button>
                                 <button onClick={() => handlePrintContract(contract as MaintenanceContract)} className="p-1.5 text-gray-600 hover:bg-gray-50 rounded" title="طباعة العقد"><Printer size={16} /></button>
                                 <button type="button" onClick={() => handlePrintContract(contract, true)} className="p-1.5 text-emerald-700 hover:bg-emerald-50 rounded" title="مشاركة عقد الصيانة PDF" aria-label="مشاركة عقد الصيانة PDF"><Share2 size={16} /></button>
-                                {canManageSchedule && <button onClick={() => { setCurrentContract(contract); setContractSnapshot(JSON.stringify(contract)); setContractError(''); setShowContractCreator(true); }} className="p-1.5 text-blue-600 hover:bg-blue-50 rounded" title="تعديل"><Edit size={16} /></button>}
+                                {canManageSchedule && <button onClick={() => { setRegisterContractAssets(false); setContractAssetPlan({}); setCurrentContract(contract); setContractSnapshot(JSON.stringify(contract)); setContractError(''); setShowContractCreator(true); }} className="p-1.5 text-blue-600 hover:bg-blue-50 rounded" title="تعديل"><Edit size={16} /></button>}
                                 {canManageSchedule && hasPermission('delete_records') && <button onClick={() => { if (window.confirm('هل تريد حذف العقد؟ سيُحفظ تاريخ الزيارات المنجزة.')) { void deleteContract(contract.id).catch(error => window.alert(error instanceof Error ? error.message : 'تعذر حذف العقد')); } }} className="p-1.5 text-red-500 hover:bg-red-50 rounded" title="حذف"><Trash2 size={16} /></button>}
                             </td>
                         </tr>
@@ -1041,7 +1093,21 @@ ${printOnLoad ? '<script>window.addEventListener("load", function () { window.pr
                                     {warranties.filter(warranty => !currentContract.customerId || warranty.customerName?.trim().replace(/\s+/g, ' ') === customers.find(customer => customer.id === currentContract.customerId)?.fullName.trim().replace(/\s+/g, ' ')).map(warranty => <option key={warranty.id} value={warranty.id}>{warranty.certificateNumber} — {warranty.customerName}</option>)}
                                 </select>
                             </label>
-                            </div></section><style>{".contract-asset-panel{border:1px solid #dbe4ee;border-radius:18px;overflow:hidden;background:#f3f6fa}.contract-asset-title{display:flex;align-items:center;gap:12px;padding:20px 24px;background:#123b55;color:white;font-size:18px;font-weight:700;margin:0}.contract-asset-layout{display:grid;grid-template-columns:1fr 1.5fr;gap:18px;padding:20px}.contract-asset-card{min-width:0;background:white;border:1px solid #dbe4ee;border-radius:14px;padding:20px}.contract-asset-card h4{margin:0 0 18px;color:#123b55;font-size:15px;font-weight:700;display:flex;align-items:center;gap:8px}.contract-asset-fields{display:grid;grid-template-columns:1fr 1fr;gap:18px}.contract-asset-site{display:grid;gap:20px}.contract-asset-panel label{display:flex;flex-direction:column;gap:9px;min-width:0;font-size:13px;font-weight:600;color:#334155}.contract-asset-panel input,.contract-asset-panel select{box-sizing:border-box;width:100%;min-width:0;min-height:48px;border:1px solid #cbd5e1;border-radius:10px;padding:11px 12px;margin:0;background:#f8fafc;color:#0f172a;font-size:14px}.contract-asset-panel input:focus,.contract-asset-panel select:focus{outline:2px solid #7dd3fc;outline-offset:2px;background:white}.contract-asset-machine{grid-column:1/-1}.contract-asset-site textarea{resize:vertical}@media(max-width:639px){.contract-asset-layout{grid-template-columns:1fr;padding:12px;gap:12px}.contract-asset-card{padding:16px}.contract-asset-title{padding:16px;font-size:16px}.contract-asset-fields{gap:14px}}@media(max-width:360px){.contract-asset-fields{grid-template-columns:1fr}}"}</style><section aria-labelledby="contract-elevator-heading" className="contract-asset-panel"><h3 id="contract-elevator-heading" className="contract-asset-title"><Factory size={22} /> بيانات المصعد والموقع</h3><div className="contract-asset-layout"><div className="contract-asset-card"><h4><MapPin size={18} /> موقع الخدمة</h4><div className="contract-asset-site"><label htmlFor="contract-projectName" className="flex min-w-0 flex-col gap-2 text-sm font-semibold text-slate-700">المشروع / المبنى<input id="contract-projectName" placeholder="اسم المشروع أو المبنى" className="w-full min-w-0 min-h-12 px-3 py-3 border border-slate-300 rounded-xl text-sm font-normal text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-jilco-200 focus:border-jilco-500" value={currentContract.projectName || ''} onChange={event => setCurrentContract({ ...currentContract, projectName: event.target.value })} /></label><label htmlFor="contract-location" className="flex min-w-0 flex-col gap-2 text-sm font-semibold text-slate-700">عنوان موقع الصيانة<input id="contract-location" placeholder="الحي، الشارع، رقم المبنى" className="w-full min-w-0 min-h-12 px-3 py-3 border border-slate-300 rounded-xl text-sm font-normal text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-jilco-200 focus:border-jilco-500" value={currentContract.location || ''} onChange={event => setCurrentContract({ ...currentContract, location: event.target.value })} /></label></div></div><div className="contract-asset-card"><h4><Wrench size={18} /> مواصفات المصعد</h4><div className="contract-asset-fields"><label htmlFor="contract-elevatorType" className="flex min-w-0 flex-col gap-2 text-sm font-semibold text-slate-700">نوع المصعد<select id="contract-elevatorType" className="w-full min-w-0 min-h-12 px-3 py-3 border border-slate-300 rounded-xl text-sm font-normal text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-jilco-200 focus:border-jilco-500" value={currentContract.elevatorType || ''} onChange={event => setCurrentContract({ ...currentContract, elevatorType: event.target.value })}><option value="">اختر نوع المصعد</option>{Array.from(new Set([...["مصعد ركاب (Passenger)","مصعد بضائع (Goods)","مصعد مستشفى (Hospital)","مصعد بانورامي (Panoramic)","مصعد منزلي (Home)","مصعد طعام (Dumbwaiter)"], currentContract.elevatorType])).filter(Boolean).map(option => <option key={option} value={option}>{option}</option>)}</select></label><label htmlFor="contract-elevatorCount" className="flex min-w-0 flex-col gap-2 text-sm font-semibold text-slate-700">عدد المصاعد<input id="contract-elevatorCount" type="number" min={1} step={1} value={currentContract.elevatorCount ?? 1} onChange={event => setCurrentContract({ ...currentContract, elevatorCount: Number(event.target.value) })} className="w-full min-w-0 min-h-12 px-3 py-3 border border-slate-300 rounded-xl text-sm font-normal text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-jilco-200 focus:border-jilco-500" /></label><label htmlFor="contract-capacity" className="flex min-w-0 flex-col gap-2 text-sm font-semibold text-slate-700">الحمولة<select id="contract-capacity" className="w-full min-w-0 min-h-12 px-3 py-3 border border-slate-300 rounded-xl text-sm font-normal text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-jilco-200 focus:border-jilco-500" value={currentContract.capacity || ''} onChange={event => setCurrentContract({ ...currentContract, capacity: event.target.value })}><option value="">اختر الحمولة</option>{Array.from(new Set([...["100 كجم","250 كجم","320 كجم","450 كجم","630 كجم","800 كجم","1000 كجم","1275 كجم","1600 كجم","2000 كجم","2500 كجم","3000 كجم"], currentContract.capacity])).filter(Boolean).map(option => <option key={option} value={option}>{option}</option>)}</select></label><label htmlFor="contract-stops" className="flex min-w-0 flex-col gap-2 text-sm font-semibold text-slate-700">عدد الوقفات<select id="contract-stops" className="w-full min-w-0 min-h-12 px-3 py-3 border border-slate-300 rounded-xl text-sm font-normal text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-jilco-200 focus:border-jilco-500" value={currentContract.stops || ''} onChange={event => setCurrentContract({ ...currentContract, stops: event.target.value })}><option value="">اختر عدد الوقفات</option>{Array.from(new Set([...["2 وقفات","3 وقفات","4 وقفات","5 وقفات","6 وقفات","7 وقفات","8 وقفات","9 وقفات","10 وقفات","11 وقفات","12 وقفات","13 وقفات","14 وقفات","15 وقفات","16 وقفات","17 وقفات","18 وقفات","19 وقفات","20 وقفات","21 وقفات","22 وقفات","23 وقفات","24 وقفات","25 وقفات","26 وقفات","27 وقفات","28 وقفات","29 وقفات","30 وقفات","31 وقفات","32 وقفات","33 وقفات","34 وقفات","35 وقفات","36 وقفات","37 وقفات","38 وقفات","39 وقفات","40 وقفات","41 وقفات","42 وقفات","43 وقفات","44 وقفات","45 وقفات","46 وقفات","47 وقفات","48 وقفات","49 وقفات","50 وقفات","51 وقفات"], currentContract.stops])).filter(Boolean).map(option => <option key={option} value={option}>{option}</option>)}</select></label><div className="contract-asset-machine"><label htmlFor="contract-machineNumber" className="flex min-w-0 flex-col gap-2 text-sm font-semibold text-slate-700">رقم الماكينة<input id="contract-machineNumber" placeholder="رقم الماكينة أو الرقم التسلسلي" className="w-full min-w-0 min-h-12 px-3 py-3 border border-slate-300 rounded-xl text-sm font-normal text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-jilco-200 focus:border-jilco-500" value={currentContract.machineNumber || ''} onChange={event => setCurrentContract({ ...currentContract, machineNumber: event.target.value })} /></label></div></div></div></div></section><section aria-labelledby="contract-schedule-heading" className="rounded-2xl border border-gray-200 bg-white p-4 sm:p-5 space-y-4"><h3 id="contract-schedule-heading" className="font-bold text-sm text-jilco-900">المدة والزيارات والقيمة</h3>
+                            </div></section><style>{".contract-asset-panel{border:1px solid #dbe4ee;border-radius:18px;overflow:hidden;background:#f3f6fa}.contract-asset-title{display:flex;align-items:center;gap:12px;padding:20px 24px;background:#123b55;color:white;font-size:18px;font-weight:700;margin:0}.contract-asset-layout{display:grid;grid-template-columns:1fr 1.5fr;gap:18px;padding:20px}.contract-asset-card{min-width:0;background:white;border:1px solid #dbe4ee;border-radius:14px;padding:20px}.contract-asset-card h4{margin:0 0 18px;color:#123b55;font-size:15px;font-weight:700;display:flex;align-items:center;gap:8px}.contract-asset-fields{display:grid;grid-template-columns:1fr 1fr;gap:18px}.contract-asset-site{display:grid;gap:20px}.contract-asset-panel label{display:flex;flex-direction:column;gap:9px;min-width:0;font-size:13px;font-weight:600;color:#334155}.contract-asset-panel input,.contract-asset-panel select{box-sizing:border-box;width:100%;min-width:0;min-height:48px;border:1px solid #cbd5e1;border-radius:10px;padding:11px 12px;margin:0;background:#f8fafc;color:#0f172a;font-size:14px}.contract-asset-panel input:focus,.contract-asset-panel select:focus{outline:2px solid #7dd3fc;outline-offset:2px;background:white}.contract-asset-machine{grid-column:1/-1}.contract-asset-site textarea{resize:vertical}@media(max-width:639px){.contract-asset-layout{grid-template-columns:1fr;padding:12px;gap:12px}.contract-asset-card{padding:16px}.contract-asset-title{padding:16px;font-size:16px}.contract-asset-fields{gap:14px}}@media(max-width:360px){.contract-asset-fields{grid-template-columns:1fr}}"}</style><section aria-labelledby="contract-elevator-heading" className="contract-asset-panel"><h3 id="contract-elevator-heading" className="contract-asset-title"><Factory size={22} /> بيانات المصعد والموقع</h3><div className="contract-asset-layout"><div className="contract-asset-card"><h4><MapPin size={18} /> موقع الخدمة</h4><div className="contract-asset-site"><label htmlFor="contract-projectName" className="flex min-w-0 flex-col gap-2 text-sm font-semibold text-slate-700">المشروع / المبنى<input id="contract-projectName" placeholder="اسم المشروع أو المبنى" className="w-full min-w-0 min-h-12 px-3 py-3 border border-slate-300 rounded-xl text-sm font-normal text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-jilco-200 focus:border-jilco-500" value={currentContract.projectName || ''} onChange={event => setCurrentContract({ ...currentContract, projectName: event.target.value })} /></label><label htmlFor="contract-location" className="flex min-w-0 flex-col gap-2 text-sm font-semibold text-slate-700">عنوان موقع الصيانة<input id="contract-location" placeholder="الحي، الشارع، رقم المبنى" className="w-full min-w-0 min-h-12 px-3 py-3 border border-slate-300 rounded-xl text-sm font-normal text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-jilco-200 focus:border-jilco-500" value={currentContract.location || ''} onChange={event => setCurrentContract({ ...currentContract, location: event.target.value })} /></label></div></div><div className="contract-asset-card"><h4><Wrench size={18} /> مواصفات المصعد</h4><div className="contract-asset-fields"><label htmlFor="contract-elevatorType" className="flex min-w-0 flex-col gap-2 text-sm font-semibold text-slate-700">نوع المصعد<select id="contract-elevatorType" className="w-full min-w-0 min-h-12 px-3 py-3 border border-slate-300 rounded-xl text-sm font-normal text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-jilco-200 focus:border-jilco-500" value={currentContract.elevatorType || ''} onChange={event => setCurrentContract({ ...currentContract, elevatorType: event.target.value })}><option value="">اختر نوع المصعد</option>{Array.from(new Set([...["مصعد ركاب (Passenger)","مصعد بضائع (Goods)","مصعد مستشفى (Hospital)","مصعد بانورامي (Panoramic)","مصعد منزلي (Home)","مصعد طعام (Dumbwaiter)"], currentContract.elevatorType])).filter(Boolean).map(option => <option key={option} value={option}>{option}</option>)}</select></label><label htmlFor="contract-elevatorCount" className="flex min-w-0 flex-col gap-2 text-sm font-semibold text-slate-700">عدد المصاعد<input id="contract-elevatorCount" type="number" min={1} step={1} value={currentContract.elevatorCount ?? 1} onChange={event => setCurrentContract({ ...currentContract, elevatorCount: Number(event.target.value) })} className="w-full min-w-0 min-h-12 px-3 py-3 border border-slate-300 rounded-xl text-sm font-normal text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-jilco-200 focus:border-jilco-500" /></label><label htmlFor="contract-capacity" className="flex min-w-0 flex-col gap-2 text-sm font-semibold text-slate-700">الحمولة<select id="contract-capacity" className="w-full min-w-0 min-h-12 px-3 py-3 border border-slate-300 rounded-xl text-sm font-normal text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-jilco-200 focus:border-jilco-500" value={currentContract.capacity || ''} onChange={event => setCurrentContract({ ...currentContract, capacity: event.target.value })}><option value="">اختر الحمولة</option>{Array.from(new Set([...["100 كجم","250 كجم","320 كجم","450 كجم","630 كجم","800 كجم","1000 كجم","1275 كجم","1600 كجم","2000 كجم","2500 كجم","3000 كجم"], currentContract.capacity])).filter(Boolean).map(option => <option key={option} value={option}>{option}</option>)}</select></label><label htmlFor="contract-stops" className="flex min-w-0 flex-col gap-2 text-sm font-semibold text-slate-700">عدد الوقفات<select id="contract-stops" className="w-full min-w-0 min-h-12 px-3 py-3 border border-slate-300 rounded-xl text-sm font-normal text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-jilco-200 focus:border-jilco-500" value={currentContract.stops || ''} onChange={event => setCurrentContract({ ...currentContract, stops: event.target.value })}><option value="">اختر عدد الوقفات</option>{Array.from(new Set([...["2 وقفات","3 وقفات","4 وقفات","5 وقفات","6 وقفات","7 وقفات","8 وقفات","9 وقفات","10 وقفات","11 وقفات","12 وقفات","13 وقفات","14 وقفات","15 وقفات","16 وقفات","17 وقفات","18 وقفات","19 وقفات","20 وقفات","21 وقفات","22 وقفات","23 وقفات","24 وقفات","25 وقفات","26 وقفات","27 وقفات","28 وقفات","29 وقفات","30 وقفات","31 وقفات","32 وقفات","33 وقفات","34 وقفات","35 وقفات","36 وقفات","37 وقفات","38 وقفات","39 وقفات","40 وقفات","41 وقفات","42 وقفات","43 وقفات","44 وقفات","45 وقفات","46 وقفات","47 وقفات","48 وقفات","49 وقفات","50 وقفات","51 وقفات"], currentContract.stops])).filter(Boolean).map(option => <option key={option} value={option}>{option}</option>)}</select></label><div className="contract-asset-machine"><label htmlFor="contract-machineNumber" className="flex min-w-0 flex-col gap-2 text-sm font-semibold text-slate-700">رقم الماكينة<input id="contract-machineNumber" placeholder="رقم الماكينة أو الرقم التسلسلي" className="w-full min-w-0 min-h-12 px-3 py-3 border border-slate-300 rounded-xl text-sm font-normal text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-jilco-200 focus:border-jilco-500" value={currentContract.machineNumber || ''} onChange={event => setCurrentContract({ ...currentContract, machineNumber: event.target.value })} /></label></div></div></div></div></section>
+                            {currentContract.customerId && <section className="rounded-xl border border-slate-200 bg-white p-4">
+                                <label className="flex items-center gap-2 font-bold"><input type="checkbox" checked={registerContractAssets} onChange={event => setRegisterContractAssets(event.target.checked)} /> إضافة مصاعد العقد إلى السجل</label>
+                                {registerContractAssets && Number.isSafeInteger(currentContract.elevatorCount ?? 1) &&
+                                    Array.from({ length: Math.min(currentContract.elevatorCount ?? 1, 200) }, (_, index) => (
+                                        <div key={index} className="mt-3 grid gap-2 sm:grid-cols-2">
+                                            <label className="text-sm">المصعد {index + 1}<select className="block w-full rounded-lg border p-2" value={contractAssetPlan[index]?.existingId || ''} onChange={event => setContractAssetPlan(previous => ({ ...previous, [index]: { ...previous[index], existingId: event.target.value } }))}>
+                                                <option value="">إضافة مصعد جديد</option>
+                                                {assets.filter(asset => asset.customerId === currentContract.customerId && (!asset.contractId || asset.contractId === currentContract.id)).map(asset => <option key={asset.id} value={asset.id}>{asset.name} · {asset.location}</option>)}
+                                            </select></label>
+                                            {!contractAssetPlan[index]?.existingId && <label className="text-sm">اسم المصعد<input className="block w-full rounded-lg border p-2" placeholder={`مصعد ${index + 1}`} value={contractAssetPlan[index]?.name || ''} onChange={event => setContractAssetPlan(previous => ({ ...previous, [index]: { ...previous[index], name: event.target.value } }))} /></label>}
+                                        </div>
+                                    ))}
+                            </section>}
+                            <section aria-labelledby="contract-schedule-heading" className="rounded-2xl border border-gray-200 bg-white p-4 sm:p-5 space-y-4"><h3 id="contract-schedule-heading" className="font-bold text-sm text-jilco-900">المدة والزيارات والقيمة</h3>
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                                 <div><label htmlFor="maintenance-contract-field-2" className="block text-xs font-bold text-gray-700 mb-1">رقم العقد</label><input id="maintenance-contract-field-2" readOnly title="رقم العقد" type="text" placeholder="يُخصّص تلقائيًا عند الحفظ" value={currentContract.number || ''} onChange={e => setCurrentContract({ ...currentContract, number: e.target.value })} className="w-full p-3 border rounded-xl font-mono text-sm" /></div>
                                 <div><label htmlFor="maintenance-contract-field-3" className="block text-xs font-bold text-gray-700 mb-1">حالة العقد</label><select id="maintenance-contract-field-3" title="حالة العقد" value={currentContract.status} onChange={e => setCurrentContract({ ...currentContract, status: e.target.value as any })} className="w-full p-3 border rounded-xl text-sm font-bold"><option value="active">ساري</option><option value="expired">منتهي</option><option value="cancelled">ملغي</option></select></div>
@@ -1122,6 +1188,13 @@ ${printOnLoad ? '<script>window.addEventListener("load", function () { window.pr
                                             setCurrentTicket({ ...currentTicket, assetId: id || undefined, elevatorId: id || undefined,
                                                 elevatorLocation: asset?.location || currentTicket.elevatorLocation });
                                         }} />
+                                    {canManageSchedule && currentTicket.customerId && !currentTicket.assetId && !currentTicket.elevatorId &&
+                                        currentTicket.assetType !== 'other' && currentTicket.assetType !== 'escalator' && (
+                                        <div className="rounded-lg border border-slate-200 p-3">
+                                            <label className="flex items-center gap-2 text-sm font-bold"><input type="checkbox" checked={ticketAssetName !== null} onChange={event => setTicketAssetName(event.target.checked ? '' : null)} /> إضافة مصعد وربطه بالطلب</label>
+                                            {ticketAssetName !== null && <label className="mt-2 block text-sm">اسم المصعد<input className="block w-full rounded-lg border p-2" value={ticketAssetName} placeholder={currentTicket.elevatorNumber || 'مصعد'} onChange={event => setTicketAssetName(event.target.value)} /></label>}
+                                        </div>
+                                    )}
                                     <div><label htmlFor="maintenance-work-field-6" className="block text-xs font-bold text-gray-700 mb-1">نوع الأصل</label><select id="maintenance-work-field-6" title="نوع الأصل" value={currentTicket.assetType || 'elevator'} onChange={e => setCurrentTicket({ ...currentTicket, assetType: e.target.value as any })} className="w-full p-3 border rounded-xl font-bold text-sm"><option value="elevator">مصعد</option><option value="escalator">سلم متحرك</option><option value="other">أصل آخر</option></select></div>
                                 </div>
 

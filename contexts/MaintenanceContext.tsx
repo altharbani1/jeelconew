@@ -8,7 +8,7 @@ import type { MaintenanceAsset } from '../types';
 
 interface MaintenanceContextType {
     assets: MaintenanceAsset[];
-    saveAsset: (asset: MaintenanceAsset) => Promise<void>;
+    saveAsset: (asset: MaintenanceAsset, savedContract?: MaintenanceContract) => Promise<void>;
     contracts: MaintenanceContract[];
     tickets: MaintenanceTicket[];
     ticketEvents: MaintenanceTicketEvent[];
@@ -112,8 +112,8 @@ export const MaintenanceProvider: React.FC<{ children: ReactNode }> = ({ childre
         return saveLinkedWork('visit', normalized, current?.ticketId);
     };
 
-    const saveAsset = async (asset: MaintenanceAsset) => {
-        const contract = contracts.find(item => item.id === asset.contractId);
+    const saveAsset = async (asset: MaintenanceAsset, savedContract?: MaintenanceContract) => {
+        const contract = savedContract?.id === asset.contractId ? savedContract : contracts.find(item => item.id === asset.contractId);
         const previous = assets.find(item => item.id === asset.id);
         if (previous && previous.customerId !== asset.customerId &&
             (tickets.some(ticket => (ticket.assetId || ticket.elevatorId) === asset.id) ||
