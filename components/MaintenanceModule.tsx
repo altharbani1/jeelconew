@@ -13,6 +13,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { isActiveTicket, MaintenanceTicketQueue, ticketStatusLabels } from './MaintenanceTicketQueue';
 import { MaintenanceInsights } from './MaintenanceInsights';
 import { ShareButton } from './ShareButton';
+import { TicketPdfActions } from './TicketPdfActions';
 import { MaintenanceAssetRegister } from './MaintenanceAssetRegister';
 import { MaintenanceWorkspace, type MaintenanceSection } from './MaintenanceWorkspace';
 import { MaintenanceContract, MaintenanceTicket, MaintenanceVisit, TicketStatus, TicketPriority, TicketType, VisitStatus } from '../types';
@@ -847,11 +848,12 @@ ${share ? '' : '<div class="toolbar no-print"><button type="button" onclick="win
                     <section className="flex h-[90dvh] w-full max-w-4xl flex-col rounded-xl bg-white p-3 shadow-xl">
                         <header className="flex flex-wrap items-center justify-between gap-2 pb-3">
                             <h2 id="maintenance-share-title" className="font-bold">{previewTitle} {sharePreview.number}</h2>
-                            {shareDocumentSource && <ShareButton sourceDocument={shareDocumentSource} elementId={previewElementId}
+                            {sharePreview.type === 'contract' && shareDocumentSource && <ShareButton sourceDocument={shareDocumentSource} elementId={previewElementId}
                                 fileName={`${previewTitle.replace(' ', '_')}_${sharePreview.number}`} documentTitle={`${previewTitle} رقم ${sharePreview.number}`}
                                 recipientPhone={sharePreview.phone} recipientName={sharePreview.name} documentType={sharePreview.type} />}
                             <button type="button" autoFocus onClick={() => setSharePreview(null)} className="rounded-lg border px-3 py-2 text-sm">إغلاق</button>
                         </header>
+                        {sharePreview.type === 'ticket' && <TicketPdfActions source={shareDocumentSource} number={sharePreview.number} phone={sharePreview.phone} />}
                         <iframe title={`معاينة ${previewTitle}`} sandbox="allow-same-origin" srcDoc={sharePreview.html}
                             onLoad={event => {
                                 const source = event.currentTarget.contentDocument;
