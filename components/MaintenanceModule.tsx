@@ -935,7 +935,7 @@ ${share ? '' : '<div class="toolbar no-print"><button type="button" onclick="win
 
             {/* Ticket Modal */}
             {showTicketCreator && (
-                <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4 backdrop-blur-sm">
+                <div className="fixed inset-0 bg-black/60 z-50 flex items-start sm:items-center justify-center overflow-y-auto p-2 sm:p-4 backdrop-blur-sm">
                     <div role="dialog" aria-modal="true" aria-labelledby="maintenance-ticket-title" onKeyDown={(event: React.KeyboardEvent<HTMLDivElement>) => {
                             if (event.key === 'Escape') { event.preventDefault(); if (!savingTicket) setShowTicketCreator(false); }
                             if (event.key !== 'Tab') return;
@@ -943,12 +943,12 @@ ${share ? '' : '<div class="toolbar no-print"><button type="button" onclick="win
                             const first = fields[0], last = fields[fields.length - 1];
                             if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
                             if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
-                        }} className="bg-white rounded-2xl shadow-2xl w-full max-w-2xl max-h-[92dvh] flex flex-col overflow-hidden animate-in zoom-in-95">
+                        }} className="bg-white rounded-2xl shadow-2xl w-full max-w-2xl my-2 sm:my-0 max-h-[calc(100dvh-1rem)] sm:max-h-[92dvh] flex flex-col overflow-hidden animate-in zoom-in-95">
                         <div className="bg-red-600 p-4 flex justify-between items-center text-white">
                             <h2 id="maintenance-ticket-title" className="text-xl font-bold flex items-center gap-2"><AlertTriangle /> {currentTicket.id ? 'تعديل التذكرة' : 'إنشاء تذكرة صيانة/عطل'}</h2>
                             <button autoFocus title="إغلاق" disabled={savingTicket} onClick={() => setShowTicketCreator(false)} className="hover:bg-white/10 p-2 rounded-full"><Plus className="rotate-45" /></button>
                         </div>
-                        <fieldset disabled={savingTicket} className="p-4 sm:p-6 space-y-5 overflow-y-auto min-h-0 flex-1">
+                        <fieldset disabled={savingTicket} className="p-4 sm:p-6 space-y-4 sm:space-y-5 overflow-y-auto overscroll-contain min-h-0 flex-1">
                             {currentTicket.id && <label className="block text-sm font-bold text-slate-800">حالة التذكرة
                                 <select value={currentTicket.status || 'open'} onChange={event => setCurrentTicket({ ...currentTicket, status: event.target.value as TicketStatus })}
                                     disabled={tickets.find(ticket => ticket.id === currentTicket.id)?.status === 'closed' && !hasPermission('close_maintenance_tickets')}
@@ -1048,7 +1048,7 @@ ${share ? '' : '<div class="toolbar no-print"><button type="button" onclick="win
 
             {/* Appointment Modal */}
             {showVisitCreator && (
-                <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4 backdrop-blur-sm">
+                <div className="fixed inset-0 bg-black/60 z-50 flex items-start sm:items-center justify-center overflow-y-auto p-2 sm:p-4 backdrop-blur-sm">
                     <div role="dialog" aria-modal="true" aria-labelledby="maintenance-visit-title" onKeyDown={(event: React.KeyboardEvent<HTMLDivElement>) => {
                             if (event.key === 'Escape') { event.preventDefault(); setShowVisitCreator(false); }
                             if (event.key !== 'Tab') return;
@@ -1056,9 +1056,9 @@ ${share ? '' : '<div class="toolbar no-print"><button type="button" onclick="win
                             const first = fields[0], last = fields[fields.length - 1];
                             if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
                             if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
-                        }} className="bg-white rounded-2xl shadow-2xl w-full max-w-2xl max-h-[92dvh] flex flex-col overflow-hidden animate-in zoom-in-95">
+                        }} className="bg-white rounded-2xl shadow-2xl w-full max-w-2xl my-2 sm:my-0 max-h-[calc(100dvh-1rem)] sm:max-h-[92dvh] flex flex-col overflow-hidden animate-in zoom-in-95">
                         <div className="bg-purple-700 p-4 flex justify-between items-center text-white"><h2 id="maintenance-visit-title" className="text-lg font-bold flex items-center gap-2"><CalendarDays size={20} /> {currentVisit.id ? 'تعديل موعد الصيانة' : 'إضافة موعد صيانة'}</h2><button autoFocus title="إغلاق" onClick={() => setShowVisitCreator(false)} className="hover:bg-white/10 p-2 rounded-full"><Plus className="rotate-45" /></button></div>
-                        <div className="p-4 sm:p-6 space-y-5 overflow-y-auto min-h-0 flex-1">
+                        <div className="p-4 sm:p-6 space-y-4 sm:space-y-5 overflow-y-auto overscroll-contain min-h-0 flex-1">
                             <div><label htmlFor="maintenance-work-field-16" className="block text-xs font-bold text-gray-700 mb-1">عقد الصيانة</label><select id="maintenance-work-field-16" title="عقد الصيانة" value={currentVisit.contractId || ''} onChange={e => setCurrentVisit({ ...currentVisit, contractId: e.target.value, assetId: undefined })} className="w-full p-3 border rounded-xl font-bold text-sm"><option value="">-- اختر العقد --</option>{visitContracts.map(c => <option key={c.id} value={c.id}>{c.number} — {getCustomerName(c.customerId)}</option>)}</select></div>
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4"><div><label htmlFor="maintenance-work-field-17" className="block text-xs font-bold text-gray-700 mb-1">تاريخ الموعد</label><input id="maintenance-work-field-17" title="تاريخ الموعد" type="date" value={currentVisit.scheduledDate || ''} onChange={e => setCurrentVisit({ ...currentVisit, scheduledDate: e.target.value })} className="w-full p-3 border rounded-xl font-bold" /></div><div><label htmlFor="maintenance-work-field-18" className="block text-xs font-bold text-gray-700 mb-1">الحالة</label><select id="maintenance-work-field-18" title="حالة الموعد" value={currentVisit.status || 'pending'} onChange={e => setCurrentVisit({ ...currentVisit, status: e.target.value as VisitStatus })} className="w-full p-3 border rounded-xl font-bold"><option value="pending">مجدولة</option><option value="rescheduled">مؤجلة</option><option value="completed">مكتملة</option><option value="missed">فائتة</option><option value="cancelled">ملغاة</option></select></div></div>
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4"><div><label htmlFor="maintenance-work-field-19" className="block text-xs font-bold text-gray-700 mb-1">نوع الزيارة</label><select id="maintenance-work-field-19" title="نوع الزيارة" value={currentVisit.visitType || 'preventive'} onChange={e => setCurrentVisit({ ...currentVisit, visitType: e.target.value as MaintenanceVisit['visitType'] })} className="w-full p-3 border rounded-xl font-bold"><option value="preventive">وقائية دورية</option><option value="corrective">تصحيحية / عطل</option><option value="inspection">فحص</option><option value="emergency">طارئة</option></select></div><div><label htmlFor="maintenance-work-field-20" className="block text-xs font-bold text-gray-700 mb-1">المدة المخططة (دقيقة)</label><input id="maintenance-work-field-20" title="المدة المخططة" type="number" min="15" step="15" value={currentVisit.plannedDurationMinutes || 60} onChange={e => setCurrentVisit({ ...currentVisit, plannedDurationMinutes: Number(e.target.value) || 60 })} className="w-full p-3 border rounded-xl font-bold" /></div></div>
