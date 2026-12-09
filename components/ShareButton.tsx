@@ -4,6 +4,7 @@ import { shareDocument, downloadPdf, prepareShareFile } from '../lib/pdfShareSer
 import { normalizeWhatsAppPhone } from '../lib/whatsappShare';
 
 interface ShareButtonProps {
+    sourceDocument?: Document;
     language?: string;
     elementId: string;         // id العنصر المراد تحويله
     fileName: string;          // اسم الملف بدون امتداد
@@ -34,6 +35,7 @@ const DOC_MESSAGES: Record<string, (name: string, title: string) => string> = {
 
 export const ShareButton: React.FC<ShareButtonProps> = ({
     language = "ar",
+    sourceDocument,
     elementId,
     fileName,
     documentTitle,
@@ -70,7 +72,7 @@ export const ShareButton: React.FC<ShareButtonProps> = ({
         let active = true;
         setPreparedFile(null);
         setFilePreparing(true);
-        prepareShareFile(elementId, fileName).then(file => {
+        prepareShareFile(elementId, fileName, sourceDocument).then(file => {
             if (!active) return;
             setPreparedFile(file);
             try {
@@ -86,7 +88,7 @@ export const ShareButton: React.FC<ShareButtonProps> = ({
             if (active) setFilePreparing(false);
         });
         return () => { active = false; };
-    }, [isOpen, elementId, fileName]);
+    }, [isOpen, elementId, fileName, sourceDocument]);
 
     useEffect(() => {
         const handler = (e: MouseEvent) => {
@@ -115,7 +117,7 @@ export const ShareButton: React.FC<ShareButtonProps> = ({
 
         try {
             if (type === 'download') {
-                await downloadPdf(elementId, fileName);
+                await downloadPdf(elementId, fileName, sourceDocument);
                 setStatus('success');
                 setFeedback(copy("تم تنزيل ملف PDF.", "PDF downloaded."));
                 feedbackTimerRef.current = setTimeout(() => setStatus('idle'), 3000);
@@ -123,6 +125,7 @@ export const ShareButton: React.FC<ShareButtonProps> = ({
             }
 
             const result = await shareDocument({
+                sourceDocument,
                 elementId,
                 fileName,
                 recipientPhone: phone || undefined,

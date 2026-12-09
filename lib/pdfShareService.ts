@@ -7,6 +7,7 @@ import { normalizeWhatsAppPhone, whatsappMessageUrl } from './whatsappShare';
  */
 
 export interface ShareOptions {
+    sourceDocument?: Document;
     elementId: string;        // id للعنصر المراد تحويله لـ PDF
     fileName: string;         // اسم ملف PDF مثل: "فاتورة_INV-001"
     recipientPhone?: string;  // رقم واتساب مع كود الدولة مثل: "966501234567"
@@ -19,8 +20,8 @@ export type ShareResult =
     | { status: 'manual_attachment'; whatsappUrl: string; whatsappOpened: boolean }
     | { status: 'error'; message: string };
 
-export async function prepareShareFile(elementId: string, fileName: string): Promise<File> {
-    const blob = await generatePdfBlob(elementId, fileName);
+export async function prepareShareFile(elementId: string, fileName: string, sourceDocument = document): Promise<File> {
+    const blob = await generatePdfBlob(elementId, fileName, sourceDocument);
     return new File([blob], `${fileName}.pdf`, { type: 'application/pdf', lastModified: Date.now() });
 }
 
@@ -73,11 +74,11 @@ function getSafePageEnd(target: HTMLElement, canvas: HTMLCanvasElement, start: n
     // Range rectangles describe individual text lines, including wrapped Arabic
     // paragraphs. Element rectangles alone would treat an entire paragraph as
     // one indivisible block and leave large blank parts of a PDF page.
-    const walker = document.createTreeWalker(target, NodeFilter.SHOW_TEXT);
+    const walker = target.ownerDocument.createTreeWalker(target, NodeFilter.SHOW_TEXT);
     let textNode: Node | null;
     while ((textNode = walker.nextNode())) {
         if (!textNode.textContent?.trim()) continue;
-        const range = document.createRange();
+        const range = target.ownerDocument.createRange();
         range.selectNodeContents(textNode);
         for (const rect of Array.from(range.getClientRects())) addRect(rect);
     }
@@ -95,7 +96,7 @@ function getSafePageEnd(target: HTMLElement, canvas: HTMLCanvasElement, start: n
 }
 
 async function waitForDocumentAssets(element: HTMLElement): Promise<void> {
-    await document.fonts?.ready;
+    await element.ownerDocument.fonts?.ready;
     const images = Array.from(element.querySelectorAll<HTMLImageElement>('img'));
     await Promise.all(images.map(async image => {
         if (!image.complete) {
@@ -144,8 +145,8 @@ export async function openPdfForPrinting(elementId: string, fileName: string): P
 /**
  * توليد PDF من عنصر HTML
  */
-export async function generatePdfBlob(elementId: string, fileName: string): Promise<Blob> {
-    const element = document.getElementById(elementId);
+export async function generatePdfBlob(elementId: string, fileName: string, sourceDocument = document): Promise<Blob> {
+    const element = sourceDocument.getElementById(elementId);
     if (!element) throw new Error(`العنصر "${elementId}" غير موجود`);
 
     await waitForDocumentAssets(element);
@@ -210,8 +211,8 @@ export async function generatePdfBlob(elementId: string, fileName: string): Prom
 /**
  * تحميل PDF مباشرة
  */
-export async function downloadPdf(elementId: string, fileName: string): Promise<void> {
-    const blob = await generatePdfBlob(elementId, fileName);
+export async function downloadPdf(elementId: string, fileName: string, sourceDocument = document): Promise<void> {
+    const blob = await generatePdfBlob(elementId, fileName, sourceDocument);
     savePdfBlob(blob, fileName);
 }
 
@@ -252,7 +253,7 @@ export async function shareFormDocument(options: {
 
 /** Download the PDF and open a WhatsApp composer. Click-to-chat cannot attach files. */
 export async function shareDocument(options: ShareOptions): Promise<ShareResult> {
-    const { elementId, fileName, recipientPhone, message, documentTitle } = options;
+    const { elementId, fileName, recipientPhone, message, documentTitle, sourceDocument } = options;
     const phone = recipientPhone?.trim() ? normalizeWhatsAppPhone(recipientPhone) : null;
     if (recipientPhone?.trim() && !phone) {
         return { status: 'error', message: 'رقم الواتساب غير صحيح. أدخل رقمًا دوليًا أو رقم جوال سعودي.' };
@@ -264,7 +265,7 @@ export async function shareDocument(options: ShareOptions): Promise<ShareResult>
     const whatsappWindow = window.open('about:blank', '_blank');
     if (whatsappWindow) whatsappWindow.opener = null;
     try {
-        const blob = await generatePdfBlob(elementId, fileName);
+        const blob = await generatePdfBlob(elementId, fileName, sourceDocument);
         savePdfBlob(blob, fileName);
         const whatsappOpened = Boolean(whatsappWindow && !whatsappWindow.closed);
         if (whatsappOpened && whatsappWindow) whatsappWindow.location.href = whatsappUrl;

@@ -12,6 +12,7 @@ import { useHR } from '../contexts/HRContext';
 import { useAuth } from '../contexts/AuthContext';
 import { isActiveTicket, MaintenanceTicketQueue, ticketStatusLabels } from './MaintenanceTicketQueue';
 import { MaintenanceInsights } from './MaintenanceInsights';
+import { ShareButton } from './ShareButton';
 import { MaintenanceAssetRegister } from './MaintenanceAssetRegister';
 import { MaintenanceWorkspace, type MaintenanceSection } from './MaintenanceWorkspace';
 import { MaintenanceContract, MaintenanceTicket, MaintenanceVisit, TicketStatus, TicketPriority, TicketType, VisitStatus } from '../types';
@@ -90,7 +91,9 @@ export const MaintenanceModule: React.FC = () => {
     const [savingVisit, setSavingVisit] = useState(false);
     const [visitSaveError, setVisitSaveError] = useState('');
     const [currentVisit, setCurrentVisit] = useState<Partial<MaintenanceVisit>>({ status: 'pending', workOrderStatus: 'not_started' });
-    const handlePrintContract = (contract: MaintenanceContract) => {
+    const [sharePreview, setSharePreview] = useState<{ html: string; number: string; phone?: string; name?: string } | null>(null);
+    const [shareDocumentSource, setShareDocumentSource] = useState<Document>();
+    const handlePrintContract = (contract: MaintenanceContract, share = false) => {
         const customer = customers.find(c => c.id === contract.customerId);
         const customerName = escapeHtml(customer?.fullName || 'عميل غير معروف');
         const customerPhone = escapeHtml(customer?.phone || '');
@@ -105,8 +108,6 @@ export const MaintenanceModule: React.FC = () => {
         };
         const logo = safeImage(config?.logo);
         const stamp = safeImage(config?.stamp);
-        const printWindow = window.open('', '_blank', 'width=900,height=700');
-        if (!printWindow) return alert('يرجى السماح بالنوافذ المنبثقة لإتمام الطباعة');
         const html = `
 <!DOCTYPE html>
 <html dir="rtl" lang="ar">
@@ -168,8 +169,8 @@ export const MaintenanceModule: React.FC = () => {
   </style>
 </head>
 <body>
-<div class="toolbar no-print"><button type="button" onclick="window.print()">طباعة العقد</button></div>
-<div class="page">
+${share ? '' : '<div class="toolbar no-print"><button type="button" onclick="window.print()">طباعة العقد</button></div>'}
+<div class="page" id="maintenance-contract-pdf">
   <div class="header">
     <div>
       <h1>عقد صـيـانـة مـصـاعـد</h1>
@@ -240,6 +241,13 @@ export const MaintenanceModule: React.FC = () => {
 
 </body>
 </html>`;
+        if (share) {
+            setShareDocumentSource(undefined);
+            setSharePreview({ html, number: contract.number, phone: customer?.phone, name: customer?.fullName });
+            return;
+        }
+        const printWindow = window.open('', '_blank', 'width=900,height=700');
+        if (!printWindow) return alert('يرجى السماح بالنوافذ المنبثقة لإتمام الطباعة');
         printWindow.document.write(html);
         printWindow.document.close();
     };
@@ -684,6 +692,7 @@ export const MaintenanceModule: React.FC = () => {
                             <td data-label="الإجراءات" className="p-4 flex gap-2 justify-center">
                                 <button onClick={() => { setVisitContractFilter(contract.id); setVisitRange('all'); setVisitStatusFilter('all'); setVisitWorkOrderFilter('all'); navigate('visits'); }} className="p-1.5 text-purple-600 hover:bg-purple-50 rounded" title="جدول الزيارات"><Calendar size={16} /></button>
                                 <button onClick={() => handlePrintContract(contract as MaintenanceContract)} className="p-1.5 text-gray-600 hover:bg-gray-50 rounded" title="طباعة العقد"><Printer size={16} /></button>
+                                <button type="button" onClick={() => handlePrintContract(contract, true)} className="p-1.5 text-emerald-700 hover:bg-emerald-50 rounded" title="مشاركة عقد الصيانة PDF" aria-label="مشاركة عقد الصيانة PDF"><Share2 size={16} /></button>
                                 {canManageSchedule && <button onClick={() => { setCurrentContract(contract); setContractSnapshot(JSON.stringify(contract)); setContractError(''); setShowContractCreator(true); }} className="p-1.5 text-blue-600 hover:bg-blue-50 rounded" title="تعديل"><Edit size={16} /></button>}
                                 {canManageSchedule && hasPermission('delete_records') && <button onClick={() => { if (window.confirm('هل تريد حذف العقد؟ سيُحفظ تاريخ الزيارات المنجزة.')) { void deleteContract(contract.id).catch(error => window.alert(error instanceof Error ? error.message : 'تعذر حذف العقد')); } }} className="p-1.5 text-red-500 hover:bg-red-50 rounded" title="حذف"><Trash2 size={16} /></button>}
                             </td>
@@ -812,6 +821,25 @@ export const MaintenanceModule: React.FC = () => {
                     } : undefined} />}
                 {activeTab === 'reports' && canViewReports && <MaintenanceInsights />}
             </MaintenanceWorkspace>
+            {sharePreview && createPortal(
+                <dialog open dir="rtl" aria-labelledby="maintenance-share-title"
+                    onKeyDown={event => { if (event.key === 'Escape') setSharePreview(null); }}
+                    className="fixed inset-0 z-[10000] m-0 flex h-full max-h-none w-full max-w-none items-center justify-center bg-slate-900/60 p-3">
+                    <section className="flex h-[90dvh] w-full max-w-4xl flex-col rounded-xl bg-white p-3 shadow-xl">
+                        <header className="flex flex-wrap items-center justify-between gap-2 pb-3">
+                            <h2 id="maintenance-share-title" className="font-bold">عقد الصيانة {sharePreview.number}</h2>
+                            {shareDocumentSource && <ShareButton sourceDocument={shareDocumentSource} elementId="maintenance-contract-pdf"
+                                fileName={`عقد_صيانة_${sharePreview.number}`} documentTitle={`عقد الصيانة رقم ${sharePreview.number}`}
+                                recipientPhone={sharePreview.phone} recipientName={sharePreview.name} documentType="contract" />}
+                            <button type="button" autoFocus onClick={() => setSharePreview(null)} className="rounded-lg border px-3 py-2 text-sm">إغلاق</button>
+                        </header>
+                        <iframe title="معاينة عقد الصيانة" sandbox="allow-same-origin" srcDoc={sharePreview.html}
+                            onLoad={event => {
+                                const source = event.currentTarget.contentDocument;
+                                if (source?.getElementById('maintenance-contract-pdf')) setShareDocumentSource(source);
+                            }} className="min-h-0 w-full flex-1 rounded-lg border" />
+                    </section>
+                </dialog>, document.body)}
 
             {/* Contract Modal */}
             {showContractCreator && createPortal(
