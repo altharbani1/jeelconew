@@ -526,6 +526,11 @@ ${share ? '' : '<div class="toolbar no-print"><button type="button" onclick="win
         const customer = customers.find(item => item.id === ticket.customerId);
         const events = getTicketEvents(ticket.id);
         const priorityLabels: Record<TicketPriority, string> = { critical: 'حرجة', high: 'مرتفعة', medium: 'متوسطة', low: 'منخفضة' };
+        const statusTone: Record<TicketStatus, string> = {
+            open: 'blue', in_progress: 'amber', on_hold: 'purple',
+            awaiting_parts: 'purple', awaiting_customer: 'purple',
+            resolved: 'green', closed: 'gray', cancelled: 'cancelled',
+        };
         const field = (label: string, value?: string, ltr = false) =>
             `<div class="field"><dt>${escapeHtml(label)}</dt><dd dir="${ltr ? 'ltr' : 'auto'}">${escapeHtml(value || 'غير محدد')}</dd></div>`;
         const dateTime = (date: string | Date) => new Date(date).toLocaleString('ar-SA', { calendar: 'gregory', timeZone: 'Asia/Riyadh' });
@@ -564,6 +569,13 @@ ${share ? '' : '<div class="toolbar no-print"><button type="button" onclick="win
     @media screen { .sheet { width: 186mm; padding: 0; } }
     .summary { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
     .summary span { border: 1px solid #a7bfd2; border-radius: 4px; padding: 2px 7px; font-weight: 700; }
+    .summary .blue { color: #1e40af; background: #dbeafe; border-color: #93c5fd; }
+    .summary .amber { color: #78350f; background: #fef3c7; border-color: #fcd34d; }
+    .summary .purple { color: #5b21b6; background: #ede9fe; border-color: #c4b5fd; }
+    .summary .green { color: #14532d; background: #dcfce7; border-color: #86efac; }
+    .summary .gray { color: #1f2937; background: #e5e7eb; border-color: #9ca3af; }
+    .summary .cancelled { color: #374151; background: #f3f4f6; border: 1px dashed #6b7280; }
+    .summary .critical { color: #991b1b; background: #fee2e2; border-color: #fca5a5; }
     @media print {
         body { background: white; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
         .sheet { padding: 0; }
@@ -576,7 +588,7 @@ ${share ? '' : '<div class="toolbar no-print"><button type="button" onclick="win
 <main class="sheet" id="maintenance-ticket-pdf" data-ticket-reference="${escapeHtml(ticket.number)}">
     <header class="masthead">
         <div><div class="brand">شركة جيلكو للمصاعد</div><h1>تذكرة بلاغ صيانة</h1></div>
-        <div class="reference">رقم التذكرة<bdi dir="ltr">${escapeHtml(ticket.number)}</bdi><div class="summary"><span>${escapeHtml(ticketStatusLabel(ticket.status))}</span><span>الأولوية: ${escapeHtml(priorityLabels[ticket.priority] || "غير محددة")}</span></div></div>
+        <div class="reference">رقم التذكرة<bdi dir="ltr">${escapeHtml(ticket.number)}</bdi><div class="summary"><span class="${statusTone[ticket.status] || "gray"}">${escapeHtml(ticketStatusLabel(ticket.status))}</span><span class="${ticket.priority === "critical" ? "critical" : ""}">الأولوية: ${escapeHtml(priorityLabels[ticket.priority] || "غير محددة")}</span></div></div>
     </header>
     <section>
         <h2>بيانات العميل والموقع</h2>
