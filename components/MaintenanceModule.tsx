@@ -543,7 +543,18 @@ ${share ? '' : '<div class="toolbar no-print"><button type="button" onclick="win
     const handleShareTicket = async (ticket: MaintenanceTicket) => {
         const customer = customers.find(c => c.id === ticket.customerId);
         const priorityLabels: Record<TicketPriority, string> = { critical: 'حرجة', high: 'مرتفعة', medium: 'متوسطة', low: 'منخفضة' };
-        const text = [`تذكرة عطل ${ticket.number}`, `العميل: ${customer?.fullName || 'غير محدد'}`, `الموقع: ${ticket.elevatorLocation}`, `الأولوية: ${priorityLabels[ticket.priority] || 'غير محددة'}`, `الحالة: ${ticketStatusLabel(ticket.status)}`, `الفني: ${getTechName(ticket.technicianId)}`, `موعد الحل: ${getTicketDueDate(ticket) || 'غير محدد'}`, `الوصف: ${ticket.description}`].join('\n');
+        const phone = customer?.phone?.trim();
+        const text = [
+            `تذكرة عطل ${ticket.number}`,
+            `العميل: ${customer?.fullName || 'غير محدد'}`,
+            ...(phone ? [`جوال العميل: ${phone}`] : []),
+            `الموقع: ${ticket.elevatorLocation}`,
+            `الأولوية: ${priorityLabels[ticket.priority] || 'غير محددة'}`,
+            `الحالة: ${ticketStatusLabel(ticket.status)}`,
+            `الفني: ${getTechName(ticket.technicianId)}`,
+            `موعد الحل: ${getTicketDueDate(ticket) || 'غير محدد'}`,
+            `الوصف: ${ticket.description}`,
+        ].join('\n');
         try {
             if (navigator.share) await navigator.share({ title: `تذكرة عطل ${ticket.number}`, text });
             else throw new Error('share-unavailable');
