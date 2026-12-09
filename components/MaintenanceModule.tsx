@@ -387,8 +387,8 @@ ${share ? '' : '<div class="toolbar no-print"><button type="button" onclick="win
             setTicketError('يتطلب الإغلاق اعتماد تذكرة تم حلها وصلاحية الإغلاق.');
             return;
         }
-        if (status !== previous?.status && (status === 'resolved' || status === 'closed') && !currentTicket.resolution?.trim()) {
-            setTicketError('سجّل الإجراء المنفذ قبل الانتقال إلى حالة تم الحل أو مغلقة.');
+        if ((status === 'resolved' || status === 'closed') && !currentTicket.resolution?.trim()) {
+            setTicketError('سجّل الإجراء المنفذ قبل حفظ تذكرة تم حلها أو مغلقة.');
             return;
         }
         const linkedVisit = visits.find(visit => visit.id === currentTicket.visitId);
@@ -413,7 +413,7 @@ ${share ? '' : '<div class="toolbar no-print"><button type="button" onclick="win
             slaDueDate: currentTicket.slaDueDate || currentTicket.slaResolutionDueDate || ticketSlaDueDate(reportedDate, priority),
             slaResolutionDueDate: currentTicket.slaResolutionDueDate || currentTicket.slaDueDate || ticketSlaDueDate(reportedDate, priority),
             lastUpdatedAt: now,
-            firstResponseAt: currentTicket.firstResponseAt || (status === 'in_progress' && previous?.status !== 'in_progress' ? now : undefined),
+            firstResponseAt: currentTicket.firstResponseAt || (['in_progress', 'resolved', 'closed'].includes(status) ? now : undefined),
             resolvedAt: status === 'resolved' && previous?.status !== 'resolved' ? now : currentTicket.resolvedAt,
             resolvedDate: status === 'resolved' && previous?.status !== 'resolved' ? today : currentTicket.resolvedDate,
             closedAt: status === 'closed' && previous?.status !== 'closed' ? now : currentTicket.closedAt
