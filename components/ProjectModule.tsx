@@ -19,7 +19,7 @@ const riyadhDate = () => new Intl.DateTimeFormat('en-CA', {
 }).format(new Date());
 
 export function ProjectModule() {
-    const { projects, phases, contracts, syncStatus, setProjects, setPhases } = useProject();
+    const { projects, phases, contracts, syncStatus, setProjects, setPhases, refreshProjects } = useProject();
     const { currentUser, users, hasPermission } = useAuth();
     const { user } = useSupabaseAuth();
     const canView = hasPermission('view_projects');
@@ -109,6 +109,7 @@ export function ProjectModule() {
         if (error || data !== true) { setWriteStatus('error'); return error?.message || 'تعذر تأكيد حذف المشروع.'; }
         setPhases(previous => previous.filter(phase => phase.projectId !== project.id));
         setProjects(previous => previous.filter(item => item.id !== project.id));
+        void refreshProjects().catch(console.error);
         setProjectId(null);
         setView('portfolio');
         setWriteStatus('saved');

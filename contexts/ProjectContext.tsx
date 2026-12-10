@@ -19,6 +19,7 @@ interface ProjectContextType {
     setWarranties: React.Dispatch<React.SetStateAction<any[]>>;
     saveProjectRecord: (collection: string, id: string, data: any) => Promise<boolean>;
     deleteProjectRecord: (collection: string, id: string) => Promise<boolean>;
+    refreshProjects: () => Promise<void>;
     syncStatus: 'idle' | 'syncing' | 'synced' | 'error';
 }
 
@@ -44,7 +45,7 @@ export const ProjectProvider: React.FC<{ children: ReactNode }> = ({ children })
         { collection: 'jilco_warranties_archive', stateSetter: setWarranties }
     ];
 
-    const { syncStatus, saveRecord, deleteRecord } = useCloudSync(modules, user?.id);
+    const { syncStatus, saveRecord, deleteRecord, loadAll } = useCloudSync(modules, user?.id);
 
     return (
         <ProjectContext.Provider value={{
@@ -52,6 +53,7 @@ export const ProjectProvider: React.FC<{ children: ReactNode }> = ({ children })
             setProjects, setPhases, setContracts, setExpenses, setClaims, setDocuments, setWarranties,
             saveProjectRecord: saveRecord,
             deleteProjectRecord: deleteRecord,
+            refreshProjects: loadAll,
             syncStatus
         }}>
             {children}

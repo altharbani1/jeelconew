@@ -80,7 +80,8 @@ export const useCloudSync = (modules: SyncModule[], cacheScope?: string) => {
             await Promise.all(mods.map(async ({ collection, stateSetter }) => {
                 // 1. محلي أولاً للسرعة
                 const localKey = getLocalCacheKey(collection, cacheScope);
-                const localData = localKey ? localStorage.getItem(localKey) : null;
+                const requiresFreshData = collection === 'jilco_projects' || collection === 'jilco_phases';
+                const localData = localKey && !requiresFreshData ? localStorage.getItem(localKey) : null;
                 let localRecords: any[] = [];
                 if (localData) {
                     try {
