@@ -120,8 +120,16 @@ import { ElevatorProvider } from './contexts/ElevatorContext.tsx';
 import { MaintenanceProvider } from './contexts/MaintenanceContext.tsx';
 import { SubcontractProvider } from './contexts/SubcontractContext.tsx';
 
+const Technician = React.lazy(() => import('./components/Technician'));
+
 const App: React.FC = () => {
   const { user: cloudUser, loading: cloudLoading } = useSupabaseAuth();
+
+  React.useEffect(() => {
+    if (!cloudUser) return;
+    if (cloudUser.role === 'technician') history.replaceState(null, '', '/technician');
+    else if (location.pathname === '/technician') history.replaceState(null, '', '/');
+  }, [cloudUser?.role]);
 
   if (cloudLoading) {
     return <div className="min-h-screen flex items-center justify-center bg-gray-900 text-white">جاري تجهيز المزامنة السحابية...</div>;
@@ -130,6 +138,11 @@ const App: React.FC = () => {
   if (!cloudUser) {
     return <FirstRunSetup />;
   }
+
+  if (cloudUser.role === 'technician') {
+    return <React.Suspense fallback="…"><Technician key={cloudUser.id} /></React.Suspense>;
+  }
+  if (!['admin','manager','sales','accountant'].includes(cloudUser.role || '')) return <FirstRunSetup />;
 
   return (
     <AuthProvider cloudUser={cloudUser}>

@@ -1,3 +1,4 @@
+import { FieldReview } from './FieldReview';
 import cairoArabic from '@fontsource-variable/cairo/files/cairo-arabic-wght-normal.woff2?url';
 import cairoLatin from '@fontsource-variable/cairo/files/cairo-latin-wght-normal.woff2?url';
 import { createPortal } from 'react-dom';
@@ -55,7 +56,7 @@ export const MaintenanceModule: React.FC = () => {
     const { config } = useData();
     const { customers = [] } = useSales();
     const { hrEmployees: employees = [] } = useHR();
-    const { hasPermission } = useAuth();
+    const { hasPermission, currentUser } = useAuth();
 
     const [selectedAssetId] = useState(() => new URLSearchParams(window.location.search).get('maintenanceAsset') || undefined);
     const [activeTab, setActiveTab] = useState<MaintenanceSection>(selectedAssetId ? 'assets' : 'dashboard');
@@ -1024,7 +1025,11 @@ ${printOnLoad ? '<script>window.addEventListener("load", function () { window.pr
                 {activeTab === 'dashboard' && renderDashboard()}
                 {activeTab === 'contracts' && renderContracts()}
                 {activeTab === 'tickets' && renderTickets()}
-                {activeTab === 'visits' && renderVisits()}
+                {activeTab === 'visits' && <>
+                    {['admin', 'manager'].includes(currentUser?.role || '') &&
+                        <FieldReview technicians={technicians} logo={config?.logo} />}
+                    {renderVisits()}
+                </>}
                 {activeTab === 'assets' && <MaintenanceAssetRegister assets={assets} customers={customers}
                     contracts={contracts} tickets={tickets} visits={visits}
                     canManage={canManageSchedule} onSave={saveAsset} selectedAssetId={selectedAssetId}
