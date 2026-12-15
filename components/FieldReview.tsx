@@ -54,9 +54,8 @@ function Review({ report: r, logo, name, run }: { report: Report; logo?: string;
   </div>;
 }
 
-export function FieldReview({ technicians, logo }: { technicians: Staff; logo?: string }) {
+export function useFieldReview() {
   const [data,setData] = useState<Work>();
-  const [selected,select] = useState('');
   const [busy,setBusy] = useState(false);
   const [error,setError] = useState('');
   const run: Run = async (action, payload) => {
@@ -69,15 +68,32 @@ export function FieldReview({ technicians, logo }: { technicians: Staff; logo?: 
       setError(e.message === 'critical' ? 'توجد حالة حرجة للمصعد. عالج الحالات واعتمد الأقدم أولاً.' : 'تعذّر تنفيذ الطلب. تحقق من الربط والصلاحيات وحاول مجدداً.');
     } finally { setBusy(false); }
   };
-  const report = data?.reports.find(r => r.id === selected);
-  return <details className="bg-white rounded-xl p-4 mb-4" onToggle={e => {
-    if (e.currentTarget.open && !data) void run();
+  return {data, busy, error, run};
+}
+
+type PanelProps = { technicians: Staff; logo?: string };
+
+export function FieldReview(props: PanelProps) {
+  const state = useFieldReview();
+  return <ReviewPanel {...props} state={state} />;
+}
+
+export function ReviewPanel({ technicians, logo, state, employee, panel, links }: PanelProps & {
+  state: ReturnType<typeof useFieldReview>; employee?: string;
+  panel?: React.Ref<HTMLDetailsElement>; links?: React.Ref<HTMLDetailsElement>;
+}) {
+  const {data,busy,error,run} = state;
+  const [selected,select] = useState('');
+  const reports = data?.reports.filter(row => !employee || row.employee === employee) ?? [];
+  const report = reports.find(r => r.id === selected);
+  return <details ref={panel} className="bg-white rounded-xl p-4 mb-4" onToggle={e => {
+    if (e.currentTarget.open && !data && !busy) void run();
   }}>
     <summary className="font-bold cursor-pointer">فحوص الفنيين والمراجعة الهندسية</summary>
     <fieldset disabled={busy} className="space-y-3 py-4 min-w-0">
       <button className={button} onClick={() => run()}>{busy ? '…' : 'تحديث'}</button>
       {error && <p role="alert">{error}</p>}
-      {data?.users && <details><summary>ربط الفنيين وتعيين المهندسين</summary>
+      {data?.users && <details ref={links}><summary>ربط الفنيين وتعيين المهندسين</summary>
         {data.users.map(u => <div className="flex flex-wrap items-center gap-2 my-2" key={u.id}>
           <span>{u.name} · {u.role}</span>
           {u.role === 'technician' ? <select className={control} value={u.employee || ''} onChange={e =>
@@ -100,9 +116,9 @@ export function FieldReview({ technicians, logo }: { technicians: Staff; logo?: 
         </form>
       </details>}
       {data && !data.reviewer && <p>تتطلب مراجعة التقارير تعيينك مهندساً من مسؤول النظام.</p>}
-      {data?.reviewer && <select className={control} value={selected} onChange={e => select(e.target.value)}>
-        <option value="">اختر تقريراً ({data.reports.length})</option>
-        {data.reports.map(r => <option key={r.id} value={r.id}>{r.visit} · {r.asset} · {r.approved?'معتمد':r.critical?'حرج':'للمراجعة'}</option>)}
+      {data?.reviewer && <select className={control} value={report?.id || ''} onChange={e => select(e.target.value)}>
+        <option value="">اختر تقريراً ({reports.length})</option>
+        {reports.map(r => <option key={r.id} value={r.id}>{r.visit} · {r.asset} · {r.approved?'معتمد':r.critical?'حرج':'للمراجعة'}</option>)}
       </select>}
       {report && <React.Fragment key={report.id}><Review report={report} name={technicians.find(t=>t.id===report.employee)?.name || report.employee} logo={logo} run={run} /></React.Fragment>}
     </fieldset>

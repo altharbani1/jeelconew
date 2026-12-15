@@ -1,3 +1,5 @@
+import { TechnicianManagement } from './TechnicianManagement';
+import { visitPeriod } from '../lib/maintenanceSchedule';
 import { FieldReview } from './FieldReview';
 import cairoArabic from '@fontsource-variable/cairo/files/cairo-arabic-wght-normal.woff2?url';
 import cairoLatin from '@fontsource-variable/cairo/files/cairo-latin-wght-normal.woff2?url';
@@ -61,6 +63,7 @@ export const MaintenanceModule: React.FC = () => {
     const [selectedAssetId] = useState(() => new URLSearchParams(window.location.search).get('maintenanceAsset') || undefined);
     const [activeTab, setActiveTab] = useState<MaintenanceSection>(selectedAssetId ? 'assets' : 'dashboard');
     const [searchTerm, setSearchTerm] = useState('');
+    const canViewTechnicians = ['admin','manager'].includes(currentUser?.role || '');
     const canViewReports = hasPermission('view_maintenance_reports');
     const canManageSchedule = hasPermission('manage_maintenance_schedule');
     const canLinkWork = canManageSchedule && hasPermission('manage_maintenance_tickets');
@@ -323,13 +326,13 @@ ${share ? '' : '<div class="toolbar no-print"><button type="button" onclick="win
         setShowTicketCreator(true);
     }
 
-    function openNewTicket() {
+    function openNewTicket(technicianId?: string) {
         setTicketAssetName(null);
         ticketDraftId.current = crypto.randomUUID();
         const year = new Date().getFullYear();
         setTicketError('');
         setCurrentTicket({
-            number: 'TKT-' + year + '-' + ticketDraftId.current.slice(0, 8).toUpperCase(),
+            technicianId, number: 'TKT-' + year + '-' + ticketDraftId.current.slice(0, 8).toUpperCase(),
             type: 'routine', priority: 'medium', status: 'open', reportedDate: today,
         });
         setShowTicketCreator(true);
@@ -374,13 +377,9 @@ ${share ? '' : '<div class="toolbar no-print"><button type="button" onclick="win
         try {
             const number = currentContract.number?.trim() || await cloudService.reserveMaintenanceNumber(new Date().getFullYear(), currentContract.id || newContractIdentity().id);
             setCurrentContract(previous => ({ ...previous, number }));
-            const savedContract = { ...currentContract, number, id: currentContract.id || newContractIdentity().id } as MaintenanceContract;
-            if (contracts.some(contract => contract.id === currentContract.id)) {
-                await updateContract(currentContract.id!, savedContract);
-            } else {
-                await addContract(savedContract);
-            }
-            if (registerContractAssets && assetLocation) {
+            const savedContract = { ...currentContract, _revision: currentContract._revision, number, id: currentContract.id || newContractIdentity().id } as MaintenanceContract;
+            const registerAssets = async () => {
+                if (!registerContractAssets || !assetLocation) return undefined;
                 for (let index = 0; index < assetCount; index += 1) {
                     const plan = contractAssetPlan[index];
                     const id = plan?.existingId || `contract-${savedContract.id}-lift-${index + 1}`;
@@ -389,7 +388,7 @@ ${share ? '' : '<div class="toolbar no-print"><button type="button" onclick="win
                     const now = new Date().toISOString();
                     try {
                         await saveAsset({
-                            id, name: existing?.name || plan?.name?.trim() || `مصعد ${index + 1}`,
+                            id, _revision: existing?._revision, name: existing?.name || plan?.name?.trim() || `مصعد ${index + 1}`,
                             location: existing?.location || assetLocation, customerId: savedContract.customerId,
                             contractId: savedContract.id, status: existing?.status || 'active',
                             serialNumber: existing?.serialNumber || (assetCount === 1 ? savedContract.machineNumber : undefined),
@@ -399,6 +398,12 @@ ${share ? '' : '<div class="toolbar no-print"><button type="button" onclick="win
                         throw new Error(`حُفظ العقد وتعذّر حفظ المصعد ${index + 1}. أعد المحاولة لإكمال السجل. ${error instanceof Error ? error.message : ''}`);
                     }
                 }
+                return assetCount === 1 ? contractAssetPlan[0]?.existingId || `contract-${savedContract.id}-lift-1` : undefined;
+            };
+            if (contracts.some(contract => contract.id === currentContract.id)) {
+                await updateContract(currentContract.id!, savedContract, registerAssets);
+            } else {
+                await addContract(savedContract, registerAssets);
             }
             setShowContractCreator(false);
         } catch (error) {
@@ -473,6 +478,7 @@ ${share ? '' : '<div class="toolbar no-print"><button type="button" onclick="win
                     customerId: ticketToSave.customerId!, status: 'active', createdAt: now, updatedAt: now });
                 setCurrentTicket(previous => ({ ...previous, assetId, elevatorId: assetId }));
             }
+            if (ticketToSave.technicianId && !assetId) throw new Error('اختر المصعد المسجل قبل إسناد البلاغ.');
             await saveLinkedTicket({ ...ticketToSave as MaintenanceTicket, id: ticketId, assetId, elevatorId: assetId });
         } catch (error) {
             setTicketError(error instanceof Error ? error.message : 'تعذر حفظ تذكرة الصيانة.');
@@ -494,6 +500,10 @@ ${share ? '' : '<div class="toolbar no-print"><button type="button" onclick="win
         const ticket = tickets.find(item => item.id === currentVisit.ticketId);
         if (!contract || (currentVisit.ticketId && (!ticket || ticket.customerId !== contract.customerId))) {
             setVisitSaveError('اختر عقدًا يعود إلى عميل التذكرة المرتبطة.');
+            return;
+        }
+        if (currentVisit.technicianId && !currentVisit.assetId) {
+            setVisitSaveError('اختر المصعد المسجل قبل إسناد الزيارة.');
             return;
         }
         if (ticket?.visitId && ticket.visitId !== (currentVisit.id || visitDraftId.current)) {
@@ -530,6 +540,7 @@ ${share ? '' : '<div class="toolbar no-print"><button type="button" onclick="win
             : draftWorkStatus === 'in_progress' || draftWorkStatus === 'on_hold' ? draftWorkStatus : 'not_started';
         if (!currentVisit.id && !visitDraftId.current) visitDraftId.current = `VISIT-${crypto.randomUUID()}`;
         const visit: MaintenanceVisit = {
+            _revision: currentVisit._revision,
             id: currentVisit.id || visitDraftId.current,
             contractId: currentVisit.contractId,
             scheduledDate: currentVisit.scheduledDate,
@@ -895,10 +906,11 @@ ${printOnLoad ? '<script>window.addEventListener("load", function () { window.pr
     const previewTitle = sharePreview?.type === 'ticket' ? 'تذكرة عطل' : 'عقد الصيانة';
     const previewElementId = `maintenance-${sharePreview?.type}-pdf`;
 
-    const renderTickets = () => (
-        <MaintenanceTicketQueue tickets={tickets} customer={getCustomerName} technician={getTechName}
+    const renderTickets = (employee?: string) => (
+        <MaintenanceTicketQueue tickets={employee ? tickets.filter(ticket => ticket.technicianId === employee) : tickets}
+            initialQueue={employee ? 'all' : 'active'} customer={getCustomerName} technician={getTechName}
             dueDate={getTicketDueDate} overdue={isTicketOverdue} responseOverdue={isResponseOverdue}
-            onCreate={hasPermission('manage_maintenance_tickets') ? openNewTicket : undefined}
+            onCreate={hasPermission('manage_maintenance_tickets') && !employee ? () => openNewTicket() : undefined}
             onEdit={hasPermission('manage_maintenance_tickets') ? openExistingTicket : undefined}
             onDispatch={canLinkWork ? ticket => {
                 const eligible = contracts.filter(item => item.customerId === ticket.customerId && item.status === 'active');
@@ -920,20 +932,23 @@ ${printOnLoad ? '<script>window.addEventListener("load", function () { window.pr
             onPrint={handlePrintTicket} onShare={ticket => void handleShareTicket(ticket)} />
     );
 
-    const renderVisits = () => {
+    const newVisit = (technicianId?: string, contractId?: string) => {
+        setVisitSaveError('');
+        visitDraftId.current = '';
+        setCurrentVisit({ status: 'pending', workOrderStatus: 'not_started', scheduledDate: today, contractId, technicianId });
+        setShowVisitCreator(true);
+    };
+    const renderVisits = (employee?: string) => {
         const query = searchTerm.trim().toLowerCase();
         const today = riyadhDate();
         const linkedTickets = new Map<string, MaintenanceTicket>(tickets.map(ticket => [ticket.id, ticket]));
         const technicianIds = [...new Set<string>(visits.flatMap(visit => visit.technicianId ? [visit.technicianId] : []))]
             .sort((first, second) => getTechName(first).localeCompare(getTechName(second), 'ar'));
-        const scheduled = (visit: MaintenanceVisit) => visit.status === 'pending' || visit.status === 'rescheduled';
         const filteredVisits = visits
             .filter(visit => !visitContractFilter || visit.contractId === visitContractFilter)
-            .filter(visit => visitTechnicianFilter === 'all' || (visit.technicianId || 'unassigned') === visitTechnicianFilter)
-            .filter(visit => visitRange === 'all'
-                || (visitRange === 'today' && scheduled(visit) && visit.scheduledDate === today)
-                || (visitRange === 'overdue' && scheduled(visit) && visit.scheduledDate < today)
-                || (visitRange === 'upcoming' && scheduled(visit) && visit.scheduledDate > today))
+            .filter(visit => employee ? visit.technicianId === employee
+                : visitTechnicianFilter === 'all' || (visit.technicianId || 'unassigned') === visitTechnicianFilter)
+            .filter(visit => visitRange === 'all' || visitPeriod(visit, today) === visitRange)
             .filter(visit => visitStatusFilter === 'all' || visit.status === visitStatusFilter)
             .filter(visit => visitWorkOrderFilter === 'all' || visit.workOrderStatus === visitWorkOrderFilter)
             .filter(visit => {
@@ -950,7 +965,7 @@ ${printOnLoad ? '<script>window.addEventListener("load", function () { window.pr
             <div className="bg-white rounded-2xl shadow-sm border border-gray-200 overflow-hidden animate-fade-in">
                 <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-4 py-4 sm:px-5">
                     <h2 className="text-lg font-black text-jilco-900">جدول الزيارات وأوامر العمل</h2>
-                    {canManageSchedule && <button type="button" onClick={() => { setVisitSaveError(''); visitDraftId.current = ''; setCurrentVisit({ status: 'pending', workOrderStatus: 'not_started', scheduledDate: today, contractId: visitContractFilter || undefined }); setShowVisitCreator(true); }} className="flex min-h-11 items-center gap-2 rounded-lg bg-jilco-900 px-4 text-sm font-bold text-white hover:bg-jilco-700"><Plus size={16} /> أمر عمل جديد</button>}
+                    {canManageSchedule && !employee && <button type="button" onClick={() => newVisit(undefined, visitContractFilter || undefined)} className="flex min-h-11 items-center gap-2 rounded-lg bg-jilco-900 px-4 text-sm font-bold text-white hover:bg-jilco-700"><Plus size={16} /> أمر عمل جديد</button>}
                 </header>
                 <div className="space-y-3 border-b border-slate-100 bg-slate-50 p-4">
                     <div className="flex flex-wrap gap-2" aria-label="الفترة">
@@ -965,11 +980,11 @@ ${printOnLoad ? '<script>window.addEventListener("load", function () { window.pr
                     <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_auto_auto_auto]">
                         <div className="relative flex-1 max-w-md"><Search className="absolute right-3 top-2.5 text-gray-400" size={18} /><input title="بحث المواعيد" type="search" placeholder="بحث بالعقد أو العميل أو رقم التذكرة" value={searchTerm} onChange={e => setSearchTerm(e.target.value)} className="w-full pr-10 pl-4 py-2 border border-gray-200 rounded-lg text-sm outline-none focus:ring-2 focus:ring-purple-500" /></div>
                         <select title="تصفية حالة الموعد" value={visitStatusFilter} onChange={e => setVisitStatusFilter(e.target.value as 'all' | VisitStatus)} className="p-2 border border-gray-200 rounded-lg text-sm font-bold"><option value="all">كل الحالات</option><option value="pending">مجدولة</option><option value="completed">مكتملة</option><option value="rescheduled">مؤجلة</option><option value="missed">فائتة</option><option value="cancelled">ملغاة</option></select><select title="تصفية حالة أمر العمل" value={visitWorkOrderFilter} onChange={e => setVisitWorkOrderFilter(e.target.value as typeof visitWorkOrderFilter)} className="p-2 border border-gray-200 rounded-lg text-sm font-bold"><option value="all">كل أوامر العمل</option><option value="not_started">لم يبدأ</option><option value="in_progress">قيد التنفيذ</option><option value="on_hold">معلق</option><option value="completed">مكتمل</option><option value="cancelled">ملغى</option></select>
-                        <select aria-label="تصفية حسب الفني" value={visitTechnicianFilter} onChange={event => setVisitTechnicianFilter(event.target.value)} className="rounded-lg border border-gray-200 p-2 text-sm font-bold">
+                        {!employee && <select aria-label="تصفية حسب الفني" value={visitTechnicianFilter} onChange={event => setVisitTechnicianFilter(event.target.value)} className="rounded-lg border border-gray-200 p-2 text-sm font-bold">
                             <option value="all">كل الفنيين</option>
                             <option value="unassigned">بلا فني</option>
                             {technicianIds.map(id => <option key={id} value={id}>{getTechName(id)}</option>)}
-                        </select>
+                        </select>}
                     </div>
                     <p className="text-xs font-bold text-slate-600" role="status">{filteredVisits.length} موعد</p>
                 </div>
@@ -1021,12 +1036,22 @@ ${printOnLoad ? '<script>window.addEventListener("load", function () { window.pr
 
     return (
         <>
-            <MaintenanceWorkspace current={activeTab} onNavigate={navigate} canViewReports={canViewReports}>
+            <MaintenanceWorkspace current={activeTab} onNavigate={navigate} canViewReports={canViewReports} canViewTechnicians={canViewTechnicians}>
                 {activeTab === 'dashboard' && renderDashboard()}
                 {activeTab === 'contracts' && renderContracts()}
                 {activeTab === 'tickets' && renderTickets()}
+                {activeTab === 'technicians' && canViewTechnicians &&
+                    <TechnicianManagement employees={employees} technicians={technicians} visits={visits} tickets={tickets}
+                        today={today} logo={config?.logo}
+                        onVisit={canManageSchedule ? newVisit : undefined}
+                        onTicket={hasPermission('manage_maintenance_tickets') ? openNewTicket : undefined}
+                        onFilter={() => {
+                            setVisitContractFilter(''); setVisitRange('all'); setVisitStatusFilter('all');
+                            setVisitWorkOrderFilter('all'); setSearchTerm('');
+                        }}
+                        history={id => <React.Fragment key={id}>{renderVisits(id)}{renderTickets(id)}</React.Fragment>} />}
                 {activeTab === 'visits' && <>
-                    {['admin', 'manager'].includes(currentUser?.role || '') &&
+                    {canViewTechnicians &&
                         <FieldReview technicians={technicians} logo={config?.logo} />}
                     {renderVisits()}
                 </>}

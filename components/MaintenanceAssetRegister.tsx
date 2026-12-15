@@ -27,7 +27,7 @@ export function MaintenanceAssetRegister({ assets, customers, contracts, tickets
     const [selectedId, setSelectedId] = useState(selectedAssetId || '');
     const [query, setQuery] = useState('');
     const [filter, setFilter] = useState<'all' | MaintenanceAsset['status']>('all');
-    const [editor, setEditor] = useState<{ id: string; createdAt: string } | null>(null);
+    const [editor, setEditor] = useState<{ id: string; createdAt: string; _revision?: string } | null>(null);
     const [draft, setDraft] = useState(blankDraft);
     const [saving, setSaving] = useState(false);
     const [error, setError] = useState('');
@@ -100,7 +100,7 @@ export function MaintenanceAssetRegister({ assets, customers, contracts, tickets
         setError('');
         try {
             await onSave({
-                id: editor.id, createdAt: editor.createdAt, updatedAt: new Date().toISOString(),
+                id: editor.id, _revision: editor._revision, createdAt: editor.createdAt, updatedAt: new Date().toISOString(),
                 name: name.trim(), location: location.trim(), serialNumber: serialNumber.trim() || undefined,
                 customerId, contractId: contractId || undefined, status,
             });

@@ -37,3 +37,26 @@ export const canReplaceMaintenanceVisit = (visit: MaintenanceVisit, today: strin
     && (visit.status === 'pending' || visit.status === 'rescheduled')
     && (!visit.workOrderStatus || visit.workOrderStatus === 'not_started')
     && visit.scheduledDate >= today;
+
+export function visitPeriod(visit: MaintenanceVisit, today: string) {
+    if (visit.status !== 'pending' && visit.status !== 'rescheduled') return undefined;
+    return visit.scheduledDate === today ? 'today' : visit.scheduledDate < today ? 'overdue' : 'upcoming';
+}
+
+export function technicianTotals(visits: MaintenanceVisit[], today: string, reports: {employee: string; approved?: string}[]) {
+    const totals = new Map<string, {today: number; completed: number; running: number; overdue: number; upcoming: number; waiting: number}>();
+    function row(id: string) {
+        if (!totals.has(id)) totals.set(id, {today: 0, completed: 0, running: 0, overdue: 0, upcoming: 0, waiting: 0});
+        return totals.get(id)!;
+    }
+    for (const visit of visits) {
+        if (!visit.technicianId) continue;
+        const counts = row(visit.technicianId);
+        const period = visitPeriod(visit, today);
+        if (period) counts[period]++;
+        if (visit.status === 'completed') counts.completed++;
+        if (visit.workOrderStatus === 'in_progress') counts.running++;
+    }
+    for (const report of reports) if (!report.approved) row(report.employee).waiting++;
+    return totals;
+}

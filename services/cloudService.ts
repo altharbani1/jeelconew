@@ -634,13 +634,13 @@ export const cloudService = {
       // The quote cache may be retained offline only when the fetch itself
       // failed. Returning [] here would make a network/RLS error look like an
       // authoritative empty archive and could hide a genuine sync problem.
-      if (collection === 'jilco_quotes_archive') throw e;
+      if (collection === 'jilco_quotes_archive' || collection.startsWith('jilco_maintenance_')) throw e;
       return [];
     }
   },
 
   // 11. إضافة أو تحديث سجل واحد فقط (Upsert Record)
-  async saveRecord(collection: string, recordId: string, dataObj: any, previousCustomer?: { status: string; notes: unknown[] }) {
+  async saveRecord(collection: string, recordId: string, dataObj: any, previousCustomer?: { status: string; notes: unknown[] }, onStored?: (value: any) => void) {
     if (collection === 'jilco_receipts_archive') {
       return (await saveReceiptWithInvoiceRecalculation(recordId, dataObj)).success;
     }
@@ -829,7 +829,7 @@ export const cloudService = {
       }
 
       const companyId = isHRCollection(collection) ? await getCurrentCompanyId() : null;
-      const { error } = await supabase
+      const write = supabase
         .from('jilco_realtime_data')
         .upsert(
           {
@@ -842,6 +842,13 @@ export const cloudService = {
           { onConflict: 'collection, record_id' }
         ).abortSignal(AbortSignal.timeout(20000));
 
+      if (collection.startsWith('jilco_maintenance_')) {
+        const { data, error } = await write.select('data').single();
+        if (error || !data) throw new Error(error?.message || 'تعذر تأكيد حفظ سجل الصيانة.');
+        onStored?.(data.data);
+        return true;
+      }
+      const { error } = await write;
       if (error) {
         console.error(`Supabase Upsert Error in ${collection}:`, error);
         throw error;
@@ -849,6 +856,7 @@ export const cloudService = {
       return true;
     } catch (e) {
       console.error(`Failed to save record ${recordId} in ${collection}:`, e);
+      if (collection.startsWith('jilco_maintenance_')) throw e;
       // Quote lists load only relational rows. A legacy fallback must not turn
       // an aborted atomic save into an apparent success.
       if (['jilco_quotes_archive', 'jilco_customers', 'jilco_projects', 'jilco_phases'].includes(collection)) return false;

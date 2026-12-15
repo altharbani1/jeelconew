@@ -6,6 +6,8 @@ import { cloudService } from '../services/cloudService';
 import { useCloudSync } from '../lib/useCloudSync';
 import type { MaintenanceAsset } from '../types';
 
+type RegisterAssets = () => Promise<string | undefined>;
+
 interface MaintenanceContextType {
     assets: MaintenanceAsset[];
     saveAsset: (asset: MaintenanceAsset, savedContract?: MaintenanceContract) => Promise<void>;
@@ -14,8 +16,8 @@ interface MaintenanceContextType {
     ticketEvents: MaintenanceTicketEvent[];
     partUsages: MaintenancePartUsage[];
     visits: MaintenanceVisit[];
-    addContract: (contract: MaintenanceContract) => Promise<void>;
-    updateContract: (id: string, contract: Partial<MaintenanceContract>) => Promise<void>;
+    addContract: (contract: MaintenanceContract, register?: RegisterAssets) => Promise<void>;
+    updateContract: (id: string, contract: Partial<MaintenanceContract>, register?: RegisterAssets) => Promise<void>;
     deleteContract: (id: string) => Promise<void>;
     addTicket: (ticket: MaintenanceTicket) => Promise<void>;
     saveLinkedTicket: (ticket: MaintenanceTicket) => Promise<void>;
@@ -129,7 +131,10 @@ export const MaintenanceProvider: React.FC<{ children: ReactNode }> = ({ childre
         }
     };
 
-    const reconcileVisitsForContract = async (contract: MaintenanceContract) => {
+    const reconcileVisitsForContract = async (contract: MaintenanceContract, register?: RegisterAssets) => {
+        const registered = await register?.();
+        const linked = assets.filter(asset => asset.contractId === contract.id && asset.customerId === contract.customerId);
+        const assetId = registered || ((contract.elevatorCount ?? 1) === 1 && linked.length === 1 ? linked[0].id : undefined);
         const today = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
         const existing = visits.filter(visit => visit.contractId === contract.id);
         const targets = contract.status === 'cancelled' ? [] : maintenanceVisitDates(contract);
@@ -142,7 +147,7 @@ export const MaintenanceProvider: React.FC<{ children: ReactNode }> = ({ childre
             if (current?.scheduledDate === scheduledDate) continue;
             const next: MaintenanceVisit = current
                 ? { ...current, scheduledDate }
-                : { id, contractId: contract.id, scheduledDate, sequenceNumber: index + 1,
+                : { id, contractId: contract.id, assetId, scheduledDate, sequenceNumber: index + 1,
                     recurrenceKey: contract.id + ':' + (index + 1), visitType: 'preventive',
                     plannedDurationMinutes: 60, priority: 'medium', status: 'pending', workOrderStatus: 'not_started' };
             await cloudService.reconcileMaintenanceVisit(next.id, current || null, next);
@@ -165,18 +170,18 @@ export const MaintenanceProvider: React.FC<{ children: ReactNode }> = ({ childre
         }
     };
 
-    const addContract = async (contract: MaintenanceContract) => {
+    const addContract = async (contract: MaintenanceContract, register?: RegisterAssets) => {
         validateContract(contract);
         try {
             if (!await saveRecord('jilco_maintenance_contracts', contract.id, contract)) throw new Error('تعذر حفظ عقد الصيانة');
-            await reconcileVisitsForContract(contract);
+            await reconcileVisitsForContract(contract, register);
         } catch (error) {
             void loadAll().catch(error => console.error('Maintenance refresh failed', error));
             throw error;
         }
     };
 
-    const updateContract = async (id: string, updatedFields: Partial<MaintenanceContract>) => {
+    const updateContract = async (id: string, updatedFields: Partial<MaintenanceContract>, register?: RegisterAssets) => {
         const current = contracts.find(contract => contract.id === id);
         if (!current) throw new Error('العقد غير موجود. حدّث البيانات ثم أعد المحاولة.');
         const updated = { ...current, ...updatedFields };
@@ -184,7 +189,7 @@ export const MaintenanceProvider: React.FC<{ children: ReactNode }> = ({ childre
         try {
             if (!await saveRecord('jilco_maintenance_contracts', id, updated)) throw new Error('تعذر تحديث عقد الصيانة');
             // Reconciliation is repeatable even after a previously interrupted save.
-            await reconcileVisitsForContract(updated);
+            await reconcileVisitsForContract(updated, register);
         } catch (error) {
             void loadAll().catch(error => console.error('Maintenance refresh failed', error));
             throw error;

@@ -36,3 +36,24 @@ for (const status of ['completed', 'missed', 'cancelled']) {
 assert.equal(canReplaceMaintenanceVisit({ ...visit, workOrderStatus: 'in_progress' }, '2026-11-29'), false);
 assert.equal(canReplaceMaintenanceVisit({ ...visit, scheduledDate: '2026-10-01' }, '2026-11-29'), false);
 console.log('PASS: annual and partial-year schedules, date validation, and protected maintenance history');
+
+// Technician counts use the same date buckets as the work-order filters.
+const { technicianTotals, visitPeriod } = exports;
+const today = '2026-12-15';
+const rows = [
+  { technicianId:'a', scheduledDate:today, status:'pending', workOrderStatus:'in_progress' },
+  { technicianId:'a', scheduledDate:'2026-12-14', status:'rescheduled' },
+  { technicianId:'a', scheduledDate:'2026-12-16', status:'pending' },
+  { technicianId:'a', scheduledDate:'2026-12-14', status:'completed' },
+  { technicianId:'a', scheduledDate:today, status:'cancelled' },
+  { technicianId:'b', scheduledDate:today, status:'completed' },
+  { scheduledDate:today, status:'pending' },
+];
+const totals = technicianTotals(rows, today, [
+  {employee:'a'}, {employee:'a', approved:today}, {employee:'c'},
+]);
+assert.deepEqual({...totals.get('a')}, {today:1, completed:1, running:1, overdue:1, upcoming:1, waiting:1});
+assert.equal(totals.get('b').waiting, 0);
+assert.equal(totals.get('c').waiting, 1);
+assert.equal(totals.size, 3);
+assert.equal(visitPeriod(rows[4],today), undefined);

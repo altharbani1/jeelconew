@@ -138,10 +138,11 @@ export const Dashboard: React.FC<DashboardProps> = ({ setView }) => {
           {currentUser?.role === 'admin' && (
             <button
               onClick={async () => {
+                if (!confirm('استيراد سجلات هذا المتصفح إلى الشركة الحالية قد يستبدل بيانات سحابية أحدث. لا يشمل الصيانة. هل تريد المتابعة؟')) return;
                 setIsMigrating(true);
                 const res = await migrateAllLocalData();
                 setIsMigrating(false);
-                if (res) alert("تم ترحيل جميع بياناتك للسحابة الحية بنجاح!");
+                if (res) alert("اكتمل استيراد البيانات باستثناء سجلات الصيانة السحابية.");
               }}
               disabled={isMigrating}
               className={`bg-green-600 hover:bg-green-700 text-white px-4 py-2 rounded-xl flex items-center gap-2 shadow-sm font-bold text-sm transition-all

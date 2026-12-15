@@ -21,10 +21,15 @@ const PermissionBadge: React.FC<{ permission: Permission }> = ({ permission }) =
     );
 };
 
-export const UserManagementModule: React.FC = () => {
+export const UserManagementModule: React.FC<{ onTechnicianClose?: (created: boolean) => void }> = ({ onTechnicianClose }) => {
     const { users, addUser, updateUser, deleteUser, currentUser } = useAuth();
-    const [showForm, setShowForm] = useState(false);
-    const [editingUser, setEditingUser] = useState<Partial<User>>({});
+    const [showForm, setShowForm] = useState(!!onTechnicianClose);
+    const [editingUser, setEditingUser] = useState<Partial<User>>(onTechnicianClose ? { role: 'technician', status: 'active' } : {});
+    const closeForm = (created = false) => {
+        setShowForm(false);
+        setPassword('');
+        onTechnicianClose?.(created);
+    };
 
     // Local state for permissions checklist
     const [selectedPermissions, setSelectedPermissions] = useState<Permission[]>([]);
@@ -85,9 +90,8 @@ export const UserManagementModule: React.FC = () => {
             };
             await addUser(newUser, password.trim());
         }
-        setShowForm(false);
+        closeForm(true);
         setEditingUser({});
-        setPassword('');
         } catch (error: any) {
             alert(error?.message || 'تعذر حفظ المستخدم في قاعدة البيانات');
         } finally { setSaving(false); }
@@ -115,9 +119,10 @@ export const UserManagementModule: React.FC = () => {
     const actionPermissions = ALL_PERMISSIONS.filter(p => p.type === 'action');
 
     return (
-        <div className="flex-1 bg-gray-100 p-8 overflow-auto h-full animate-fade-in">
+        <div className={onTechnicianClose ? undefined : "flex-1 bg-gray-100 p-8 overflow-auto h-full animate-fade-in"}>
             <div className="max-w-7xl mx-auto">
 
+                {!onTechnicianClose && <>
                 <div className="flex flex-wrap gap-3 justify-between items-center mb-8">
                     <div>
                         <h1 className="text-2xl font-bold text-jilco-900 flex items-center gap-2">
@@ -188,6 +193,7 @@ export const UserManagementModule: React.FC = () => {
                     ))}
                 </div>
 
+                </>}
                 {/* Modal Form */}
                 {showForm && (
                     <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4">
@@ -199,7 +205,7 @@ export const UserManagementModule: React.FC = () => {
                                     {editingUser.id ? <Edit size={20} /> : <Plus size={20} />}
                                     {editingUser.id ? 'تعديل بيانات وصلاحيات المستخدم' : 'إضافة مستخدم جديد'}
                                 </h3>
-                                <button title="إغلاق النافذة" onClick={() => { setShowForm(false); setPassword(''); }} className="p-2 hover:bg-gray-200 rounded-full transition-colors"><X size={20} /></button>
+                                <button title="إغلاق النافذة" onClick={() => closeForm()} className="p-2 hover:bg-gray-200 rounded-full transition-colors"><X size={20} /></button>
                             </div>
 
                             <div className="flex-1 overflow-y-auto p-6">
@@ -312,7 +318,7 @@ export const UserManagementModule: React.FC = () => {
                             </div>
 
                             <div className="flex justify-end gap-3 p-6 border-t border-gray-100 bg-gray-50">
-                                <button title="إلغاء النافذة" onClick={() => setShowForm(false)} className="px-6 py-2.5 text-gray-600 hover:bg-gray-200 rounded-lg font-bold text-sm transition-colors">إلغاء</button>
+                                <button title="إلغاء النافذة" onClick={() => closeForm()} className="px-6 py-2.5 text-gray-600 hover:bg-gray-200 rounded-lg font-bold text-sm transition-colors">إلغاء</button>
                                 <button title="حفظ المستخدم" disabled={saving} onClick={handleSave} className="px-8 py-2.5 bg-jilco-900 text-white rounded-lg hover:bg-jilco-800 font-bold text-sm shadow-lg flex items-center gap-2 transition-colors disabled:opacity-50">
                                     <CheckCircle2 size={18} /> {saving ? 'جارٍ الحفظ...' : 'حفظ التغييرات'}
                                 </button>

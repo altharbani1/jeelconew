@@ -19,6 +19,7 @@ try {
       select current_setting('request.jwt.claim.sub',true)::uuid $$;
     create table app_users(id uuid primary key,company_id uuid,role text,status text,full_name text, custom_permissions text[]);
     create table jilco_realtime_data(company_id uuid,collection text,record_id text,data jsonb,updated_at timestamptz,unique(collection,record_id));
+    create table customers(id uuid primary key,company_id uuid,legacy_id text);
     create table payroll(salary int); insert into payroll values(9000);
     create table storage.buckets(id text primary key,name text,public boolean,file_size_limit int,allowed_mime_types text[]);
     create table storage.objects(bucket_id text,name text,unique(bucket_id,name));
@@ -34,19 +35,35 @@ try {
     create function public.reserve_invoice_number(y int) returns int language plpgsql security definer as $$ begin return y; end $$;
   `);
   await db.exec(migration('20261208191000_maintenance_link_integrity'));
+  await query("insert into customers values(gen_random_uuid(),$1,'client'),(gen_random_uuid(),$2,'different')",company,other);
+  // Imported, incomplete history remains intact but must never enter the assigned queue.
+  await query("insert into jilco_realtime_data values($1,'jilco_maintenance_visits','legacy',$2,now()),($3,'jilco_maintenance_visits','other',$2,now())",company,JSON.stringify({contractId:'lost',status:'pending',technicianId:'A'}),other);
   await db.exec(migration('20261215090000_technician_portal'));
   for (const [id,role] of [[tech,'technician'],[second,'technician'],[foreign,'technician'],[admin,'admin'],[manager,'manager'],[engineer,'manager']])
     await query("insert into app_users values($1,$2,$3,'active','Test',null)",id,id===foreign?other:company,role);
   const seed = (collection,id,data,tenant=company) => query('insert into jilco_realtime_data values($1,$2,$3,$4,now())',tenant,'jilco_'+collection,id,JSON.stringify(data));
   for(const id of ['A','B']) await seed('hr_employees',id,{status:'active',role:'technician',salary:6000});
   const visit = {contractId:'contract',status:'pending',technicianId:'A',assetId:'lift',laborCost:900,partsUsed:[{price:30}]};
-  await seed('maintenance_contracts','contract',{location:'Site',amount:4500});
-  await seed('maintenance_visits','one',visit);
-  await seed('maintenance_visits','two',{...visit,assetId:null});
+  await seed('maintenance_contracts','contract',{location:'Site',amount:4500,customerId:'client'});
+  await seed('maintenance_assets','lift',{customerId:'client',contractId:'contract'});
+  await assert.rejects(seed('maintenance_visits','orphan',{...visit,contractId:'missing'}),e=>e.code==='23503');
+  await assert.rejects(seed('maintenance_visits','bad-employee',{...visit,technicianId:'wrong'}));
+  await seed('maintenance_contracts','different-contract',{customerId:'client'});
+  await assert.rejects(seed('maintenance_visits','wrong-contract',{...visit,contractId:'different-contract'}));
+  await assert.rejects(seed('maintenance_visits','bad-lift',{...visit,assetId:null}));
+  await assert.rejects(seed('maintenance_contracts','foreign-client',{customerId:'different'}));
+  await assert.rejects(query("delete from customers where legacy_id='client'"));
+  await assert.rejects(query("delete from jilco_realtime_data where record_id='contract'"));
+  await seed('maintenance_visits','unassigned',{contractId:'contract',status:'pending'});
+  await query("update jilco_realtime_data set data=data||$1::jsonb where record_id='unassigned'",JSON.stringify({location:'new'}));
+  await assert.rejects(query("update jilco_realtime_data set data=$1 where record_id='unassigned'",JSON.stringify({contractId:'contract',status:'pending'})),e=>e.code==='40001');
+  assert.equal((await query("select data from jilco_realtime_data where record_id='legacy'"))[0].data.contractId,'lost');
+  await seed('maintenance_visits','one',{...visit,id:'one',technicianId:null});
+  await seed('maintenance_visits','two',visit);
   await seed('maintenance_visits','theirs',{...visit,technicianId:'B'});
-  await seed('maintenance_visits','other',visit,other);
-  await seed('maintenance_tickets','ticket',{...visit,status:'open',description:'noise'});
-  await seed('maintenance_tickets','hidden',{...visit,technicianId:'B',status:'open'});
+
+  await seed('maintenance_tickets','ticket',{...visit,customerId:'client',status:'open',description:'noise'});
+  await seed('maintenance_tickets','hidden',{...visit,customerId:'client',technicianId:'B',status:'open'});
   await db.exec('set role anon');
   await assert.rejects(work());
   await db.exec('set role authenticated');
@@ -59,6 +76,11 @@ try {
   await work('assign',{account:second,employee:'B'});
   await work('assign',{account:engineer,mode:'engineer'});
   await work('template',{items:['Doors']});
+  const dispatch = record => query("select public.save_maintenance_work_link('visit',$1,null,$2)",JSON.stringify(record),uuid());
+  await dispatch({...visit,id:'one'});
+  await assert.rejects(dispatch({...visit,id:'one',technicianId:'B'}),e=>e.code==='40001');
+  await assert.rejects(dispatch({...visit,id:'no-parent',contractId:'absent'}));
+  await assert.rejects(query("insert into jilco_realtime_data values($1,'jilco_maintenance_visits','one',$2,now()) on conflict(collection,record_id) do update set data=excluded.data",company,JSON.stringify({...visit,id:'one'})),e=>e.code==='40001');
   await login(tech);
   assert.deepEqual((await work()).jobs.map(j=>j.id).sort(),['one','ticket','two']);
   assert.doesNotMatch(JSON.stringify(await work()),/salary|price|laborCost|partsUsed|amount|4500/);
@@ -75,6 +97,7 @@ try {
   await assert.rejects(work('assign',{account:tech,employee:'B'}));
   await assert.rejects(work('template',{items:['override']}));
   await assert.rejects(work('start',{visit:'other'}));
+  await assert.rejects(work('start',{visit:'legacy'}));
   await assert.rejects(work('start',{visit:'theirs'}));
   await assert.rejects(storage('bad'));
   await work('start',{visit:'one'});
@@ -140,6 +163,9 @@ try {
   const row=(await query("select data from jilco_realtime_data where record_id='one'"))[0].data;
   assert.equal(row.laborCost,900);
   assert.equal(row.status,'completed');
+  await assert.rejects(query("update jilco_realtime_data set data=data||'{\"status\":\"pending\"}'::jsonb where record_id='one'"));
+  await assert.rejects(query("delete from jilco_realtime_data where record_id='one'"));
+  assert.equal((await query("select data from jilco_realtime_data where record_id='one'"))[0].data.status,'completed');
   await query("update jilco_realtime_data set data='{}' where record_id='A'");
   await db.exec('set role authenticated');
   await login(tech);

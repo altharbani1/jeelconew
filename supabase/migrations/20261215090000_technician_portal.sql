@@ -74,6 +74,121 @@ language sql stable security definer set search_path='' as $$
 $$;
 revoke all on function field_private.active_employee(uuid,text) from public,anon,authenticated;
 
+-- Validate new relationships, never backfill old rows or infer a lift by customer.
+create function field_private.valid_links(c uuid, k text, j jsonb) returns boolean
+language plpgsql stable security definer set search_path='' as $$
+declare
+ client text := nullif(j->>'customerId','');
+ contract text := nullif(j->>'contractId','');
+ owner_id text;
+ asset text := coalesce(nullif(j->>'assetId',''),nullif(j->>'elevatorId',''));
+ employee text := nullif(j->>'technicianId','');
+begin
+ if k<>'jilco_maintenance_visits' and client is null then return false; end if;
+ if k='jilco_maintenance_visits' or contract is not null then
+  select data->>'customerId' into owner_id from public.jilco_realtime_data
+   where company_id=c and collection='jilco_maintenance_contracts' and record_id=contract;
+  if owner_id is null or (client is not null and client<>owner_id) then return false; end if;
+  client:=owner_id;
+ end if;
+ if not exists(select from public.customers where company_id=c
+    and coalesce(nullif(legacy_id,''),id::text)=client) then return false; end if;
+ if k in ('jilco_maintenance_contracts','jilco_maintenance_assets') then return true; end if;
+ if k='jilco_maintenance_visits' and nullif(j->>'assetId','') is null and employee is not null then return false; end if;
+ if employee is not null and (asset is null or not field_private.active_employee(c,employee)) then return false; end if;
+ return asset is null or exists(select from public.jilco_realtime_data
+   where company_id=c and collection='jilco_maintenance_assets' and record_id=asset
+     and data->>'customerId'=client
+     and (contract is null or nullif(data->>'contractId','') is null or data->>'contractId'=contract));
+end $$;
+revoke all on function field_private.valid_links(uuid,text,jsonb) from public,anon,authenticated;
+
+create function field_private.guard_work() returns trigger
+language plpgsql security definer set search_path='' as $$
+declare
+ c uuid:=coalesce(new.company_id,old.company_id);
+ k text:=coalesce(new.collection,old.collection);
+ changed boolean:=tg_op='INSERT';
+begin
+ if tg_op='UPDATE' then
+  if (old.company_id,old.collection,old.record_id) is distinct from (new.company_id,new.collection,new.record_id)
+     or old.data->'_revision' is distinct from new.data->'_revision' then
+   raise exception 'تغيّر السجل على جهاز آخر. حدّث الصفحة قبل الحفظ.' using errcode='40001';
+  end if;
+  if old.data=new.data then return new; end if;
+  new.data:=new.data||jsonb_build_object('_revision',gen_random_uuid());
+  changed:=(old.data->>'customerId',old.data->>'contractId',old.data->>'assetId',old.data->>'elevatorId',old.data->>'technicianId')
+    is distinct from (new.data->>'customerId',new.data->>'contractId',new.data->>'assetId',new.data->>'elevatorId',new.data->>'technicianId');
+ end if;
+ if tg_op<>'INSERT' and k='jilco_maintenance_visits' and exists(
+    select from field_private.reports r where r.company=c and r.visit=old.record_id
+     and (tg_op='DELETE' or (r.finished is not null and (changed or new.data->>'status' is distinct from 'completed'
+        or new.data->>'workOrderStatus' is distinct from 'completed')))) then
+  raise exception 'لا يمكن حذف زيارة لها تقرير أو تغيير إسناد تقرير مكتمل.';
+ end if;
+ if tg_op<>'INSERT' and (tg_op='DELETE' or old.data->>'customerId' is distinct from new.data->>'customerId'
+    or (k='jilco_maintenance_assets' and old.data->>'contractId' is distinct from new.data->>'contractId')) then
+  if k='jilco_maintenance_contracts' and exists(select from public.jilco_realtime_data d
+     where d.company_id=c and d.collection in ('jilco_maintenance_visits','jilco_maintenance_assets','jilco_maintenance_tickets')
+     and d.data->>'contractId'=old.record_id) then
+   raise exception 'العقد مرتبط بسجلات صيانة.';
+  elsif k='jilco_maintenance_assets' and exists(select from public.jilco_realtime_data d
+     where d.company_id=c and d.collection in ('jilco_maintenance_visits','jilco_maintenance_tickets')
+     and coalesce(d.data->>'assetId',d.data->>'elevatorId')=old.record_id
+     and (tg_op='DELETE' or d.data->>'contractId' is not null and d.data->>'contractId'<>new.data->>'contractId'
+       or old.data->>'customerId' is distinct from new.data->>'customerId')) then
+   raise exception 'المصعد مرتبط بسجلات صيانة.';
+  end if;
+ end if;
+ if tg_op='DELETE' then return old; end if;
+ if k in ('jilco_maintenance_visits','jilco_maintenance_tickets') and
+    (changed or old.data->>'ticketId' is distinct from new.data->>'ticketId'
+     or old.data->>'visitId' is distinct from new.data->>'visitId') and exists(
+     select from public.jilco_realtime_data other where other.company_id=c and
+      ((k='jilco_maintenance_visits' and other.collection='jilco_maintenance_tickets' and other.record_id=new.data->>'ticketId')
+      or (k='jilco_maintenance_tickets' and other.collection='jilco_maintenance_visits' and other.record_id=new.data->>'visitId'))
+      and ((nullif(other.data->>'assetId','')<>nullif(new.data->>'assetId',''))
+       or (nullif(other.data->>'contractId','')<>nullif(new.data->>'contractId','')))) then
+    raise exception 'البلاغ والزيارة يشيران إلى مصعد أو عقد مختلف.';
+ end if;
+ if changed then
+  perform 1 from public.jilco_realtime_data d where d.company_id=c and
+   ((d.collection='jilco_maintenance_contracts' and d.record_id=new.data->>'contractId')
+    or (d.collection='jilco_maintenance_assets' and d.record_id=coalesce(new.data->>'assetId',new.data->>'elevatorId'))
+    or (d.collection='jilco_hr_employees' and d.record_id=new.data->>'technicianId')) for share;
+  perform 1 from public.customers where company_id=c and coalesce(nullif(legacy_id,''),id::text)=new.data->>'customerId' for share;
+  if not field_private.valid_links(c,k,new.data) then
+   raise exception 'تحقق من العميل والعقد والمصعد والفني قبل الحفظ.' using errcode='23503';
+  end if;
+ end if;
+ return new;
+end $$;
+revoke all on function field_private.guard_work() from public,anon,authenticated;
+-- AFTER INSERT avoids treating an upsert of an existing legacy row as a new assignment.
+create trigger field_insert after insert on public.jilco_realtime_data for each row
+when (new.collection in ('jilco_maintenance_visits','jilco_maintenance_tickets','jilco_maintenance_contracts','jilco_maintenance_assets'))
+execute function field_private.guard_work();
+create trigger field_change before update or delete on public.jilco_realtime_data for each row
+when (old.collection in ('jilco_maintenance_visits','jilco_maintenance_tickets','jilco_maintenance_contracts','jilco_maintenance_assets'))
+execute function field_private.guard_work();
+
+create function field_private.guard_client() returns trigger
+language plpgsql security definer set search_path='' as $$
+begin
+ if tg_op='UPDATE' and (new.company_id,coalesce(nullif(new.legacy_id,''),new.id::text))
+  is not distinct from (old.company_id,coalesce(nullif(old.legacy_id,''),old.id::text)) then return new; end if;
+ if exists(select from public.jilco_realtime_data d where d.company_id=old.company_id
+  and d.collection in ('jilco_maintenance_contracts','jilco_maintenance_assets','jilco_maintenance_tickets')
+  and d.data->>'customerId'=coalesce(nullif(old.legacy_id,''),old.id::text)) then
+   raise exception 'العميل مرتبط بسجلات صيانة.' using errcode='23503';
+ end if;
+ if tg_op='DELETE' then return old; end if;
+ return new;
+end $$;
+revoke all on function field_private.guard_client() from public,anon,authenticated;
+create trigger field_client before update of company_id,legacy_id,id or delete on public.customers
+ for each row execute function field_private.guard_client();
+
 insert into storage.buckets(id,name,public,file_size_limit,allowed_mime_types)
 values('visit-proof','visit-proof',false,4194304,array['image/jpeg','image/png']);
 create function field_private.proof(path text, writing boolean) returns boolean
@@ -158,7 +273,7 @@ begin
       and contract.record_id=d.data->>'contractId'
     left join field_private.reports q on q.company=c and q.visit=d.record_id
      and d.collection='jilco_maintenance_visits' and q.account=u.id and q.employee=emp
-    where d.company_id=c and d.data->>'technicianId'=emp and
+    where d.company_id=c and d.data->>'technicianId'=emp and field_private.valid_links(c,d.collection,d.data) and
     ((d.collection='jilco_maintenance_visits' and q.finished is null and d.data->>'status' in ('pending','rescheduled','missed')
       and coalesce(d.data->>'workOrderStatus','') not in ('cancelled','completed'))
     or (d.collection='jilco_maintenance_tickets' and d.data->>'status' not in ('closed','resolved','cancelled')))),'[]'));
@@ -184,7 +299,8 @@ begin
  select data into strict v from public.jilco_realtime_data where company_id=c and collection='jilco_maintenance_visits'
   and record_id=vid and data->>'technicianId'=emp and data->>'status' in ('pending','rescheduled','missed')
   and coalesce(data->>'workOrderStatus','') not in ('completed','cancelled') for update;
- asset_key:=coalesce(nullif(v->>'assetId',''),'contract:'||(v->>'contractId'));
+ if not field_private.valid_links(c,'jilco_maintenance_visits',v) then raise insufficient_privilege; end if;
+ asset_key:=v->>'assetId';
  if action='start' then
   insert into field_private.reports(company,visit,account,employee,asset,contract_id,items) values(c,vid,u.id,emp,asset_key,v->>'contractId',checks)
    on conflict(company,visit) do update set account=u.id,employee=emp,started=now(),items=checks,asset=asset_key,contract_id=v->>'contractId',id=gen_random_uuid()

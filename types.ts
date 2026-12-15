@@ -835,6 +835,7 @@ export const ALL_PERMISSIONS: { id: Permission, label: string, type: 'view' | 'a
 
 // --- Maintenance & Ticketing Types ---
 export interface MaintenanceAsset {
+  _revision?: string;
   id: string;
   customerId: string;
   contractId?: string;
@@ -847,6 +848,7 @@ export interface MaintenanceAsset {
 }
 
 export interface MaintenanceContract {
+  _revision?: string;
   warrantyId?: string;
   projectName?: string;
   location?: string;
@@ -887,6 +889,7 @@ export interface MaintenanceTicketEvent {
 }
 
 export interface MaintenanceTicket {
+  _revision?: string;
   id: string;
   number: string;          // e.g. TKT-2023-001
   customerId: string;
@@ -932,6 +935,7 @@ export type MaintenanceVisitType = 'preventive' | 'corrective' | 'inspection' | 
 export type WorkOrderStatus = 'not_started' | 'in_progress' | 'on_hold' | 'completed' | 'cancelled';
 
 export interface MaintenanceVisit {
+  _revision?: string;
   id: string;
   contractId: string;
   scheduledDate: string; // YYYY-MM-DD

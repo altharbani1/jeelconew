@@ -19,6 +19,7 @@ const priorities: Record<TicketPriority, { label: string; rank: number; style: s
 type Queue = 'active' | 'unassigned' | 'response_overdue' | 'overdue' | 'resolved' | 'all';
 
 interface Props {
+    initialQueue?: Queue;
     tickets: MaintenanceTicket[];
     customer: (id: string) => string;
     technician: (id?: string) => string;
@@ -35,8 +36,8 @@ interface Props {
     onShare: (ticket: MaintenanceTicket) => void;
 }
 
-export function MaintenanceTicketQueue({ tickets, customer, technician, dueDate, overdue, responseOverdue, onCreate, onEdit, onDispatch, canDispatch, onDelete, onPrint, onShare, onSharePdf }: Props) {
-    const [queue, setQueue] = useState<Queue>('active');
+export function MaintenanceTicketQueue({ initialQueue = 'active', tickets, customer, technician, dueDate, overdue, responseOverdue, onCreate, onEdit, onDispatch, canDispatch, onDelete, onPrint, onShare, onSharePdf }: Props) {
+    const [queue, setQueue] = useState<Queue>(initialQueue);
     const [query, setQuery] = useState('');
     const [priority, setPriority] = useState('all');
     const [status, setStatus] = useState('all');

@@ -80,7 +80,7 @@ export const useCloudSync = (modules: SyncModule[], cacheScope?: string) => {
             await Promise.all(mods.map(async ({ collection, stateSetter }) => {
                 // 1. محلي أولاً للسرعة
                 const localKey = getLocalCacheKey(collection, cacheScope);
-                const requiresFreshData = collection === 'jilco_projects' || collection === 'jilco_phases';
+                const requiresFreshData = collection.startsWith('jilco_maintenance_') || collection === 'jilco_projects' || collection === 'jilco_phases';
                 const localData = localKey && !requiresFreshData ? localStorage.getItem(localKey) : null;
                 let localRecords: any[] = [];
                 if (localData) {
@@ -185,7 +185,7 @@ export const useCloudSync = (modules: SyncModule[], cacheScope?: string) => {
         try {
             const mod = modulesRef.current.find(m => m.collection === collection);
             if (collection === 'jilco_projects' || collection === 'jilco_phases' || collection === 'jilco_customers' || collection.startsWith('jilco_hr_') || collection.startsWith('jilco_maintenance_') || collection === 'jilco_warranties_archive') {
-                const saved = await cloudService.saveRecord(collection, id, data, previousCustomer);
+                const saved = await cloudService.saveRecord(collection, id, data, previousCustomer, stored => { data = stored; });
                 if (currentScope.current !== cacheScope) return saved;
                 if (!saved) {
                     setSyncStatus('error');
@@ -281,6 +281,10 @@ export const useCloudSync = (modules: SyncModule[], cacheScope?: string) => {
             return result.success;
         } catch (e) {
             setSyncStatus('error');
+            if (collection.startsWith('jilco_maintenance_')) {
+                void loadAllInternal(modulesRef.current);
+                throw e;
+            }
             return false;
         }
     };
