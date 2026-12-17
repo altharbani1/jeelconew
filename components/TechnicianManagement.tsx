@@ -97,8 +97,9 @@ export function TechnicianManagement({ technicians, employees, visits, tickets, 
     </section>
     <ReviewPanel technicians={employees} logo={logo} state={state} employee={employee} panel={panel} links={links} />
     {employee && history(employee)}
-    {creating && isAdmin && <React.Suspense fallback="…"><Users onTechnicianClose={created => {
+    {creating && isAdmin && <React.Suspense fallback="…"><Users technicianEmployees={technicians} onTechnicianClose={async (created, accountId, employeeId) => {
       create(false);
+      if (created && accountId && employeeId) await run('assign', { account: accountId, employee: employeeId, mode: 'link' });
       if (created) void run().then(() => open(true));
     }} /></React.Suspense>}
   </>;

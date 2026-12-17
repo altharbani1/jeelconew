@@ -21,14 +21,15 @@ const PermissionBadge: React.FC<{ permission: Permission }> = ({ permission }) =
     );
 };
 
-export const UserManagementModule: React.FC<{ onTechnicianClose?: (created: boolean) => void }> = ({ onTechnicianClose }) => {
+export const UserManagementModule: React.FC<{ onTechnicianClose?: (created: boolean, accountId?: string, employeeId?: string) => void; technicianEmployees?: { id: string; name: string }[] }> = ({ onTechnicianClose, technicianEmployees = [] }) => {
     const { users, addUser, updateUser, deleteUser, currentUser } = useAuth();
     const [showForm, setShowForm] = useState(!!onTechnicianClose);
     const [editingUser, setEditingUser] = useState<Partial<User>>(onTechnicianClose ? { role: 'technician', status: 'active' } : {});
-    const closeForm = (created = false) => {
+    const [technicianEmployee, setTechnicianEmployee] = useState('');
+    const closeForm = (created = false, accountId?: string) => {
         setShowForm(false);
         setPassword('');
-        onTechnicianClose?.(created);
+        onTechnicianClose?.(created, accountId, technicianEmployee);
     };
 
     // Local state for permissions checklist
@@ -88,7 +89,10 @@ export const UserManagementModule: React.FC<{ onTechnicianClose?: (created: bool
                 id: `USR-${Date.now()}`,
                 status: editingUser.status || 'active'
             };
-            await addUser(newUser, password.trim());
+            const accountId = await addUser(newUser, password.trim());
+            closeForm(true, accountId);
+            setEditingUser({});
+            return;
         }
         closeForm(true);
         setEditingUser({});
@@ -140,6 +144,7 @@ export const UserManagementModule: React.FC<{ onTechnicianClose?: (created: bool
                 </div>
 
                 {/* Users List */}
+                {onTechnicianClose && editingUser.role === 'technician' && <label className="block font-bold text-sm">الموظف المرتبط بالحساب<select className="w-full p-3 border rounded-lg mt-1" required value={technicianEmployee} onChange={e => setTechnicianEmployee(e.target.value)}><option value="">اختر موظفاً نشطاً</option>{technicianEmployees.map(employee => <option key={employee.id} value={employee.id}>{employee.name}</option>)}</select></label>}
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
                     {users.map(user => (
                         <div key={user.id} className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden hover:shadow-md transition-all group flex flex-col">

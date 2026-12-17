@@ -4,7 +4,7 @@ import { supabase } from '../services/supabaseClient';
 import { loggerService } from '../services/loggerService';
 
 interface CloudIdentity { id: string; email: string; company_id?: string; role?: string; status?: string; full_name?: string; custom_permissions?: Permission[] | null; }
-interface AuthContextType { currentUser: User | null; users: User[]; login: (username: string, pass: string) => Promise<boolean>; logout: () => Promise<void>; addUser: (user: User, password?: string) => Promise<void>; updateUser: (user: User, password?: string) => Promise<void>; deleteUser: (id: string) => Promise<void>; isAdmin: boolean; hasPermission: (permission: Permission) => boolean; }
+interface AuthContextType { currentUser: User | null; users: User[]; login: (username: string, pass: string) => Promise<boolean>; logout: () => Promise<void>; addUser: (user: User, password?: string) => Promise<string>; updateUser: (user: User, password?: string) => Promise<void>; deleteUser: (id: string) => Promise<void>; isAdmin: boolean; hasPermission: (permission: Permission) => boolean; }
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 const USERS_KEY = 'jilco_system_users';
 const withoutPassword = (user: User): User => { const { password: _password, ...safe } = user; return safe; };
@@ -57,7 +57,8 @@ export const AuthProvider: React.FC<{ children: ReactNode; cloudUser?: CloudIden
       const version = ++request;
       const { data, error } = await supabase.from('app_users').select('id, email, full_name, role, status, custom_permissions, created_at');
       if (disposed || version !== request || error || !data) return;
-      setUsers(data.map((row: any) => withoutPassword({ id: row.id, username: row.email || row.id, name: row.full_name || row.email || 'مستخدم', role: roleOf(row.role), status: row.status, customPermissions: row.custom_permissions ?? undefined })));
+      setUsers(data.filter((row: any) => ['admin','manager','sales','accountant','technician'].includes(row.role))
+        .map((row: any) => withoutPassword({ id: row.id, username: row.email || row.id, name: row.full_name || row.email || 'مستخدم', role: roleOf(row.role), status: row.status, customPermissions: row.custom_permissions ?? undefined })));
     };
     void refresh();
     const timer = window.setInterval(() => void refresh(), 30000);
@@ -74,10 +75,17 @@ export const AuthProvider: React.FC<{ children: ReactNode; cloudUser?: CloudIden
   const login = async (username: string, pass: string) => {
     const email = username.trim().toLowerCase(); if (!email || !pass) return false;
     const { data, error } = await supabase.auth.signInWithPassword({ email, password: pass }); if (error || !data.user) return false;
-    // Never grant an elevated role when the profile lookup has not completed.
-    // The cloud profile is loaded immediately after sign-in; until then use the
-    // least-privileged role and let the resolved app_users row replace it.
-    const matched = users.find(u => u.id === data.user!.id) || { id: data.user.id, username: email, name: email, role: 'technician' as UserRole, status: 'active' as const };
+    let matched = users.find(u => u.id === data.user!.id);
+    if (!matched) {
+      const { data: profile, error: profileError } = await supabase.from('app_users')
+        .select('id,email,full_name,role,status,custom_permissions').eq('id', data.user.id).single();
+      if (profileError || !profile || profile.status !== 'active' || !['admin','manager','sales','accountant','technician'].includes(profile.role || '')) {
+        await supabase.auth.signOut({ scope: 'local' });
+        return false;
+      }
+      matched = { id: profile.id, username: profile.email || email, name: profile.full_name || email,
+        role: roleOf(profile.role), status: 'active', customPermissions: profile.custom_permissions ?? undefined };
+    }
     const sessionUser = withoutPassword({ ...matched, lastLogin: new Date().toISOString() }); setCurrentUser(sessionUser); localStorage.setItem('jilco_current_session', JSON.stringify(sessionUser));
     loggerService.addLog(sessionUser, 'تسجيل دخول', 'تم تسجيل الدخول بنجاح للنظام', 'الأمان'); return true;
   };
@@ -90,11 +98,12 @@ export const AuthProvider: React.FC<{ children: ReactNode; cloudUser?: CloudIden
       localStorage.removeItem('jilco_current_session');
     }
   };
-  const addUser = async (user: User, password?: string) => {
+  const addUser = async (user: User, password?: string): Promise<string> => {
     if (!password) throw new Error('يرجى تحديد كلمة مرور مؤقتة للمستخدم.');
     const data = await invokeAdminUsers('create', { email: user.username.trim().toLowerCase(), password, full_name: user.name.trim(), role: user.role, status: user.status, custom_permissions: user.customPermissions ?? null });
     const safe = withoutPassword({ ...user, id: data?.user?.id || data?.id || user.id, username: user.username.trim().toLowerCase() }); setUsers(prev => [...prev.filter(existing => existing.id !== safe.id), safe]);
     if (currentUser) loggerService.addLog(currentUser, 'إضافة مستخدم', `تم إنشاء مستخدم جديد: ${safe.name}`, 'المستخدمين');
+    return safe.id;
   };
   const updateUser = async (user: User, password?: string) => {
     const safe = withoutPassword(user); await invokeAdminUsers('update', { user_id: safe.id, email: safe.username, password: password || undefined, full_name: safe.name, role: safe.role, status: safe.status, custom_permissions: safe.customPermissions ?? null });

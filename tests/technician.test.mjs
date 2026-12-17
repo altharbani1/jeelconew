@@ -18,18 +18,31 @@ try {
     create function auth.uid() returns uuid language sql as $$
       select current_setting('request.jwt.claim.sub',true)::uuid $$;
     create table app_users(id uuid primary key,company_id uuid,role text,status text,full_name text, custom_permissions text[]);
+    create table projects(id uuid primary key,company_id uuid,name text);
     create table jilco_realtime_data(company_id uuid,collection text,record_id text,data jsonb,updated_at timestamptz,unique(collection,record_id));
     create table customers(id uuid primary key,company_id uuid,legacy_id text);
     create table payroll(salary int); insert into payroll values(9000);
     create table storage.buckets(id text primary key,name text,public boolean,file_size_limit int,allowed_mime_types text[]);
     create table storage.objects(bucket_id text,name text,unique(bucket_id,name));
     insert into storage.objects values('company','prices');
+    create schema user_access_private;
+    create function user_access_private.admin_company() returns uuid language sql stable security definer set search_path='' as $$
+      select company_id from public.app_users where id=(select auth.uid()) and role='admin' and status='active' $$;
     alter table storage.objects enable row level security;
-    create policy legacy on storage.objects for all to authenticated using(true);
     alter table app_users enable row level security;
-    create policy profiles on app_users for select to authenticated using(true);
+    create policy "Users can access their company data" on app_users for select to authenticated
+      using(company_id=(select company_id from public.app_users where id=(select auth.uid())));
+    create policy app_users_self_guard on app_users as restrictive for select to authenticated
+      using(id=(select auth.uid()) or company_id=(select user_access_private.admin_company()));
+    create policy managed_admin_read on app_users for select to authenticated
+      using(company_id=(select user_access_private.admin_company()));
+    alter table projects enable row level security;
+    create policy project_tenant on projects for select to authenticated
+      using(company_id=(select company_id from public.app_users where id=(select auth.uid())));
     alter table jilco_realtime_data enable row level security;
-    create policy legacy on jilco_realtime_data for all to authenticated using(true);
+    create policy legacy on jilco_realtime_data for all to authenticated
+      using(company_id=(select company_id from public.app_users where id=(select auth.uid())))
+      with check(company_id=(select company_id from public.app_users where id=(select auth.uid())));
     grant usage on schema auth,storage to authenticated;
     grant select,insert,update,delete on all tables in schema public,storage to authenticated;
     create function public.reserve_invoice_number(y int) returns int language plpgsql security definer as $$ begin return y; end $$;
@@ -39,8 +52,21 @@ try {
   // Imported, incomplete history remains intact but must never enter the assigned queue.
   await query("insert into jilco_realtime_data values($1,'jilco_maintenance_visits','legacy',$2,now()),($3,'jilco_maintenance_visits','other',$2,now())",company,JSON.stringify({contractId:'lost',status:'pending',technicianId:'A'}),other);
   await db.exec(migration('20261215090000_technician_portal'));
+  await db.exec(migration('20261217120000_technician_portal_policy_repair'));
+  assert.deepEqual(await query("select policyname from pg_policies where schemaname='public' and tablename='app_users' and policyname='Users can access their company data'"),[]);
+  assert.equal((await query("select policyname from pg_policies where schemaname='public' and tablename='app_users' and policyname='field_isolation'")).length,1);
   for (const [id,role] of [[tech,'technician'],[second,'technician'],[foreign,'technician'],[admin,'admin'],[manager,'manager'],[engineer,'manager']])
     await query("insert into app_users values($1,$2,$3,'active','Test',null)",id,id===foreign?other:company,role);
+  await query("insert into projects values(gen_random_uuid(),$1,'secret project'),(gen_random_uuid(),$2,'foreign project')",company,other);
+  await db.exec('set role authenticated');
+  await login(tech);
+  assert.deepEqual((await query('select id from app_users')).map(x=>x.id),[tech]);
+  assert.deepEqual(await query('select * from projects'),[]);
+  await login(admin);
+  assert.equal((await query('select id from app_users')).length,5);
+  assert.equal((await query("select * from projects where name='secret project'")).length,1);
+  assert.deepEqual(await query("select * from projects where name='foreign project'"),[]);
+  await db.exec('reset role');
   const seed = (collection,id,data,tenant=company) => query('insert into jilco_realtime_data values($1,$2,$3,$4,now())',tenant,'jilco_'+collection,id,JSON.stringify(data));
   for(const id of ['A','B']) await seed('hr_employees',id,{status:'active',role:'technician',salary:6000});
   const visit = {contractId:'contract',status:'pending',technicianId:'A',assetId:'lift',laborCost:900,partsUsed:[{price:30}]};
