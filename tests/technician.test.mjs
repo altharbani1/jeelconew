@@ -63,6 +63,7 @@ try {
     insert into auth.users(id) select id from app_users;
   `);
   await db.exec(migration('20261217161434_technician_account_binding'));
+  await db.exec(migration('20261217163818_technician_auth_profile_sync'));
   await db.exec('create trigger managed_profile_sync after insert or update of raw_app_meta_data on auth.users for each row execute function user_access_private.apply_profile_change()');
   await query("insert into projects values(gen_random_uuid(),$1,'secret project'),(gen_random_uuid(),$2,'foreign project')",company,other);
   await db.exec('set role authenticated');
@@ -81,7 +82,15 @@ try {
     JSON.stringify({managed_profile:{employee,role:'technician',actor:admin,status:'active',name:'Test'}}));
   await assert.rejects(create(account));
   await assert.rejects(create(account,'missing'));
-  await create(account,'A');
+  // Auth Admin first inserts a bare row, then attaches trusted app metadata.
+  await query("insert into auth.users(id,raw_app_meta_data) values($1,'{}')",account);
+  const attach = (employee, revision) => query('update auth.users set raw_app_meta_data=$2 where id=$1',account,
+    JSON.stringify({managed_profile:{employee,revision,role:'technician',actor:admin,status:'active',name:'Test'}}));
+  await assert.rejects(attach('missing',1));
+  assert.deepEqual(await query('select id from app_users where id=$1',account),[]);
+  await attach('A',2);
+  await attach('B',3);
+  assert.deepEqual(await query('select employee from field_private.members where account=$1',account),[{employee:'A'}]);
   const duplicate=uuid();
   await assert.rejects(create(duplicate,'A'), e=>e.code==='23505');
   assert.deepEqual(await query('select id from auth.users where id=$1',duplicate),[]);
