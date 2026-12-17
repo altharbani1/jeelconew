@@ -889,6 +889,8 @@ export interface MaintenanceTicketEvent {
 }
 
 export interface MaintenanceTicket {
+  technicianContactAllowed?: boolean;
+  engineerInstructions?: string;
   _revision?: string;
   id: string;
   number: string;          // e.g. TKT-2023-001
@@ -935,6 +937,8 @@ export type MaintenanceVisitType = 'preventive' | 'corrective' | 'inspection' | 
 export type WorkOrderStatus = 'not_started' | 'in_progress' | 'on_hold' | 'completed' | 'cancelled';
 
 export interface MaintenanceVisit {
+  technicianContactAllowed?: boolean;
+  engineerInstructions?: string;
   _revision?: string;
   id: string;
   contractId: string;

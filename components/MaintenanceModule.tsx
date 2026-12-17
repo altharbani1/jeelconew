@@ -556,6 +556,7 @@ ${share ? '' : '<div class="toolbar no-print"><button type="button" onclick="win
             technicianId: currentVisit.technicianId,
             ticketId: currentVisit.ticketId,
             workOrderStatus,
+            technicianContactAllowed: !!currentVisit.technicianContactAllowed,
             workOrderNotes: currentVisit.workOrderNotes?.trim() || undefined,
             workOrderResult: result || undefined,
             rescheduleReason: rescheduleReason || undefined,
@@ -1002,7 +1003,7 @@ ${printOnLoad ? '<script>window.addEventListener("load", function () { window.pr
                             </div>
                             <div className="text-sm flex items-center gap-2 text-gray-600"><UserRound size={15} />{getTechName(visit.technicianId)}</div>
                             <div className="text-sm flex items-center gap-2 text-gray-500"><Clock size={15} /><span>{workOrderLabels[visit.workOrderStatus || 'not_started']}<br /><span className="text-[11px]">{visit.completedDate ? `التنفيذ: ${visit.completedDate}` : `المدة: ${visit.plannedDurationMinutes || 60} دقيقة`}</span></span></div>
-                            <div className="text-xs text-gray-500">{visit.assetId || visit.location || 'الموقع غير محدد'}</div>
+                            <div className="text-xs text-gray-500">{assets.find(a=>a.id===visit.assetId)?.name || visit.location || 'الموقع غير محدد'}</div>
                             {canManageSchedule && <div className="flex flex-wrap gap-1 xl:justify-end">
                                 <button type="button" title="تعديل الموعد" onClick={() => { setVisitSaveError(''); setCurrentVisit(visit); setShowVisitCreator(true); }} className="min-h-11 min-w-11 rounded-lg p-2 text-blue-700 hover:bg-blue-50"><Edit size={16} className="mx-auto" /></button>
                                 {(['pending', 'rescheduled'] as VisitStatus[]).includes(visit.status) && (
@@ -1020,7 +1021,7 @@ ${printOnLoad ? '<script>window.addEventListener("load", function () { window.pr
                                     }} className="min-h-11 rounded-lg border border-slate-200 px-2 text-xs font-bold">
                                         <option value="">إجراءات أمر العمل</option>
                                         {visit.workOrderStatus !== 'in_progress' && <option value="start">بدء العمل</option>}
-                                        <option value="complete">إكمال الزيارة</option>
+                                        <option value="complete" disabled={!!visit.technicianId}>{visit.technicianId ? "الإكمال بعد مراجعة التقرير" : "إكمال الزيارة"}</option>
                                         <option value="reschedule">إعادة الجدولة</option>
                                         <option value="cancel">إلغاء الزيارة</option>
                                     </select>
@@ -1249,6 +1250,15 @@ ${printOnLoad ? '<script>window.addEventListener("load", function () { window.pr
                                 </div>
 
                                 <div>
+                            <label className="flex items-center gap-2 text-sm font-bold">
+                                <input type="checkbox" checked={!!currentTicket.technicianContactAllowed}
+                                  onChange={e => setCurrentTicket({...currentTicket, technicianContactAllowed:e.target.checked})} />
+                                السماح للفني المسند إليه بالاطلاع على هاتف العميل أثناء العمل
+                            </label>
+                            <label className="block text-sm font-bold">تعليمات المهندس للفني
+                              <textarea className="w-full p-3 border rounded-xl" maxLength={2000} value={currentTicket.engineerInstructions || ''}
+                                onChange={e => setCurrentTicket({...currentTicket, engineerInstructions:e.target.value})} />
+                            </label>
                                     <label htmlFor="maintenance-work-field-9" className="block text-xs font-bold text-gray-700 mb-1">وصف العطل أو الطلب</label><textarea id="maintenance-work-field-9" title="وصف العطل أو الطلب" value={currentTicket.description || ''} onChange={e => setCurrentTicket({ ...currentTicket, description: e.target.value })} className="w-full p-3 border rounded-xl text-sm h-20 resize-none font-bold" placeholder="اشرح المشكلة..."></textarea>
                                 </div>
 
@@ -1333,6 +1343,11 @@ ${printOnLoad ? '<script>window.addEventListener("load", function () { window.pr
                                 </select>
                             </label>
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4"><AssetSelect id="maintenance-work-field-26" value={currentVisit.assetId} assets={assets.filter(asset => asset.customerId === visitContract?.customerId && (asset.status === 'active' || asset.id === currentVisit.assetId))} onChange={id => setCurrentVisit({ ...currentVisit, assetId: id || undefined, location: assets.find(asset => asset.id === id)?.location || currentVisit.location })} /><div><label htmlFor="maintenance-work-field-27" className="block text-xs font-bold text-gray-700 mb-1">موقع التنفيذ</label><input id="maintenance-work-field-27" title="موقع التنفيذ" value={currentVisit.location || ''} onChange={e => setCurrentVisit({ ...currentVisit, location: e.target.value })} className="w-full p-3 border rounded-xl text-sm" placeholder="المبنى / الموقع" /></div></div>
+                            <label className="flex items-center gap-2 text-sm font-bold">
+                                <input type="checkbox" checked={!!currentVisit.technicianContactAllowed}
+                                  onChange={e => setCurrentVisit({...currentVisit, technicianContactAllowed:e.target.checked})} />
+                                السماح للفني المسند إليه بالاطلاع على هاتف العميل أثناء العمل
+                            </label>
                             <div><label htmlFor="maintenance-work-field-28" className="block text-xs font-bold text-gray-700 mb-1">ملاحظات أمر العمل</label><textarea id="maintenance-work-field-28" title="ملاحظات أمر العمل" value={currentVisit.workOrderNotes || ''} onChange={e => setCurrentVisit({ ...currentVisit, workOrderNotes: e.target.value })} className="w-full p-3 border rounded-xl text-sm resize-none" rows={2} placeholder="المهام المطلوبة من الفني..." /></div>
                             <div><label htmlFor="maintenance-work-field-29" className="block text-xs font-bold text-gray-700 mb-1">ملاحظات الموعد</label><textarea id="maintenance-work-field-29" title="ملاحظات الموعد" value={currentVisit.notes || ''} onChange={e => setCurrentVisit({ ...currentVisit, notes: e.target.value })} className="w-full p-3 border rounded-xl text-sm resize-none" rows={3} placeholder="تفاصيل الزيارة أو متطلبات العميل..." /></div>
                             {currentVisit.status === 'completed' && <label className="block text-sm font-bold text-slate-700">نتيجة الزيارة

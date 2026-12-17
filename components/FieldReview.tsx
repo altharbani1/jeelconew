@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { fieldWork, proof, Report, Work } from '../lib/fieldWork';
+import { fieldText, fieldWork, proof, Report, Work } from '../lib/fieldWork';
 import { downloadPdf } from '../lib/pdfShareService';
 
 import { resetTechnicianPassword } from '../services/userAdminService';
@@ -17,7 +17,10 @@ function Review({ report: r, logo, name, run }: { report: Report; logo?: string;
   useEffect(() => {
     let active = true;
     let urls: string[] = [];
-    Promise.all(['photo.jpg','signature.png'].map(async file => {
+    setError(false);
+    setImages([]);
+    const files = r.performed ? ['before.jpg','photo.jpg','signature.png'] : ['photo.jpg','signature.png'];
+    Promise.all(files.map(async file => {
       const { data, error } = await proof().download(r.id + '/' + r.evidence + '/' + file);
       if (error) throw error;
       return data;
@@ -28,31 +31,40 @@ function Review({ report: r, logo, name, run }: { report: Report; logo?: string;
       }
     }).catch(() => setError(true));
     return () => { active = false; urls.forEach(url => URL.revokeObjectURL(url)); };
-  }, [r.id]);
+  }, [r.id,r.evidence]);
   const id = 'report-' + r.id;
   return <div className="space-y-3">
     <article id={id} data-ticket-reference={r.visit} className="p-4 space-y-3 bg-white text-slate-900" style={{ overflowWrap: 'anywhere' }}>
       {logo ? <img alt="جيلكو" src={logo} className="h-16" /> : <b className="text-sky-800 text-2xl">JEELCO | جيلكو</b>}
-      <h3 className="font-bold">تقرير فحص المصعد · {r.asset} · زيارة {r.visit}</h3>
+      <h3 className="font-bold">تقرير فحص المصعد · {fieldText(r.assetName) || 'المصعد'} · {fieldText(r.number) || (r.ticket ? 'بلاغ' : 'زيارة')}</h3>
       <p>{name} · {new Date(r.started).toLocaleString('ar-SA')} — {new Date(r.finished).toLocaleString('ar-SA')}</p>
+      {r.performed && <section>
+        <p>الأعمال المنفذة · {fieldText(r.performed)}</p>
+        <p>حالة المصعد · {r.condition === 'working' ? 'يعمل' : r.condition === 'limited' ? 'تشغيل محدود' : 'متوقف'}</p>
+        {r.faults && <p>الأعطال · {fieldText(r.faults)}</p>}
+        {r.notes && <p>الملاحظات · {fieldText(r.notes)}</p>}
+      </section>}
       {r.answers.map((a,i) => <section className="border-t py-2" key={i}>
         <b>{r.items[i]} · {a.result === 'pass' ? 'سليم' : a.result === 'fail' ? 'خلل' : 'حرج'}</b>
         <p>{a.measure} {a.notes}</p>
       </section>)}
-      {images.map((url,i) => <figure key={url}><figcaption>{i ? 'توقيع العميل' : 'صورة المصعد'}</figcaption>
+      {images.map((url,i) => <figure key={url}><figcaption>{i === images.length-1 ? 'توقيع العميل' : !r.performed ? 'صورة المصعد' : i ? 'بعد العمل' : 'قبل العمل'}</figcaption>
         <img src={url} className="max-h-72 max-w-full" alt="" onError={() => setError(true)} /></figure>)}
       {r.critical && <p className="text-red-800">خلل حرج · {r.remedy || 'يمنع التشغيل حتى المعالجة والمراجعة'}</p>}
-      <strong>{r.approved ? 'اعتمد المهندس التشغيل في ' + new Date(r.approved).toLocaleString('ar-SA') + ' · ' + r.engineer : 'لم يُعتمد التشغيل'}</strong>
+      <strong>{r.approved ? 'اعتمد المهندس التقرير في ' + new Date(r.approved).toLocaleString('ar-SA') + ' · ' + fieldText(r.engineerName) : 'لم يُعتمد التشغيل'}</strong>
     </article>
     {error && <p role="alert">تعذر عرض الدليل أو إنشاء التقرير</p>}
     {!!images.length && !error && <div className="flex gap-2 flex-wrap">
       <button className={button} onClick={() => downloadPdf(id,id+'.pdf').catch(() => setError(true))}>PDF</button>
-      {!r.approved && (r.critical && !r.remedy ? <>
+      {r.correction && <p>بانتظار تصحيح الفني · {fieldText(r.correction)}</p>}
+      {r.completed ? <p>مكتمل</p> : r.approved && <button className={button} onClick={() => run('complete',{id:r.id})}>إكمال أمر العمل</button>}
+      {!r.correction && !r.approved && r.performed && <ReturnReport id={r.id} run={run} />}
+      {!r.correction && !r.approved && (r.critical && !r.remedy ? <>
         <textarea className={control} placeholder="تفاصيل المعالجة والتحقق الميداني" value={note} maxLength={2000} onChange={e => setNote(e.target.value)} />
         <button className={button} disabled={note.trim().length<5} onClick={() => run('repair',{id:r.id,remedy:note})}>توثيق المعالجة</button>
       </> : <button className={button} onClick={() => {
-        if (confirm('هل راجعت الفحص والمعالجة وتؤكد صلاحية التشغيل؟')) void run('approve',{id:r.id});
-      }}>اعتماد التشغيل</button>)}
+        if (confirm('هل تؤكد مراجعة الفحص والحالة النهائية واعتماد التقرير؟')) void run('approve',{id:r.id});
+      }}>اعتماد التقرير</button>)}
     </div>}
   </div>;
 }
@@ -121,9 +133,9 @@ export function ReviewPanel({ technicians, reportStaff = technicians, logo, stat
       {data && !data.reviewer && <p>تتطلب مراجعة التقارير تعيينك مهندساً من مسؤول النظام.</p>}
       {data?.reviewer && <select className={control} value={report?.id || ''} onChange={e => select(e.target.value)}>
         <option value="">اختر تقريراً ({reports.length})</option>
-        {reports.map(r => <option key={r.id} value={r.id}>{r.visit} · {r.asset} · {r.approved?'معتمد':r.critical?'حرج':'للمراجعة'}</option>)}
+        {reports.map(r => <option key={r.id} value={r.id}>{fieldText(r.number) || (r.ticket?'بلاغ':'زيارة')} · {fieldText(r.assetName)} · {r.completed?'مكتمل':r.correction?'للتصحيح':r.approved?'معتمد':r.critical?'حرج':'للمراجعة'}</option>)}
       </select>}
-      {report && <React.Fragment key={report.id}><Review report={report} name={reportStaff.find(t=>t.id===report.employee)?.name || report.employee} logo={logo} run={run} /></React.Fragment>}
+      {report && <React.Fragment key={report.id}><Review report={report} name={reportStaff.find(t=>t.id===report.employee)?.name || 'فني'} logo={logo} run={run} /></React.Fragment>}
     </fieldset>
   </details>;
 }
@@ -196,4 +208,13 @@ function TechnicianAccount({ user, choices, run }: { user: Account; choices: Sta
     </form>}
     {message && <p role="status">{message}</p>}
   </fieldset>;
+}
+
+function ReturnReport({id,run}:{id:string;run:Run}) {
+  const [reason,setReason]=useState('');
+  return <details className="w-full">
+    <summary>طلب تصحيح من الفني</summary>
+    <textarea className={control} aria-label="التصحيح المطلوب" value={reason} maxLength={2000} onChange={e=>setReason(e.target.value)} />
+    <button className={button} disabled={!reason.trim()} onClick={()=>run('correction',{id,correction:reason.trim()})}>إرجاع للتصحيح</button>
+  </details>;
 }

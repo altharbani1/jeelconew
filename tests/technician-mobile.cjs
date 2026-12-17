@@ -9,7 +9,7 @@ const assert = require('node:assert/strict');
     page.setDefaultTimeout(6000);
     const user = {id:crypto.randomUUID(),email:'test@example.invalid',role:'technician',status:'active',company_id:crypto.randomUUID()};
     const report = {id:crypto.randomUUID(),items:['Doors']};
-    const job = {id:'V1',visit:true,date:'2026-12-15',location:'Site'};
+    const job = {id:crypto.randomUUID(),number:'WO-42',priority:'high',status:'assigned',customer:'Test&#x20;Company',visit:true,date:'2026-12-15',location:'Site'};
     const unexpected=[], uploads=[], failures=[];
     let finished=false, review=false;
     const pixel=Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=","base64");
@@ -34,9 +34,9 @@ const assert = require('node:assert/strict');
         if(review) return route.fulfill({json:{reviewer:true,items:report.items,reports:[{
           ...report,...finished,critical:true,started:new Date().toISOString(),finished:new Date().toISOString(),asset:'Test lift'
         }]}});
-        if(action==='start') job.report=report;
+        if(action==='start') { job.report=report; job.status='in_progress'; }
         if(action==='finish') finished=payload;
-        return route.fulfill({json:{linked:true,jobs:finished?[]:[job,{id:'T1',description:'Fault A'}]}});
+        return route.fulfill({json:{linked:true,jobs:finished?[]:[job,{id:'T1',status:'assigned',priority:'low',number:'TKT-12',description:'Fault A'}]}});
       }
       unexpected.push(url.pathname);
       return route.abort();
@@ -46,7 +46,29 @@ const assert = require('node:assert/strict');
     await page.locator('input[type=password]').fill('Synthetic-password-1');
     await page.locator('button[type=submit]').click();
     await page.waitForURL('**/technician');
-    await page.getByText('بدء الزيارة').click();
+    await page.getByText('Test Company').first().waitFor();
+    assert(!(await page.locator('body').innerText()).includes(job.id));
+    for (const width of [1366,360]) {
+      await page.setViewportSize({width,height:780});
+      await page.getByText('تصفية',{exact:true}).click();
+      const filters=page.locator('.tech-toolbar select');
+      await filters.first().selectOption('ticket');
+      assert.equal(await page.locator('.tech-card').count(),1);
+      await page.getByText('TKT-12').waitFor();
+      await filters.first().selectOption('');
+      await filters.last().selectOption('high');
+      assert.equal(await page.locator('.tech-card').count(),1);
+      await filters.last().selectOption('');
+      await filters.nth(1).selectOption('completed');
+      assert.equal(await page.locator('.tech-card').count(),0);
+      await filters.nth(1).selectOption('');
+      assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+      await page.getByText('تصفية',{exact:true}).click();
+    }
+    await page.locator('input[type=search]').fill('WO-42');
+    assert.equal(await page.locator('.tech-card').count(),1);
+    await page.getByText('عرض التفاصيل').first().click();
+    await page.getByText('بدء العمل').click();
     await page.locator('canvas').waitFor();
     const language=page.getByLabel('Language');
     await language.selectOption('2');
@@ -55,11 +77,13 @@ const assert = require('node:assert/strict');
       await language.selectOption(lang);
       assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
     }
-    await page.locator('form select').selectOption('critical');
-    await page.locator('textarea').fill('test fault');
-    await page.locator('input[type=file]').setInputFiles({name:'test.png',mimeType:'image/png',buffer:await page.screenshot()});
+    await page.locator('form select').first().selectOption('critical');
+    await page.locator('textarea').first().fill('test fault');
+    await page.locator('[name=performed]').fill('Adjusted the door');
+    for(const input of await page.locator('input[type=file]').all()) await input.setInputFiles({name:'test.png',mimeType:'image/png',buffer:await page.screenshot()});
     const finish=page.getByText('Finish and submit for review');
     assert(await finish.isDisabled());
+    await page.locator('canvas').scrollIntoViewIfNeeded();
     const box=await page.locator('canvas').boundingBox();
     await page.mouse.move(box.x+10,box.y+10);
     await page.mouse.down();
@@ -68,7 +92,9 @@ const assert = require('node:assert/strict');
     await finish.click();
     await page.getByText(/Submitted/).waitFor();
     assert.equal(finished.answers[0].result,'critical');
-    assert.equal(uploads.length,2);
+    assert.equal(uploads.length,3);
+    assert.equal(finished.condition,'stopped');
+    assert.equal(finished.performed,'Adjusted the door');
     review=true;
     await page.evaluate(async logo=>{
       const {FieldReview}=await import('/components/FieldReview.tsx');

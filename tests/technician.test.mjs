@@ -64,6 +64,8 @@ try {
   `);
   await db.exec(migration('20261217161434_technician_account_binding'));
   await db.exec(migration('20261217163818_technician_auth_profile_sync'));
+  await db.exec("alter table customers add column full_name text, add column phone text; update customers set full_name='Client name', phone='private phone'");
+  await db.exec(migration('20261217170000_field_lifecycle'));
   await db.exec('create trigger managed_profile_sync after insert or update of raw_app_meta_data on auth.users for each row execute function user_access_private.apply_profile_change()');
   await query("insert into projects values(gen_random_uuid(),$1,'secret project'),(gen_random_uuid(),$2,'foreign project')",company,other);
   await db.exec('set role authenticated');
@@ -111,7 +113,7 @@ try {
   assert.equal((await query('select banned_until>now() banned from auth.users where id=$1',account))[0].banned,true);
   const visit = {contractId:'contract',status:'pending',technicianId:'A',assetId:'lift',laborCost:900,partsUsed:[{price:30}]};
   await seed('maintenance_contracts','contract',{location:'Site',amount:4500,customerId:'client'});
-  await seed('maintenance_assets','lift',{customerId:'client',contractId:'contract'});
+  await seed('maintenance_assets','lift',{customerId:'client',contractId:'contract',name:'Main elevator',serialNumber:'E-12'});
   await assert.rejects(seed('maintenance_visits','orphan',{...visit,contractId:'missing'}),e=>e.code==='23503');
   await assert.rejects(seed('maintenance_visits','bad-employee',{...visit,technicianId:'wrong'}));
   await seed('maintenance_contracts','different-contract',{customerId:'client'});
@@ -128,7 +130,7 @@ try {
   await seed('maintenance_visits','two',visit);
   await seed('maintenance_visits','theirs',{...visit,technicianId:'B'});
 
-  await seed('maintenance_tickets','ticket',{...visit,customerId:'client',status:'open',description:'noise'});
+  await seed('maintenance_tickets','ticket',{...visit,customerId:'client',status:'awaiting_parts',number:'TKT-398',description:'noise'});
   await seed('maintenance_tickets','hidden',{...visit,customerId:'client',technicianId:'B',status:'open'});
   await db.exec('set role anon');
   await assert.rejects(work());
@@ -144,11 +146,16 @@ try {
   await work('template',{items:['Doors']});
   const dispatch = record => query("select public.save_maintenance_work_link('visit',$1,null,$2)",JSON.stringify(record),uuid());
   await dispatch({...visit,id:'one'});
+  await assert.rejects(query("update jilco_realtime_data set data=data||'{\"status\":\"completed\"}'::jsonb where record_id='one'"),/اعتماد/);
   await assert.rejects(dispatch({...visit,id:'one',technicianId:'B'}),e=>e.code==='40001');
   await assert.rejects(dispatch({...visit,id:'no-parent',contractId:'absent'}));
   await assert.rejects(query("insert into jilco_realtime_data values($1,'jilco_maintenance_visits','one',$2,now()) on conflict(collection,record_id) do update set data=excluded.data",company,JSON.stringify({...visit,id:'one'})),e=>e.code==='40001');
   await login(tech);
   assert.deepEqual((await work()).jobs.map(j=>j.id).sort(),['one','ticket','two']);
+  const assigned=(await work()).jobs;
+  assert.match(assigned.find(j=>j.id==='one').number,/^WO-[0-9]+$/);
+  assert.equal(assigned.find(j=>j.id==='ticket').number,'TKT-398');
+  assert(assigned.every(j=>j.customer==='Client name' && j.asset==='Main elevator' && j.assetNumber==='E-12' && !j.phone));
   assert.doesNotMatch(JSON.stringify(await work()),/salary|price|laborCost|partsUsed|amount|4500/);
   assert.equal((await query('select * from app_users')).length,1);
   for (const table of ['payroll','jilco_realtime_data','storage.objects'])
@@ -187,7 +194,7 @@ try {
     const id=report.id, evidence=uuid(), path=id+'/'+evidence+'/';
     ids.push(id);
     const answers=[{result:key==='one'?'critical':'pass',notes:'Test fault',measure:'5'}];
-    const payload={visit:key,id,evidence,answers,approved:true,critical:false};
+    const payload={visit:key,id,evidence,answers,performed:"Inspection",condition:"stopped",approved:true,critical:false};
     await login(second);
     await assert.rejects(storage(path+'photo.jpg'));
     await assert.rejects(work('finish',payload));
@@ -195,6 +202,9 @@ try {
     await storage(path+'photo.jpg');
     await assert.rejects(work('finish',payload));
     await storage(path+'signature.png');
+    await assert.rejects(work('finish',payload));
+    await storage(path+'before.jpg');
+    await assert.rejects(work('finish',{...payload,performed:''}));
     await assert.rejects(work('finish',{...payload,answers:[]}));
     await assert.rejects(work('finish',{...payload,answers:[{...answers[0],result:'unknown'}]}));
     await work('finish',payload);
@@ -216,14 +226,45 @@ try {
   }
   await login(engineer);
   assert.equal((await work()).reports.length,2);
-  assert.equal((await query("select * from storage.objects where bucket_id='visit-proof'")).length,4);
+  assert.equal((await query("select * from storage.objects where bucket_id='visit-proof'")).length,6);
   await assert.rejects(work('approve',{id}),/critical/);
   await assert.rejects(work('approve',{id:ids[1]}),/critical/);
   await assert.rejects(work('repair',{id,remedy:' '}));
   await work('repair',{id,remedy:'Verified correction'});
   await assert.rejects(work('approve',{id:ids[1]}),/critical/);
+  await assert.rejects(work('complete',{id}));
   await work('approve',{id});
   await work('approve',{id:ids[1]});
+  await login(tech);
+  assert.equal((await work()).jobs.find(j=>j.id==='one').status,'approved');
+  await assert.rejects(work('complete',{id}));
+  await login(engineer);
+  for (const id of ids) await work('complete',{id});
+  await login(tech);
+  assert.equal((await work()).jobs.find(j=>j.id==='one').status,'completed');
+  const ticket={visit:'ticket',ticket:true};
+  await work('start',ticket);
+  const ticketId=(await work()).jobs.find(j=>j.id==='ticket').report.id;
+  for(const result of ['critical','pass']){
+    const evidence=uuid();
+    for (const file of ['before.jpg','photo.jpg','signature.png']) await storage(ticketId+'/'+evidence+'/'+file);
+    await work('finish',{...ticket,id:ticketId,evidence,performed:'Repair',condition:'stopped',
+      answers:[{result,measure:'',notes:'test'}]});
+    assert.equal((await work()).jobs.find(j=>j.id==='ticket').status,'review');
+    await login(engineer);
+    await assert.rejects(work('approve',{id:ticketId}),/critical/);
+    if(result==='critical'){
+      await work('correction',{id:ticketId,correction:'Check again'});
+      await login(tech);
+      assert.equal((await work()).jobs.find(j=>j.id==='ticket').status,'correction');
+    }
+  }
+  await work('repair',{id:ticketId,remedy:'Checked again'});
+  await work('approve',{id:ticketId});
+  await work('complete',{id:ticketId});
+  await login(tech);
+  assert.equal((await work()).jobs.find(j=>j.id==='ticket').status,'completed');
+  await login(engineer);
   await assert.rejects(work('approve',{id}));
   await db.exec('reset role');
   const row=(await query("select data from jilco_realtime_data where record_id='one'"))[0].data;
