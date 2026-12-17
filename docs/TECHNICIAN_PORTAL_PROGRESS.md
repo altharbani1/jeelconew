@@ -18,8 +18,8 @@
 ```sh
 npm run typecheck
 node --test --test-concurrency=2 tests/*.test.mjs
-VITE_SUPABASE_URL=http://127.0.0.1:54541 VITE_SUPABASE_ANON_KEY=synthetic npm run build
-VITE_SUPABASE_URL=http://127.0.0.1:54541 VITE_SUPABASE_ANON_KEY=synthetic npm run dev -- --host 127.0.0.1 --port 5192 --strictPort
+VITE_SUPABASE_URL=http://127.0.0.1:54541 VITE_SUPABASE_PUBLISHABLE_KEY=synthetic npm run build
+VITE_SUPABASE_URL=http://127.0.0.1:54541 VITE_SUPABASE_PUBLISHABLE_KEY=synthetic npm run dev -- --host 127.0.0.1 --port 5192 --strictPort
 # من طرفية أخرى، مع Playwright المثبت خارج المشروع
 NODE_PATH=$(npm root -g) node tests/technician-mobile.cjs
 ```

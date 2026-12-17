@@ -1,5 +1,5 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2.120.1";
 
 const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type" };
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...cors, "Content-Type": "application/json" } });
@@ -9,12 +9,21 @@ Deno.serve(async (req) => {
   if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
 
   const url = Deno.env.get("SUPABASE_URL");
-  const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
-  if (!url || !serviceKey) return json({ error: "Server configuration error" }, 500);
+  const publishableKeysRaw = Deno.env.get("SUPABASE_PUBLISHABLE_KEYS");
+  const secretKeysRaw = Deno.env.get("SUPABASE_SECRET_KEYS");
+  let publishableKey: string | undefined;
+  let adminKey: string | undefined;
+  try {
+    publishableKey = publishableKeysRaw ? JSON.parse(publishableKeysRaw).default : undefined;
+    adminKey = secretKeysRaw ? JSON.parse(secretKeysRaw)["technician_admin_20261217"] : undefined;
+  } catch {
+    return json({ error: "Server configuration error" }, 500);
+  }
+  if (!url || !publishableKey || !adminKey) return json({ error: "Server configuration error" }, 500);
   const authHeader = req.headers.get("Authorization");
   if (!authHeader) return json({ error: "Authentication required" }, 401);
-  const userClient = createClient(url, Deno.env.get("SUPABASE_ANON_KEY") || serviceKey, { global: { headers: { Authorization: authHeader } } });
-  const admin = createClient(url, serviceKey);
+  const userClient = createClient(url, publishableKey, { global: { headers: { Authorization: authHeader } } });
+  const admin = createClient(url, adminKey, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } });
   const { data: { user: caller }, error: callerError } = await userClient.auth.getUser(authHeader.replace(/^Bearer\s+/i, ""));
   if (callerError || !caller) return json({ error: "Invalid session" }, 401);
 

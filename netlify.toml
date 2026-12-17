@@ -1,3 +1,6 @@
 [build]
   command = "npm run build"
   publish = "dist"
+
+[build.environment]
+  VITE_SUPABASE_PUBLISHABLE_KEY = "sb_publishable_mQyQAuYLYFal7k-cObdDFQ_8UtXo3b-"
