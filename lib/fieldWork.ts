@@ -12,7 +12,7 @@ export type Job = {
 };
 export type Work = {
   jobs: Job[]; linked: boolean; items: string[]; reviewer: boolean; reports: Report[];
-  users?: { id: string; name: string; role: string; employee?: string; linked: boolean }[];
+  users?: { id: string; name: string; role: string; status: 'active' | 'inactive'; employee?: string; linked: boolean }[];
 };
 export async function fieldWork(action = 'list', payload: object = {}): Promise<Work> {
   const { data, error } = await supabase.rpc('field_work', { action, payload });

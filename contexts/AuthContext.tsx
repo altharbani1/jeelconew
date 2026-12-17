@@ -4,7 +4,7 @@ import { supabase } from '../services/supabaseClient';
 import { loggerService } from '../services/loggerService';
 
 interface CloudIdentity { id: string; email: string; company_id?: string; role?: string; status?: string; full_name?: string; custom_permissions?: Permission[] | null; }
-interface AuthContextType { currentUser: User | null; users: User[]; login: (username: string, pass: string) => Promise<boolean>; logout: () => Promise<void>; addUser: (user: User, password?: string) => Promise<string>; updateUser: (user: User, password?: string) => Promise<void>; deleteUser: (id: string) => Promise<void>; isAdmin: boolean; hasPermission: (permission: Permission) => boolean; }
+interface AuthContextType { currentUser: User | null; users: User[]; login: (username: string, pass: string) => Promise<boolean>; logout: () => Promise<void>; addUser: (user: User, password?: string, employee?: string) => Promise<string>; updateUser: (user: User, password?: string) => Promise<void>; deleteUser: (id: string) => Promise<void>; isAdmin: boolean; hasPermission: (permission: Permission) => boolean; }
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 const USERS_KEY = 'jilco_system_users';
 const withoutPassword = (user: User): User => { const { password: _password, ...safe } = user; return safe; };
@@ -98,9 +98,9 @@ export const AuthProvider: React.FC<{ children: ReactNode; cloudUser?: CloudIden
       localStorage.removeItem('jilco_current_session');
     }
   };
-  const addUser = async (user: User, password?: string): Promise<string> => {
+  const addUser = async (user: User, password?: string, employee?: string): Promise<string> => {
     if (!password) throw new Error('يرجى تحديد كلمة مرور مؤقتة للمستخدم.');
-    const data = await invokeAdminUsers('create', { email: user.username.trim().toLowerCase(), password, full_name: user.name.trim(), role: user.role, status: user.status, custom_permissions: user.customPermissions ?? null });
+    const data = await invokeAdminUsers('create', { employee, email: user.username.trim().toLowerCase(), password, full_name: user.name.trim(), role: user.role, status: user.status, custom_permissions: user.customPermissions ?? null });
     const safe = withoutPassword({ ...user, id: data?.user?.id || data?.id || user.id, username: user.username.trim().toLowerCase() }); setUsers(prev => [...prev.filter(existing => existing.id !== safe.id), safe]);
     if (currentUser) loggerService.addLog(currentUser, 'إضافة مستخدم', `تم إنشاء مستخدم جديد: ${safe.name}`, 'المستخدمين');
     return safe.id;

@@ -2,6 +2,9 @@ import React, { useEffect, useState } from 'react';
 import { fieldWork, proof, Report, Work } from '../lib/fieldWork';
 import { downloadPdf } from '../lib/pdfShareService';
 
+import { resetTechnicianPassword } from '../services/userAdminService';
+import { useLanguage } from '../contexts/LanguageContext';
+
 type Staff = {id: string; name: string}[];
 type Run = (action?: string, payload?: object) => Promise<void>;
 const control = 'border rounded-lg p-2 max-w-full bg-white';
@@ -65,20 +68,20 @@ export function useFieldReview() {
       if (action) await fieldWork(action,payload);
       setData(await fieldWork());
     } catch (e) {
-      setError(e.message === 'critical' ? 'توجد حالة حرجة للمصعد. عالج الحالات واعتمد الأقدم أولاً.' : 'تعذّر تنفيذ الطلب. تحقق من الربط والصلاحيات وحاول مجدداً.');
+      setError(e.code === '23505' ? 'هذا الموظف مرتبط بحساب آخر. حدّث القائمة واختر موظفاً متاحاً.' : e.message === 'critical' ? 'توجد حالة حرجة للمصعد. عالج الحالات واعتمد الأقدم أولاً.' : 'تعذّر تنفيذ الطلب. تحقق من الربط والصلاحيات وحاول مجدداً.');
     } finally { setBusy(false); }
   };
   return {data, busy, error, run};
 }
 
-type PanelProps = { technicians: Staff; logo?: string };
+type PanelProps = { technicians: Staff; reportStaff?: Staff; logo?: string };
 
 export function FieldReview(props: PanelProps) {
   const state = useFieldReview();
   return <ReviewPanel {...props} state={state} />;
 }
 
-export function ReviewPanel({ technicians, logo, state, employee, panel, links }: PanelProps & {
+export function ReviewPanel({ technicians, reportStaff = technicians, logo, state, employee, panel, links }: PanelProps & {
   state: ReturnType<typeof useFieldReview>; employee?: string;
   panel?: React.Ref<HTMLDetailsElement>; links?: React.Ref<HTMLDetailsElement>;
 }) {
@@ -94,16 +97,16 @@ export function ReviewPanel({ technicians, logo, state, employee, panel, links }
       <button className={button} onClick={() => run()}>{busy ? '…' : 'تحديث'}</button>
       {error && <p role="alert">{error}</p>}
       {data?.users && <details ref={links}><summary>ربط الفنيين وتعيين المهندسين</summary>
-        {data.users.map(u => <div className="flex flex-wrap items-center gap-2 my-2" key={u.id}>
-          <span>{u.name} · {u.role}</span>
-          {u.role === 'technician' ? <select className={control} value={u.employee || ''} onChange={e =>
-            run('assign',{account:u.id,employee:e.target.value,mode:e.target.value ? 'link':'remove'})}>
-            <option value="">غير مرتبط</option>
-            {technicians.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
-          </select> : <button className={control} onClick={() => run('assign',{account:u.id,mode:u.linked?'remove':'engineer'})}>
-            {u.linked?'إلغاء تعيين المهندس':'تعيين مهندس مراجعة'}
-          </button>}
-        </div>)}
+        {data.users.map(u => u.role === 'technician'
+          ? <React.Fragment key={[u.id,u.status,u.employee].join(":")}><TechnicianAccount user={u} run={run}
+              choices={technicians.filter(t => !data.users?.some(other => other.id !== u.id &&
+                other.role === 'technician' && other.status === 'active' && other.employee === t.id))} /></React.Fragment>
+          : u.status !== 'inactive' && <div key={u.id} className="flex flex-wrap items-center gap-2 my-2">
+            <span>{u.name} · {u.role}</span>
+            <button className={control} onClick={() => run('assign',{account:u.id,mode:u.linked?'remove':'engineer'})}>
+              {u.linked?'إلغاء تعيين المهندس':'تعيين مهندس مراجعة'}
+            </button>
+          </div>)}
       </details>}
       {(data?.users || data?.reviewer) && <details><summary>بنود الفحص للزيارات الجديدة</summary>
         <form onSubmit={e => {
@@ -120,7 +123,77 @@ export function ReviewPanel({ technicians, logo, state, employee, panel, links }
         <option value="">اختر تقريراً ({reports.length})</option>
         {reports.map(r => <option key={r.id} value={r.id}>{r.visit} · {r.asset} · {r.approved?'معتمد':r.critical?'حرج':'للمراجعة'}</option>)}
       </select>}
-      {report && <React.Fragment key={report.id}><Review report={report} name={technicians.find(t=>t.id===report.employee)?.name || report.employee} logo={logo} run={run} /></React.Fragment>}
+      {report && <React.Fragment key={report.id}><Review report={report} name={reportStaff.find(t=>t.id===report.employee)?.name || report.employee} logo={logo} run={run} /></React.Fragment>}
     </fieldset>
   </details>;
+}
+
+type Account = NonNullable<Work['users']>[number];
+
+function TechnicianAccount({ user, choices, run }: { user: Account; choices: Staff; run: Run }) {
+  const { language } = useLanguage();
+  const t = (ar: string, en: string, ur: string) => ({ ar, en, ur }[language] || ar);
+  const active = user.status === 'active';
+  const current = choices.find(t => t.id === user.employee);
+  const [employee, choose] = useState(current?.id || '');
+  const [editing, edit] = useState(false);
+  const [saving, save] = useState(false);
+  const [message, show] = useState('');
+  const resetLabel = t('إعادة تعيين كلمة المرور','Reset password','پاس ورڈ تبدیل کریں');
+  const unlink = (mode: 'disable' | 'remove') => {
+    if (confirm(t('سيُعطل الحساب ويُفك الربط مع حفظ السجل. متابعة؟',
+      'Disable this account and unlink it? History will be kept.',
+      'اکاؤنٹ غیر فعال اور منقطع کریں؟ ریکارڈ محفوظ رہے گا۔'))) {
+      void run('assign', { account: user.id, mode });
+    }
+  };
+  return <fieldset disabled={saving} className="rounded-xl border p-3 my-3 space-y-3 min-w-0">
+    <div className="flex flex-wrap gap-2 items-center">
+      <strong className="break-all">{user.name}</strong>
+      <span className="rounded bg-slate-100 px-2">{active ? t('نشط','Active','فعال') : t('معطل','Disabled','غیر فعال')}</span>
+      <span>{user.linked ? current?.name || t('موظف غير مؤهل','Ineligible employee','نااہل ملازم') : t('غير مرتبط','Unlinked','غیر منسلک')}</span>
+    </div>
+    <div className="flex gap-2 flex-wrap">
+      <select className={control + ' min-w-0 min-h-11'} aria-label={t('الموظف','Employee','ملازم')+' '+user.name}
+        value={employee} onChange={e => choose(e.target.value)}>
+        <option value="">{t('اختر موظفاً','Choose employee','ملازم منتخب کریں')}</option>
+        {choices.map(c => <option value={c.id} key={c.id}>{c.name}</option>)}
+      </select>
+      <button className={button} disabled={!choices.some(c => c.id === employee) || (active && employee === user.employee)}
+        onClick={() => run('assign',{ account:user.id, employee, mode:active?'link':'activate' })}>
+        {!active ? t('ربط وتفعيل','Link and activate','منسلک اور فعال کریں') :
+          user.linked ? t('تعديل الربط','Change link','ربط تبدیل کریں') : t('ربط','Link','منسلک کریں')}
+      </button>
+      {user.linked && <button className={control} onClick={() => unlink('remove')}>{t('فك الربط','Unlink','ربط ختم کریں')}</button>}
+      {active && <button className={control} onClick={() => unlink('disable')}>{t('تعطيل الحساب','Disable account','اکاؤنٹ غیر فعال کریں')}</button>}
+      <button className={control} aria-expanded={editing} onClick={() => { edit(!editing); show(''); }}>{resetLabel}</button>
+    </div>
+    {editing && <form className="flex flex-wrap gap-2" onSubmit={async e => {
+      e.preventDefault();
+      const form = e.currentTarget;
+      const fields = new FormData(form);
+      const password = String(fields.get('newPassword') || '');
+      if (password !== fields.get('repeatPassword')) {
+        show(t('كلمتا المرور غير متطابقتين','Passwords do not match','پاس ورڈ مختلف ہیں'));
+        return;
+      }
+      save(true);
+      show('');
+      try {
+        await resetTechnicianPassword(user.id,password);
+        form.reset();
+        edit(false);
+        show(t('تم تغيير كلمة المرور','Password changed','پاس ورڈ تبدیل ہو گیا'));
+      } catch {
+        show(t('تعذر تغيير كلمة المرور. تحقق من الصلاحيات وحاول مجدداً.','Could not reset password. Check permissions and retry.','پاس ورڈ تبدیل نہیں ہوا۔ دوبارہ کوشش کریں۔'));
+      } finally { save(false); }
+    }}>
+      {['newPassword','repeatPassword'].map((name,i) => {
+        const hint = i ? t('تأكيد كلمة المرور','Confirm password','پاس ورڈ کی تصدیق') : t('كلمة مرور جديدة (٨ أحرف على الأقل)','New password (8+ characters)','نیا پاس ورڈ (کم از کم ۸ حروف)');
+        return <input key={name} name={name} type="password" required minLength={8} className={control} autoComplete="new-password" placeholder={hint} aria-label={hint} />;
+      })}
+      <button className={button}>{t('حفظ','Save','محفوظ کریں')}</button>
+    </form>}
+    {message && <p role="status">{message}</p>}
+  </fieldset>;
 }

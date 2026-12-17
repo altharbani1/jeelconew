@@ -13,3 +13,9 @@ export async function listCloudUsers(): Promise<User[]> {
   if (error) throw error;
   return (data || []).map((u: any) => ({ id: u.id, username: u.email || '', name: u.full_name || u.email || '', role: (u.role || 'staff') as User['role'], status: 'active' as const }));
 }
+
+export async function resetTechnicianPassword(id: string, password: string) {
+  if (password.trim().length < 8) throw new Error('كلمة المرور يجب أن تكون 8 أحرف على الأقل');
+  const { data, error } = await supabase.functions.invoke('user-admin', { body: { action: 'password', id, password } });
+  if (error || !data?.ok) throw new Error('تعذّر تغيير كلمة مرور الفني. تحقق من الصلاحيات ومتطلبات كلمة المرور.');
+}

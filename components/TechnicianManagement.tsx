@@ -37,7 +37,8 @@ export function TechnicianManagement({ technicians, employees, visits, tickets, 
   for (const ticket of tickets) if (ticket.technicianId) ids.add(ticket.technicianId);
   for (const report of data?.reports ?? []) ids.add(report.employee);
   const names = new Map(employees.map(t => [t.id,t.name]));
-  const linked = new Set(data?.users?.filter(u => u.role === 'technician').map(u => u.employee));
+  const linked = new Set(data?.users?.filter(u => u.role === 'technician' && u.status === 'active' && u.linked).map(u => u.employee));
+  const available = technicians.filter(t => !linked.has(t.id));
   const selected = employee && active.has(employee) ? employee : undefined;
   const open = (link = false) => {
     if (panel.current) panel.current.open = true;
@@ -60,7 +61,7 @@ export function TechnicianManagement({ technicians, employees, visits, tickets, 
   return <>
     <section className="rounded-2xl border bg-white p-4 space-y-4">
       <div className="flex flex-wrap gap-2">
-        {isAdmin && hasPermission('view_users') && <button className={action} onClick={() => create(true)}>إنشاء حساب فني</button>}
+        {isAdmin && hasPermission('view_users') && <button disabled={busy || !data?.users || !available.length} className={action + " disabled:opacity-50"} onClick={() => create(true)}>إنشاء حساب فني</button>}
         {isAdmin && data?.users && <button className={action} onClick={() => open(true)}>ربط الموظف</button>}
         {onVisit && <button className={action} onClick={() => onVisit(selected)}>إسناد زيارة</button>}
         {onTicket && <button className={action} onClick={() => onTicket(selected)}>إسناد بلاغ</button>}
@@ -68,6 +69,7 @@ export function TechnicianManagement({ technicians, employees, visits, tickets, 
         <button className={action} onClick={copyLink}>نسخ رابط بوابة الفنيين</button>
         <button className={action} disabled={busy} onClick={() => run()}>تحديث التقارير والحسابات</button>
       </div>
+      {isAdmin && data?.users && !available.length && <p role="status">لا يوجد موظف فني نشط متاح لإنشاء حساب جديد.</p>}
       {copy && <p role="status" className="break-all text-sky-900">{copy}</p>}
       {error && <p role="alert">{error}</p>}
       <div className="overflow-x-auto">
@@ -81,7 +83,7 @@ export function TechnicianManagement({ technicians, employees, visits, tickets, 
               <th scope="row"><button className="p-3 text-sky-800 underline" onClick={() => choose(id)}>
                 {names.get(id) || id}{!active.has(id) && ' (سابق)'}
               </button></th>
-              <td>{!data?.users ? unavailable : linked.has(id) ? 'نشط' : 'لا يوجد ربط نشط'}</td>
+              <td>{!data?.users ? unavailable : linked.has(id) && active.has(id) ? 'نشط ومرتبط' : 'لا يوجد ربط نشط'}</td>
               <td>{counts?.today ?? 0}</td><td>{counts?.completed ?? 0}</td><td>{counts?.running ?? 0}</td>
               <td className="text-red-800">{counts?.overdue ?? 0}</td><td>{counts?.upcoming ?? 0}</td>
               <td>{data?.reviewer ? counts?.waiting ?? 0 : unavailable}</td>
@@ -95,11 +97,10 @@ export function TechnicianManagement({ technicians, employees, visits, tickets, 
         <button className={action} onClick={() => choose('')}>عرض الكل</button>
       </div>}
     </section>
-    <ReviewPanel technicians={employees} logo={logo} state={state} employee={employee} panel={panel} links={links} />
+    <ReviewPanel technicians={technicians} reportStaff={employees} logo={logo} state={state} employee={employee} panel={panel} links={links} />
     {employee && history(employee)}
-    {creating && isAdmin && <React.Suspense fallback="…"><Users technicianEmployees={technicians} onTechnicianClose={async (created, accountId, employeeId) => {
+    {creating && isAdmin && <React.Suspense fallback="…"><Users technicianEmployees={available} onTechnicianClose={(created) => {
       create(false);
-      if (created && accountId && employeeId) await run('assign', { account: accountId, employee: employeeId, mode: 'link' });
       if (created) void run().then(() => open(true));
     }} /></React.Suspense>}
   </>;

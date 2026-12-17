@@ -57,6 +57,13 @@ try {
   assert.equal((await query("select policyname from pg_policies where schemaname='public' and tablename='app_users' and policyname='field_isolation'")).length,1);
   for (const [id,role] of [[tech,'technician'],[second,'technician'],[foreign,'technician'],[admin,'admin'],[manager,'manager'],[engineer,'manager']])
     await query("insert into app_users values($1,$2,$3,'active','Test',null)",id,id===foreign?other:company,role);
+  await db.exec(`
+    alter table app_users add column email text;
+    create table auth.users(id uuid primary key,email text,raw_app_meta_data jsonb,banned_until timestamptz);
+    insert into auth.users(id) select id from app_users;
+  `);
+  await db.exec(migration('20261217161434_technician_account_binding'));
+  await db.exec('create trigger managed_profile_sync after insert or update of raw_app_meta_data on auth.users for each row execute function user_access_private.apply_profile_change()');
   await query("insert into projects values(gen_random_uuid(),$1,'secret project'),(gen_random_uuid(),$2,'foreign project')",company,other);
   await db.exec('set role authenticated');
   await login(tech);
@@ -69,6 +76,30 @@ try {
   await db.exec('reset role');
   const seed = (collection,id,data,tenant=company) => query('insert into jilco_realtime_data values($1,$2,$3,$4,now())',tenant,'jilco_'+collection,id,JSON.stringify(data));
   for(const id of ['A','B']) await seed('hr_employees',id,{status:'active',role:'technician',salary:6000});
+  const account=uuid();
+  const create = (id,employee) => query('insert into auth.users(id,raw_app_meta_data) values($1,$2)',id,
+    JSON.stringify({managed_profile:{employee,role:'technician',actor:admin,status:'active',name:'Test'}}));
+  await assert.rejects(create(account));
+  await assert.rejects(create(account,'missing'));
+  await create(account,'A');
+  const duplicate=uuid();
+  await assert.rejects(create(duplicate,'A'), e=>e.code==='23505');
+  assert.deepEqual(await query('select id from auth.users where id=$1',duplicate),[]);
+  assert.deepEqual(await query('select id from app_users where id=$1',duplicate),[]);
+  await db.exec('set role authenticated');
+  await login(admin);
+  const manage=(mode,employee)=>work('assign',{account,mode,employee});
+  await manage('disable');
+  assert.equal((await work()).users.find(u=>u.id===account).status,'inactive');
+  await login(account);
+  await assert.rejects(work());
+  await login(admin);
+  await work('assign',{account:tech,employee:'A'});
+  await assert.rejects(manage('activate','A'));
+  await manage('activate','B');
+  await manage('remove');
+  await db.exec('reset role');
+  assert.equal((await query('select banned_until>now() banned from auth.users where id=$1',account))[0].banned,true);
   const visit = {contractId:'contract',status:'pending',technicianId:'A',assetId:'lift',laborCost:900,partsUsed:[{price:30}]};
   await seed('maintenance_contracts','contract',{location:'Site',amount:4500,customerId:'client'});
   await seed('maintenance_assets','lift',{customerId:'client',contractId:'contract'});
