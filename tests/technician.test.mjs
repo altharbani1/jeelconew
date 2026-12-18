@@ -375,5 +375,9 @@ try {
   assert.deepEqual(await signals(),[]);
   await assert.rejects(work());
   assert.deepEqual(await query('select * from storage.objects'),[]);
+  await db.exec('reset role');
+  await db.exec(readFileSync(new URL('../docs/maintenance-dispatch-rollback.sql', import.meta.url),'utf8'));
+  assert.equal((await query("select to_regclass('public.maintenance_invalidation') as table_name"))[0].table_name,null);
+  assert.equal((await query("select data from jilco_realtime_data where record_id='fault'"))[0].data.status,'closed');
   console.log('Field workflow and isolation passed');
 } finally { await db.close(); }
