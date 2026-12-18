@@ -1,5 +1,5 @@
 import { CalendarPlus, Plus, Printer, Search, Share2 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { MaintenanceTicket, TicketPriority, TicketStatus } from '../types';
 
 export const ticketStatusLabels: Record<TicketStatus, string> = {
@@ -41,6 +41,8 @@ export function MaintenanceTicketQueue({ initialQueue = 'active', tickets, custo
     const [query, setQuery] = useState('');
     const [priority, setPriority] = useState('all');
     const [status, setStatus] = useState('all');
+    const [limit, setLimit] = useState(40);
+    useEffect(() => setLimit(40), [query, queue, priority, status]);
     const [feedback, setFeedback] = useState('');
     const [deleting, setDeleting] = useState<string>();
     const [viewing, setViewing] = useState<MaintenanceTicket>();
@@ -92,7 +94,7 @@ export function MaintenanceTicketQueue({ initialQueue = 'active', tickets, custo
             <p role="status" className="text-sm text-slate-600">{rows.length} تذكرة</p>
             {rows.length === 0 && <p className="rounded-xl border border-dashed bg-white p-8 text-center text-slate-700">{tickets.length === 0 ? 'لا توجد بلاغات مسجلة.' : 'لا توجد تذاكر تطابق التصفية.'}</p>}
             <ul className="grid gap-3 lg:grid-cols-2">
-                {rows.map(ticket => {
+                {rows.slice(0,limit).map(ticket => {
                     const urgency = priorities[ticket.priority] ?? priorities.medium;
                     return <li key={ticket.id} className="flex min-w-0 flex-col gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
                         <div className="flex flex-wrap items-center justify-between gap-2"><span dir="ltr" className="break-all font-mono text-sm font-bold text-jilco-900">{ticket.number}</span><div className="flex flex-wrap gap-2"><span className={`rounded px-2 py-1 text-xs font-bold ${urgency.style}`}>{urgency.label}</span><span className="rounded bg-slate-100 px-2 py-1 text-xs font-bold text-slate-800">{ticketStatusLabels[ticket.status] || ticket.status}</span></div></div>
@@ -111,6 +113,7 @@ export function MaintenanceTicketQueue({ initialQueue = 'active', tickets, custo
                     </li>;
                 })}
             </ul>
+            {rows.length > limit && <button type="button" className={actionClass} onClick={() => setLimit(n => n+40)}>عرض المزيد من التذاكر</button>}
             {viewing && <div role="presentation" className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-3" onMouseDown={event => { if (event.target === event.currentTarget) setViewing(undefined); }}>
                 <section role="dialog" aria-modal="true" aria-labelledby="ticket-readonly-title" dir="rtl" className="max-h-[90dvh] w-full max-w-2xl overflow-y-auto rounded-xl bg-white p-5 shadow-xl">
                     <header className="mb-4 flex items-center justify-between gap-3"><h2 id="ticket-readonly-title" className="text-lg font-black">تفاصيل التذكرة {viewing.number}</h2><button type="button" className={actionClass} onClick={() => setViewing(undefined)}>إغلاق</button></header>

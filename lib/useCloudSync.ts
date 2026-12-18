@@ -9,12 +9,29 @@ interface SyncModule {
 type SyncStatus = 'idle' | 'syncing' | 'synced' | 'error';
 
 const getLocalCacheKey = (collection: string, cacheScope?: string) =>
-    cacheScope ? `${collection}::${cacheScope}` : null;
+    cacheScope && !collection.startsWith('jilco_maintenance_') ? `${collection}::${cacheScope}` : null;
+
+function mergeChanges(records: any[], changes: Map<string, any>) {
+    if (!changes.size) return records;
+    const pending = new Map(changes);
+    const next = [];
+    for (const row of records) {
+        if (!pending.has(row.id)) next.push(row);
+        else {
+            const value = pending.get(row.id);
+            if (value) next.push(value);
+            pending.delete(row.id);
+        }
+    }
+    return [...Array.from(pending.values()).filter(Boolean), ...next];
+}
 
 export const useCloudSync = (modules: SyncModule[], cacheScope?: string) => {
     const [syncStatus, setSyncStatus] = useState<SyncStatus>('idle');
     const currentScope = useRef(cacheScope);
     currentScope.current = cacheScope;
+    // Keep realtime changes that arrive while a paged snapshot is in flight.
+    const snapshots = useRef(new Map<string, Map<string, any>>());
     const loadVersion = useRef(0);
 
     // ✅ useRef لتجنب stale closure — يضمن وصول saveRecord/deleteRecord لأحدث stateSetters
@@ -43,7 +60,14 @@ export const useCloudSync = (modules: SyncModule[], cacheScope?: string) => {
                 if (disposed || currentScope.current !== cacheScope) return;
                 setSyncStatus('syncing');
 
-                if (payload.eventType === 'INSERT' || payload.eventType === 'UPDATE') {
+                if (collection.startsWith('jilco_maintenance_')) {
+                    const row = payload.eventType === 'DELETE' ? payload.old : payload.new;
+                    if (row?.record_id) {
+                        const value = payload.eventType === 'DELETE' ? null : row.data;
+                        snapshots.current.get(collection)?.set(row.record_id, value);
+                        stateSetter(prev => mergeChanges(prev, new Map([[row.record_id, value]])));
+                    }
+                } else if (payload.eventType === 'INSERT' || payload.eventType === 'UPDATE') {
                     const updatedRecord = payload.new;
                     stateSetter((prev: any[]) => {
                         const exists = prev.find(q => (q.id || q.number) === updatedRecord.record_id);
@@ -65,6 +89,7 @@ export const useCloudSync = (modules: SyncModule[], cacheScope?: string) => {
         window.addEventListener('subcontract-data-changed', refreshSubcontractCosts);
         return () => {
             disposed = true;
+            snapshots.current.clear();
             loadVersion.current += 1;
             unsubscribes.forEach(unsub => unsub());
             window.removeEventListener('subcontract-data-changed', refreshSubcontractCosts);
@@ -77,6 +102,8 @@ export const useCloudSync = (modules: SyncModule[], cacheScope?: string) => {
         const isCurrent = () => currentScope.current === cacheScope && version === loadVersion.current;
         setSyncStatus('syncing');
         try {
+            const maintenanceCompany = mods.some(m => m.collection.startsWith('jilco_maintenance_'))
+                ? cloudService.getCurrentCompanyId() : undefined;
             await Promise.all(mods.map(async ({ collection, stateSetter }) => {
                 // 1. محلي أولاً للسرعة
                 const localKey = getLocalCacheKey(collection, cacheScope);
@@ -92,6 +119,21 @@ export const useCloudSync = (modules: SyncModule[], cacheScope?: string) => {
                 }
 
                 // 2. السحابة
+                if (collection.startsWith('jilco_maintenance_')) {
+                    const changes = new Map<string, any>();
+                    snapshots.current.set(collection, changes);
+                    try {
+                        const rows = await cloudService.loadCollection(collection, undefined, maintenanceCompany);
+                        if (isCurrent()) {
+                            const records = rows.map(row => row.data);
+                            stateSetter(mergeChanges(collection === 'jilco_maintenance_visits'
+                                ? records : sortNewestFirst(records), changes));
+                        }
+                    } finally {
+                        if (snapshots.current.get(collection) === changes) snapshots.current.delete(collection);
+                    }
+                    return;
+                }
                 const cloudData = await cloudService.loadCollection(collection);
                 if (!isCurrent()) return;
                 if (cloudData && cloudData.length > 0) {
@@ -196,6 +238,7 @@ export const useCloudSync = (modules: SyncModule[], cacheScope?: string) => {
                         ? records.map(record => matchesRecordId(record, collection, id) ? data : record)
                         : [data, ...records]
                 );
+                snapshots.current.get(collection)?.set(id, data);
                 mod?.stateSetter(apply);
                 try {
                     const key = getLocalCacheKey(collection, cacheScope);
@@ -308,7 +351,9 @@ export const useCloudSync = (modules: SyncModule[], cacheScope?: string) => {
             }
 
             const localKey = getLocalCacheKey(collection, cacheScope);
-            if (collection === 'jilco_receipts_archive' || collection.startsWith('jilco_maintenance_')) {
+            if (collection.startsWith('jilco_maintenance_')) {
+                snapshots.current.get(collection)?.set(id, null);
+            } else if (collection === 'jilco_receipts_archive') {
                 try {
                     if (!localKey) return true;
                     const localArr = JSON.parse(localStorage.getItem(localKey) || '[]');
@@ -354,6 +399,19 @@ export const useCloudSync = (modules: SyncModule[], cacheScope?: string) => {
         deleteRecord,
         voidInvoiceRecord,
         reserveInvoiceNumber: (year: number) => cloudService.reserveInvoiceNumber(year),
+        refreshMaintenance: async (ids: string[]) => {
+            if (!cacheScope || currentScope.current !== cacheScope) return;
+            const rows = await cloudService.maintenanceChanges(ids);
+            if (currentScope.current !== cacheScope) return;
+            for (const { collection, stateSetter } of modulesRef.current) {
+                const changes = new Map<string, any>();
+                for (const row of rows) if (row.collection === collection) {
+                    changes.set(row.record_id, row.data);
+                    snapshots.current.get(collection)?.set(row.record_id, row.data);
+                }
+                if (changes.size) stateSetter(prev => mergeChanges(prev, changes));
+            }
+        },
         loadAll: () => loadAllInternal(modulesRef.current)
     };
 };

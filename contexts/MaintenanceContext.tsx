@@ -76,7 +76,7 @@ export const MaintenanceProvider: React.FC<{ children: ReactNode }> = ({ childre
     const setNormalizedVisits: React.Dispatch<React.SetStateAction<any[]>> = action => {
         setVisits(previous => {
             const next = typeof action === 'function' ? action(previous) : action;
-            return next.map(normalizeVisit);
+            return next.map(row => row.visitType && row.workOrderStatus && row.plannedDurationMinutes && row.priority ? row : normalizeVisit(row));
         });
     };
     const { user: cloudUser } = useSupabaseAuth();
@@ -88,7 +88,7 @@ export const MaintenanceProvider: React.FC<{ children: ReactNode }> = ({ childre
         { collection: 'jilco_maintenance_part_usages', stateSetter: setPartUsages as React.Dispatch<React.SetStateAction<any[]>> },
         { collection: 'jilco_maintenance_visits', stateSetter: setNormalizedVisits }
     ];
-    const { syncStatus, saveRecord, deleteRecord, loadAll } = useCloudSync(modules, cloudUser?.id);
+    const { syncStatus, saveRecord, deleteRecord, loadAll, refreshMaintenance } = useCloudSync(modules, cloudUser?.id);
     const workRequests = useRef(new Map<string, { fingerprint: string; id: string }>());
 
     const saveLinkedWork = async (kind: 'ticket' | 'visit', record: MaintenanceTicket | MaintenanceVisit, expectedLink?: string) => {
@@ -100,7 +100,13 @@ export const MaintenanceProvider: React.FC<{ children: ReactNode }> = ({ childre
         workRequests.current.set(key, request);
         await cloudService.saveMaintenanceWorkLink(kind, record, expectedLink || null, request.id);
         workRequests.current.delete(key);
-        await loadAll();
+        const link = kind === 'ticket' ? (record as MaintenanceTicket).visitId : (record as MaintenanceVisit).ticketId;
+        try {
+            await refreshMaintenance([record.id, expectedLink, link, 'TKE-LINK-' + request.id].filter(Boolean));
+        } catch {
+            // The transaction committed. A failed refresh must not trigger a duplicate write.
+            await loadAll();
+        }
     };
 
     const saveLinkedTicket = (ticket: MaintenanceTicket) => saveLinkedWork(

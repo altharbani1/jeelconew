@@ -27,6 +27,8 @@ export function MaintenanceAssetRegister({ assets, customers, contracts, tickets
     const [selectedId, setSelectedId] = useState(selectedAssetId || '');
     const [query, setQuery] = useState('');
     const [filter, setFilter] = useState<'all' | MaintenanceAsset['status']>('all');
+    const [limit, setLimit] = useState(36);
+    useEffect(() => setLimit(36), [filter, query]);
     const [editor, setEditor] = useState<{ id: string; createdAt: string; _revision?: string } | null>(null);
     const [draft, setDraft] = useState(blankDraft);
     const [saving, setSaving] = useState(false);
@@ -240,7 +242,7 @@ export function MaintenanceAssetRegister({ assets, customers, contracts, tickets
                         <button type="button" className={secondary} onClick={() => { setQuery(''); setFilter('all'); }}>عرض الكل</button>
                     </div>}
                     {visibleAssets.length ? <ul className="grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(min(100%,19rem),1fr))]">
-                        {visibleAssets.map(asset => <li key={asset.id} className="min-w-0">
+                        {visibleAssets.slice(0, limit).map(asset => <li key={asset.id} className="min-w-0">
                             <button type="button" onClick={() => { setSelectedId(asset.id); setNotice(''); }}
                                 className="flex h-full w-full flex-col gap-4 rounded-2xl border border-slate-200 bg-white p-5 text-start shadow-sm transition hover:border-jilco-600 hover:shadow-md focus-visible:outline-jilco-700">
                                 <span className="flex w-full items-center gap-3">
@@ -265,6 +267,7 @@ export function MaintenanceAssetRegister({ assets, customers, contracts, tickets
                         <Building2 className="mx-auto mb-3 text-slate-400" size={32} />
                         {assets.length ? 'لا توجد نتائج مطابقة.' : 'لم يُضف أي مصعد إلى السجل بعد.'}
                     </div>}
+                    {visibleAssets.length > limit && <button className={secondary} type="button" onClick={() => setLimit(n => n+36)}>عرض المزيد من المصاعد</button>}
                 </div>
             )}
         </section>

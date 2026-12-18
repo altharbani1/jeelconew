@@ -100,6 +100,8 @@ export function ReviewPanel({ technicians, reportStaff = technicians, logo, stat
   const {data,busy,error,run} = state;
   const [selected,select] = useState('');
   const reports = data?.reports.filter(row => !employee || row.employee === employee) ?? [];
+  const linkedEmployees = new Set(data?.users?.filter(u => u.role === 'technician' && u.status === 'active').map(u => u.employee));
+  const available = technicians.filter(t => !linkedEmployees.has(t.id));
   const report = reports.find(r => r.id === selected);
   return <details ref={panel} className="bg-white rounded-xl p-4 mb-4" onToggle={e => {
     if (e.currentTarget.open && !data && !busy) void run();
@@ -111,8 +113,8 @@ export function ReviewPanel({ technicians, reportStaff = technicians, logo, stat
       {data?.users && <details ref={links}><summary>ربط الفنيين وتعيين المهندسين</summary>
         {data.users.map(u => u.role === 'technician'
           ? <React.Fragment key={[u.id,u.status,u.employee].join(":")}><TechnicianAccount user={u} run={run}
-              choices={technicians.filter(t => !data.users?.some(other => other.id !== u.id &&
-                other.role === 'technician' && other.status === 'active' && other.employee === t.id))} /></React.Fragment>
+              choices={u.employee && u.status === 'active'
+                ? technicians.filter(t => t.id === u.employee || !linkedEmployees.has(t.id)) : available} /></React.Fragment>
           : u.status !== 'inactive' && <div key={u.id} className="flex flex-wrap items-center gap-2 my-2">
             <span>{u.name} · {u.role}</span>
             <button className={control} onClick={() => run('assign',{account:u.id,mode:u.linked?'remove':'engineer'})}>

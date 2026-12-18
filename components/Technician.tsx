@@ -1,6 +1,7 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Building2, CalendarDays, CheckCheck, ChevronRight, CircleAlert, ClipboardList,
   Clock3, Flag, Globe2, Inbox, LogOut, MapPin, RefreshCw, Search, SlidersHorizontal, ArrowUpDown, Wrench } from 'lucide-react';
+import { supabase } from '../services/supabaseClient';
 import { useSupabaseAuth } from '../contexts/SupabaseAuthContext';
 import { fieldText, fieldWork, type Job, type Work } from '../lib/fieldWork';
 import { appointment, jobNumber, locales, priorities, priorityLabel, stages, statusLabel } from '../lib/fieldLabels';
@@ -39,6 +40,7 @@ const labels = {
   project: ['المشروع غير محدد','Project unavailable','منصوبہ نامعلوم'],
   lift: ['المصعد غير محدد','Lift unavailable','لفٹ نامعلوم'],
   details: ['عرض التفاصيل','View details','تفصیلات دیکھیں'],
+  more: ['عرض المزيد','Show more','مزید دکھائیں'],
   lost: ['لم يعد العمل متاحاً لك','This job is no longer available','یہ کام اب دستیاب نہیں'],
 };
 type Translate = (key: keyof typeof labels) => string;
@@ -49,7 +51,7 @@ function overdue(job: Job, now: string) {
   return job.date.slice(0,10)+'T'+(job.time?.match(/^\d\d:\d\d/)?.[0] || '23:59') < now;
 }
 
-function Card({job, late, t, lang, open}: {job: Job; late:boolean; t: Translate; lang:number; open:()=>void}) {
+function Card({job, late, t, lang, open, busy}: {busy:boolean; job: Job; late:boolean; t: Translate; lang:number; open:()=>void}) {
   const Icon = job.visit ? CalendarDays : Wrench;
   return <article className="tech-card">
     <div className="flex items-center justify-between gap-2 flex-wrap text-sm font-bold">
@@ -70,7 +72,7 @@ function Card({job, late, t, lang, open}: {job: Job; late:boolean; t: Translate;
       <div className={'text-sm font-bold flex items-center gap-1 '+(late?'text-red-700':'text-slate-700')}>
         <Clock3 size={16}/><span>{appointment(job,lang)}{late && ' · '+t('late')}</span>
       </div>
-      <button className="tech-primary" onClick={open}>{t('details')}<ChevronRight size={16} className="rtl:rotate-180"/></button>
+      <button className="tech-primary" disabled={busy} onClick={open}>{t('details')}<ChevronRight size={16} className="rtl:rotate-180"/></button>
     </footer>
   </article>;
 }
@@ -90,27 +92,45 @@ export default function Technician() {
   const [type,setType] = useState('');
   const [priority,setPriority] = useState('');
   const [filters,expand] = useState(false);
-  const request = useRef(0);
+  const [limit,setLimit] = useState(24);
+  const pending = useRef<Promise<void> | null>(null);
+  const revision = useRef<string | undefined>(undefined);
+  const checking = useRef(false);
+  const lastRefresh = useRef(0);
+  useEffect(()=>setLimit(24),[query,status,type,priority]);
   const scroll = useRef(0);
   function back() {
     select('');
     requestAnimationFrame(()=>window.scrollTo(0,scroll.current));
   }
-  async function reload(sent=false) {
-    const id=++request.current;
+  function failure(error: unknown) {
+    if (error && typeof error==='object' && 'code' in error &&
+        ['42501','PGRST301','PGRST303','P0002'].includes(String(error.code))) {
+      setWork(undefined);
+      revision.current=undefined;
+      select('');
+    }
+    notify('error');
+  }
+  function reload(sent=false):Promise<void> {
+    if (pending.current) return pending.current;
     setBusy(true);
     notify(sent?'sent':undefined);
     if (sent) back();
-    try {
-      const result=await fieldWork();
-      if (id!==request.current) return;
+    pending.current=fieldWork().then(result=>{
+      revision.current=(result as Work & {revision?:string}).revision;
+      lastRefresh.current=Date.now();
       setWork(result);
       sync(new Date());
       if (!sent && selected && !result.jobs.some(j=>keyOf(j)===selected)) { back(); notify('lost'); }
-    } catch (error) {
-      if (id===request.current) notify('error');
+    }).catch(error=>{
+      failure(error);
       if (selected && !sent) throw error;
-    } finally { if (id===request.current) setBusy(false); }
+    }).finally(()=>{
+      pending.current=null;
+      setBusy(false);
+    });
+    return pending.current;
   }
   useEffect(()=>{
     void reload();
@@ -120,24 +140,75 @@ export default function Technician() {
     return ()=>{ window.removeEventListener('online',connect); window.removeEventListener('offline',connect); };
   },[]);
   useEffect(()=>{
+    // Never replace an inspection while the technician is editing or uploading.
     if (selected) return;
-    const refresh = () => {
-      if (navigator.onLine && !document.hidden) void reload();
+    let disposed=false;
+    const visible=()=>navigator.onLine && !document.hidden;
+    const refresh=()=>{
+      if (visible() && Date.now()-lastRefresh.current>750) void reload();
     };
+    const check=async()=>{
+      if (!visible() || pending.current || checking.current) return;
+      if (!revision.current) return refresh();
+      checking.current=true;
+      const before=revision.current;
+      try {
+        const result=await fieldWork('changes') as Work & {revision?:string};
+        if (!disposed && !pending.current && before===revision.current) {
+          if (result.revision!==before) await reload();
+          else notify(previous=>previous==='error'?undefined:previous);
+        }
+      } catch (error) {
+        if (!disposed && !pending.current) failure(error);
+      } finally {checking.current=false;}
+    };
+    refresh();
+    // Realtime carries no work data. Re-read only the authenticated user's queue.
+    let wake: number | undefined;
+    const signal = () => {
+      window.clearTimeout(wake);
+      wake = window.setTimeout(() => {
+        if (disposed || !visible()) return;
+        if (pending.current || checking.current) { signal(); return; }
+        void check();
+      },250);
+    };
+    const channel = user?.id ? supabase.channel('dispatch-'+user.id)
+      .on('postgres_changes',{ event:'*', schema:'public', table:'maintenance_invalidation',
+        filter:'account=eq.'+user.id },signal)
+      .subscribe(status => { if (status === 'SUBSCRIBED') signal(); }) : undefined;
+    const timer=window.setInterval(check,10000);
     window.addEventListener('online',refresh);
+    window.addEventListener('focus',refresh);
     document.addEventListener('visibilitychange',refresh);
     return ()=>{
+      disposed=true;
+      window.clearTimeout(wake);
+      if (channel) void supabase.removeChannel(channel);
+      window.clearInterval(timer);
       window.removeEventListener('online',refresh);
+      window.removeEventListener('focus',refresh);
       document.removeEventListener('visibilitychange',refresh);
     };
-  },[selected]);
-  const jobs=work?.jobs ?? [];
-  const active=jobs.find(j=>keyOf(j)===selected);
+  },[selected,user?.id]);
+  const jobs=useMemo(()=>work?.jobs ?? [],[work]);
+  const active=selected?jobs.find(j=>keyOf(j)===selected):undefined;
   const now=new Date().toLocaleString('sv-SE',{timeZone:'Asia/Riyadh'}).slice(0,16).replace(' ','T');
-  const matches=(j: Job, value:string) => !value || value==='all' || (value==='late'?overdue(j,now):j.status===value);
-  const visible=jobs.filter(j=>matches(j,status) && (!type || type===(j.visit?'visit':'ticket')) &&
-    (!priority || priority===j.priority) && [j.customer,j.number,j.project,j.location,j.building,j.asset,j.assetNumber,j.description]
-      .join(' ').toLowerCase().includes(query.trim().toLowerCase()));
+  const totals=useMemo(()=>{
+    const counts={all:jobs.length,assigned:0,in_progress:0,late:0,completed:0};
+    for (const job of jobs) {
+      if (job.status==='assigned'||job.status==='in_progress'||job.status==='completed') counts[job.status]++;
+      if (overdue(job,now)) counts.late++;
+    }
+    return counts;
+  },[jobs,now]);
+  const visible=useMemo(()=>{
+    const needle=query.trim().toLowerCase();
+    return jobs.filter(j=>(!status || (status==='late'?overdue(j,now):j.status===status)) &&
+      (!type || type===(j.visit?'visit':'ticket')) && (!priority || priority===j.priority) &&
+      (!needle || [j.customer,j.number,j.project,j.location,j.building,j.asset,j.assetNumber,j.description]
+        .join(' ').toLowerCase().includes(needle)));
+  },[jobs,status,now,type,priority,query]);
   const filterCount=[status,type,priority].filter(Boolean).length;
   const languageCode=['ar','en','ur'][language];
   const logo=work?.logo;
@@ -172,7 +243,7 @@ export default function Technician() {
         </section>
         {work && <div className="tech-stats">
           {stats.map(([value,Icon])=><button key={value} aria-pressed={(status||'all')===value} onClick={()=>setStatus(value==='all'||status===value?'':value)}>
-            <strong><Icon size={16}/>{jobs.filter(j=>matches(j,value)).length}</strong>{t(value)}
+            <strong><Icon size={16}/>{totals[value]}</strong>{t(value)}
           </button>)}
         </div>}
         {busy && !work && <div role="status" className="animate-pulse py-5 space-y-3">{t('loading')}<div className="bg-slate-200 rounded-xl h-24"/><div className="bg-white rounded-xl h-56"/></div>}
@@ -194,9 +265,11 @@ export default function Technician() {
             {(filterCount>0||query) && <button className="px-2 text-teal-800 font-bold text-sm" onClick={()=>{search('');setStatus('');setType('');setPriority('');}}>{t('clear')}</button>}
           </div>
           <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-            {visible.map(job=><React.Fragment key={keyOf(job)}><Card job={job} lang={language} t={t} late={overdue(job,now)}
+            {visible.slice(0,limit).map(job=><React.Fragment key={keyOf(job)}><Card busy={busy} job={job} lang={language} t={t} late={overdue(job,now)}
               open={()=>{scroll.current=window.scrollY;notify(undefined);select(keyOf(job));window.scrollTo(0,0);}}/></React.Fragment>)}
           </div>
+          {visible.length>limit && <button className="block mx-auto my-4 px-5 py-3 rounded-xl bg-teal-800 text-white font-bold"
+            onClick={()=>setLimit(n=>n+24)}>{t('more')} ({limit}/{visible.length})</button>}
         </>}
         {work && !visible.length && <div role="status" className="text-center py-14 font-bold text-slate-600"><Inbox className="mx-auto mb-3" size={36}/>{t(!work.linked?'link':jobs.length?'none':'empty')}</div>}
       </>}

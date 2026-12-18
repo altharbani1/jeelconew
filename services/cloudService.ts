@@ -142,6 +142,7 @@ const getBackupKey = (username?: string) =>
   username ? `backup_${username}` : 'backup_default';
 
 export const cloudService = {
+  getCurrentCompanyId,
 
   async loadCompanyConfig() {
     const companyId = await getCurrentCompanyId();
@@ -175,6 +176,21 @@ export const cloudService = {
       console.error('Company config save failed:', error);
       return false;
     }
+  },
+
+  async dispatchStaff(): Promise<string[]> {
+    const { data, error } = await supabase.rpc('maintenance_dispatch_staff');
+    if (error || !Array.isArray(data)) throw new Error('تعذر التحقق من حسابات الفنيين');
+    return data;
+  },
+
+  async maintenanceChanges(ids: string[]) {
+    const { data, error } = await supabase.from('jilco_realtime_data')
+      .select('collection,record_id,data').eq('company_id', await getCurrentCompanyId())
+      .in('collection', ['jilco_maintenance_tickets', 'jilco_maintenance_visits', 'jilco_maintenance_ticket_events'])
+      .in('record_id', ids);
+    if (error) throw error;
+    return data;
   },
 
   async saveMaintenanceWorkLink(kind: 'ticket' | 'visit', record: unknown, expectedLink: string | null, requestId: string): Promise<void> {
@@ -473,7 +489,7 @@ export const cloudService = {
   },
 
   // 10. تحميل مجموعة كاملة (مثل: جميع عروض الأسعار)
-  async loadCollection(collection: string, quoteLegacyId?: string) {
+  async loadCollection(collection: string, quoteLegacyId?: string, maintenanceCompany?: Promise<string>) {
     try {
       if (collection === 'jilco_customers') {
         const { data, error } = await supabase.from('customers').select('*');
@@ -614,6 +630,24 @@ export const cloudService = {
           const { data, error } = await supabase.from(cfg.table).select('*');
           if (error) throw error;
           return (data || []).map((row: any) => ({ record_id: row.legacy_id || row.id, data: cfg.mapFn(row) }));
+      }
+
+      if (collection.startsWith('jilco_maintenance_')) {
+        const company = await (maintenanceCompany ?? getCurrentCompanyId());
+        const rows = [];
+        let cursor: string | undefined;
+        // Keyset paging avoids offset scans and also works with lower PostgREST caps.
+        for (;;) {
+          let page = supabase.from('jilco_realtime_data').select('record_id,data', cursor === undefined ? { count: 'exact' } : {})
+            .eq('company_id', company).eq('collection', collection).order('record_id').limit(1000);
+          if (cursor !== undefined) page = page.gt('record_id', cursor);
+          const { data, error, count } = await page;
+          if (error) throw error;
+          if (!data.length) return rows;
+          rows.push(...data);
+          if (count != null && rows.length >= count) return rows;
+          cursor = data[data.length - 1].record_id;
+        }
       }
 
       let query = supabase

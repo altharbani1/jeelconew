@@ -49,12 +49,14 @@ function Photo({label, name}: {label:string; name:string}) {
 function Inspection({job,t,language,done}: {job:Job;t:Translate;language:number;done:()=>Promise<void>}) {
   const report = job.report!;
   const canvas = useRef<HTMLCanvasElement>(null);
+  // Reuse confirmed uploads only for this inspection and this exact set of photos/signature.
+  const upload = useRef<{folder:string; sent:Set<string>} | null>(null);
   const [signed,setSigned] = useState(false);
   const [answers,setAnswers] = useState<Answer[]>(()=>report.items.map((_,i)=>report.answers?.[i] ?? { result:'', notes:'', measure:'' }));
   const [busy,setBusy] = useState(false);
   const [message,setMessage] = useState('');
   const [condition,setCondition] = useState<string>(report.condition || '');
-  const critical = answers.some(x=>x.result==='critical');
+  const critical = report.critical || answers.some(x=>x.result==='critical');
   const choices = conditions(t);
   const results = {
     pass:t('سليم','Pass','درست'),
@@ -75,16 +77,26 @@ function Inspection({job,t,language,done}: {job:Job;t:Translate;language:number;
     setMessage('');
     let failure = t('تعذرت قراءة الصور. اختر صوراً صالحة.','Choose valid image files.','درست تصاویر منتخب کریں۔');
     try {
-      const evidence = crypto.randomUUID();
+      const batch = upload.current ??= {folder:crypto.randomUUID(),sent:new Set<string>()};
+      const evidence=batch.folder;
       const files = {
-        'before.jpg': await photograph(fields.get('before') as File),
-        'photo.jpg': await photograph(fields.get('after') as File),
-        'signature.png': await encode(canvas.current!)
+        'before.jpg': () => photograph(fields.get('before') as File),
+        'photo.jpg': () => photograph(fields.get('after') as File),
+        'signature.png': () => encode(canvas.current!)
       };
-      failure = t('تعذر رفع المرفقات. تحقق من الاتصال وأعد المحاولة.','Upload failed. Check your connection and retry.','اپ لوڈ ناکام ہوا۔ کنکشن چیک کر کے دوبارہ کوشش کریں۔');
-      for (const [name,blob] of Object.entries(files)) {
+      const decodeFailure=failure;
+      for (const [name,encodeFile] of Object.entries(files)) {
+        if (batch.sent.has(name)) continue;
+        failure=decodeFailure;
+        const blob=await encodeFile();
+        failure = t('تعذر رفع المرفقات. تحقق من الاتصال وأعد المحاولة.','Upload failed. Check your connection and retry.','اپ لوڈ ناکام ہوا۔ کنکشن چیک کر کے دوبارہ کوشش کریں۔');
         const {error} = await proof().upload(report.id+'/'+evidence+'/'+name,blob);
-        if (error) throw error;
+        if (error) {
+          // A lost success response can make retrying this path conflict. Never overwrite proof.
+          if ('statusCode' in error && String(error.statusCode)==='409') upload.current=null;
+          throw error;
+        }
+        batch.sent.add(name);
       }
       failure = t('تعذر إرسال التقرير. تحقق من الإسناد والحقول المطلوبة.','Submission failed. Check assignment and required fields.','رپورٹ جمع نہیں ہوئی۔ تفویض اور مطلوبہ معلومات چیک کریں۔');
       await fieldWork('finish',{visit:job.id,ticket:!job.visit,id:report.id,answers,evidence,
@@ -109,6 +121,7 @@ function Inspection({job,t,language,done}: {job:Job;t:Translate;language:number;
       ctx.beginPath();
       ctx.moveTo(x,y);
     } else if (el.hasPointerCapture(e.pointerId)) {
+      upload.current=null;
       ctx.lineWidth=3;
       ctx.lineTo(x,y);
       ctx.stroke();
@@ -118,7 +131,9 @@ function Inspection({job,t,language,done}: {job:Job;t:Translate;language:number;
 
   const count=answers.filter(x=>x.result).length;
   const signature=t('توقيع العميل','Customer signature','صارف کے دستخط');
-  return <form onSubmit={submit}>
+  return <form onSubmit={submit} onChange={event=>{
+    if (event.target instanceof HTMLInputElement && event.target.type==='file') upload.current=null;
+  }}>
     <fieldset disabled={busy} className="space-y-4 min-w-0">
       <section className={card}>
         <div className="flex justify-between gap-2 font-bold">
