@@ -91,8 +91,8 @@ const MainApp: React.FC = () => {
         {currentView === 'quotes' && <QuoteModule />}
         {currentView === 'invoices' && <InvoiceModule />}
         {currentView === 'claims' && <FinancialClaimModule />}
-        {currentView === 'receipts' && <ReceiptModule />}
-        {currentView === 'expenses' && <ExpenseModule />}
+        {currentView === 'receipts' && <ReceiptModule onSwitchVoucher={kind => setCurrentView(kind === 'receipt' ? 'receipts' : 'expenses')} />}
+        {currentView === 'expenses' && <ExpenseModule onSwitchVoucher={kind => setCurrentView(kind === 'receipt' ? 'receipts' : 'expenses')} />}
         {currentView === 'contracts' && <ContractModule />}
         {currentView === 'projects' && <ProjectModule />}
         {currentView === 'purchases' && <PurchaseModule />}

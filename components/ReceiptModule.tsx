@@ -10,7 +10,7 @@ import { useSales } from '../contexts/SalesContext.tsx';
 import { useMaintenance } from '../contexts/MaintenanceContext.tsx';
 import { getSalesInvoiceTotal } from '../lib/financialCalculations';
 import { amountInArabicWords } from '../lib/invoiceCalculations.mjs';
-import { VoucherPrint, VoucherSaveNotice, voucherInputClass, voucherLabelClass, voucherSectionClass } from './VoucherPrint.tsx';
+import { VoucherPrint, VoucherSaveNotice, VoucherPage, VoucherTabs, VoucherStats, VoucherBadge, paymentMethodLabels, voucherInputClass, voucherLabelClass, voucherSectionClass, voucherSectionTitleClass, voucherBtnClass, voucherBtnPrimaryClass, voucherBtnNavyClass, voucherIconBtnClass, voucherThClass, voucherTdClass } from './VoucherPrint.tsx';
 
 const INITIAL_CONFIG: CompanyConfig = {
   taxNumber: '',
@@ -24,7 +24,7 @@ const INITIAL_CONFIG: CompanyConfig = {
     bankAccounts: []
 };
 
-export const ReceiptModule: React.FC<{ initialView?: 'list' | 'editor' | 'statement' }> = ({ initialView = 'list' }) => {
+export const ReceiptModule: React.FC<{ initialView?: 'list' | 'editor' | 'statement'; onSwitchVoucher?: (kind: 'receipt' | 'payment') => void }> = ({ initialView = 'list', onSwitchVoucher }) => {
     const { config: companyConfig } = useData();
     const { currentUser } = useAuth();
     const {
@@ -38,6 +38,7 @@ export const ReceiptModule: React.FC<{ initialView?: 'list' | 'editor' | 'statem
     const [startDate, setStartDate] = useState(new Date(new Date().getFullYear(), new Date().getMonth(), 1).toISOString().split('T')[0]);
     const [endDate, setEndDate] = useState(new Date().toISOString().split('T')[0]);
     const [statementCustomer, setStatementCustomer] = useState<string>('');
+    const [methodFilter, setMethodFilter] = useState('all');
 
     const [currentReceipt, setCurrentReceipt] = useState<ReceiptData>({
         number: `RV-${new Date().getFullYear()}-001`,
@@ -101,6 +102,14 @@ export const ReceiptModule: React.FC<{ initialView?: 'list' | 'editor' | 'statem
         setSavedSnapshot(null);
         setViewMode('editor');
     };
+
+    useEffect(() => {
+        if (sessionStorage.getItem('jeelco-voucher-create') === 'receipt') {
+            sessionStorage.removeItem('jeelco-voucher-create');
+            handleCreateNew();
+        }
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
 
     const handleSaveReceipt = async () => {
         if (!(linkedInvoice?.customerName ?? currentReceipt.receivedFrom).trim() || !Number.isFinite(currentReceipt.amount) || currentReceipt.amount < 0.01) return alert('الرجاء تعبئة بيانات العميل والمبلغ');
@@ -226,94 +235,87 @@ export const ReceiptModule: React.FC<{ initialView?: 'list' | 'editor' | 'statem
     }
 
     if (viewMode === 'list') {
+        const filteredReceipts = receipts.filter(r =>
+            (r.number.includes(searchTerm) || r.receivedFrom.includes(searchTerm) || (r.forReason || '').includes(searchTerm) || (r.checkNumber || '').includes(searchTerm))
+            && (methodFilter === 'all' || r.paymentMethod === methodFilter)
+            && r.date >= startDate && r.date <= endDate);
+        const monthPrefix = new Date().toISOString().slice(0, 7);
+        const monthTotal = receipts.filter(r => r.date.startsWith(monthPrefix)).reduce((sum, r) => sum + r.amount, 0);
+        const periodTotal = filteredReceipts.reduce((sum, r) => sum + r.amount, 0);
+        const money = (value: number) => `${value.toLocaleString(undefined, { maximumFractionDigits: 2 })} ر.س`;
         return (
-            <div className="flex-1 bg-slate-100 p-4 sm:p-8 overflow-auto h-full animate-fade-in">
-                <div className="max-w-6xl mx-auto">
-                    <div className="flex justify-between items-center mb-8">
-                        <div><h1 className="text-2xl font-bold text-[#1b2b5b] flex items-center gap-2"><Banknote className="text-[#087474]" /> أرشيف سندات القبض</h1><p className="text-gray-500 text-sm mt-1">متابعة التحصيلات المالية</p></div>
-                        <div className="flex items-center gap-3">
-                            <button onClick={async () => {
-                                if(window.confirm('هل أنت متأكد من ترحيل سندات القبض من قاعدة البيانات القديمة للجديدة؟')) {
-                                    import('../services/cloudService').then(async m => {
-                                        const count = await m.cloudService.migrateLegacyReceipts();
-                                        alert(`✅ تم ترحيل ${count} سند بنجاح للجدول الجديد! يرجى تحديث الصفحة.`);
-                                    });
-                                }
-                            }} className="bg-orange-500 text-white px-4 py-2.5 rounded-lg font-bold flex items-center gap-2 hover:bg-orange-600 shadow-sm text-sm">ترحيل البيانات للجدول الجديد</button>
-                            <button title="إنشاء سند جديد" onClick={handleCreateNew} className="bg-[#087474] text-white px-6 py-2.5 rounded-lg font-bold flex items-center gap-2 hover:bg-[#065f5f] shadow-md"><Plus size={20} /> سند جديد</button>
-                        </div>
+            <VoucherPage title="السندات" searchTerm={searchTerm} onSearch={setSearchTerm} userName={currentUser?.name || currentUser?.username} activeKind="receipt" onSwitchKind={onSwitchVoucher}>
+                <div className="flex flex-wrap items-center gap-2">
+                    <VoucherTabs activeKind="receipt" onSwitchKind={onSwitchVoucher} />
+                    <span className="flex-1" />
+                    <button title="إنشاء سند قبض جديد" onClick={handleCreateNew} className={voucherBtnPrimaryClass}><Plus size={16} /> سند قبض جديد</button>
+                    {onSwitchVoucher && <button title="إنشاء سند صرف جديد" onClick={() => { sessionStorage.setItem('jeelco-voucher-create', 'payment'); onSwitchVoucher('payment'); }} className={voucherBtnNavyClass}><Plus size={16} /> سند صرف جديد</button>}
+                </div>
+                <VoucherStats items={[
+                    { label: 'قبض هذا الشهر', value: money(monthTotal), tone: 'teal' },
+                    { label: 'إجمالي الفترة', value: money(periodTotal) },
+                    { label: 'عدد السندات', value: String(filteredReceipts.length) },
+                    { label: 'متوسط السند', value: money(filteredReceipts.length ? periodTotal / filteredReceipts.length : 0) },
+                ]} />
+                <div className={voucherSectionClass}>
+                    <div className="grid grid-cols-2 items-end gap-2 lg:grid-cols-[2fr_1fr_1fr_1fr]">
+                        <div className="col-span-2 lg:col-span-1"><label className={voucherLabelClass}>بحث</label><input title="بحث السندات" type="text" placeholder="رقم السند، العميل، المرجع…" value={searchTerm} onChange={e => setSearchTerm(e.target.value)} className={voucherInputClass} /></div>
+                        <div><label className={voucherLabelClass}>طريقة الدفع</label><select title="تصفية بطريقة الدفع" value={methodFilter} onChange={e => setMethodFilter(e.target.value)} className={voucherInputClass}><option value="all">الكل</option><option value="transfer">تحويل بنكي</option><option value="cash">نقدًا</option><option value="check">شيك</option></select></div>
+                        <div><label className={voucherLabelClass}>من تاريخ</label><input title="من تاريخ" type="date" value={startDate} onChange={e => setStartDate(e.target.value)} className={voucherInputClass} /></div>
+                        <div><label className={voucherLabelClass}>إلى تاريخ</label><input title="إلى تاريخ" type="date" value={endDate} onChange={e => setEndDate(e.target.value)} className={voucherInputClass} /></div>
                     </div>
-                    <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
-                        <div className="p-4 border-b border-gray-100 flex flex-wrap gap-4 items-center">
-                            <div className="relative flex-1 max-w-md"><Search className="absolute right-3 top-2.5 text-gray-400" size={18} /><input title="بحث السندات" type="text" placeholder="بحث..." value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)} className="w-full pr-10 pl-4 py-2 border rounded-lg text-sm bg-white font-bold" /></div>
-                        </div>
-                        <table className="w-full text-sm text-right">
-                            <thead className="bg-gray-50 text-gray-500">
-                                <tr><th className="p-4">رقم السند</th><th className="p-4">استلمنا من</th><th className="p-4">المبلغ</th><th className="p-4">التاريخ</th><th className="p-4 text-center">إجراءات</th></tr>
-                            </thead>
-                            <tbody className="divide-y divide-gray-100">
-                                {receipts.filter(r => r.number.includes(searchTerm) || r.receivedFrom.includes(searchTerm)).map(receipt => (
-                                    <tr key={receipt.number} className="hover:bg-gray-50">
-                                        <td className="p-4 font-mono font-bold text-gray-800">{receipt.number}</td>
-                                        <td className="p-4">{receipt.receivedFrom}</td>
-                                        <td className="p-4 font-bold text-[#087474]">{receipt.amount.toLocaleString()} SAR</td>
-                                        <td className="p-4 font-mono text-xs text-gray-500 font-bold">{receipt.date}</td>
-                                        <td className="p-4 flex justify-center gap-2">
-                                            <button
-                                                title="مشاركة المستند عبر الواتساب"
-                                                onClick={() => {
-                                                    setCurrentReceipt(receipt); setSavedSnapshot(JSON.stringify(receipt));
-                                                    setViewMode('editor');
-                                                    setTimeout(() => {
-                                                        const shareBtn = document.querySelector('[title="مشاركة المستند"]') as HTMLButtonElement | null;
-                                                        if (shareBtn) shareBtn.click();
-                                                    }, 300);
-                                                }}
-                                                className="p-2 text-[#087474] hover:bg-green-50 rounded-full"
-                                            >
-                                                <svg viewBox="0 0 24 24" className="w-4 h-4 fill-current" xmlns="http://www.w3.org/2000/svg">
-                                                    <path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347z" />
-                                                    <path d="M12 0C5.373 0 0 5.373 0 12c0 2.127.558 4.126 1.528 5.858L0 24l6.335-1.658A11.945 11.945 0 0012 24c6.627 0 12-5.373 12-12S18.627 0 12 0zm0 21.818a9.818 9.818 0 01-5.017-1.376l-.36-.214-3.734.979.994-3.634-.235-.374A9.818 9.818 0 1112 21.818z" />
-                                                </svg>
-                                            </button>
-                                            <button title="تعديل السند" onClick={() => { setCurrentReceipt(receipt); setSavedSnapshot(JSON.stringify(receipt)); setViewMode('editor'); }} className="p-2 text-blue-600 hover:bg-blue-50 rounded-full"><Edit size={16} /></button>
-                                            <button title="طباعة السند" onClick={() => { setCurrentReceipt(receipt); setSavedSnapshot(JSON.stringify(receipt)); setViewMode('editor'); setTimeout(window.print, 500); }} className="p-2 text-gray-600 hover:bg-gray-50 rounded-full"><Printer size={16} /></button>
-                                            <button title="حذف السند" onClick={() => handleDelete(receipt.number)} className="p-2 text-[#087474] hover:bg-red-50 rounded-full"><Trash2 size={16} /></button>
+                </div>
+                <div className="overflow-hidden rounded-md border border-slate-300 bg-white">
+                    <div className="overflow-x-auto">
+                        <table className="w-full min-w-[860px] border-collapse text-right">
+                            <thead><tr>
+                                <th className={voucherThClass}>رقم السند</th><th className={voucherThClass}>النوع</th><th className={voucherThClass}>التاريخ</th><th className={voucherThClass}>الطرف</th><th className={voucherThClass}>البيان</th><th className={voucherThClass}>طريقة الدفع</th><th className={voucherThClass}>المبلغ</th><th className={voucherThClass}>الحالة</th><th className={voucherThClass}>إجراءات</th>
+                            </tr></thead>
+                            <tbody>
+                                {filteredReceipts.map(receipt => (
+                                    <tr key={receipt.number} className="hover:bg-[#f4f8f8]">
+                                        <td className={`${voucherTdClass} font-black text-slate-800`} dir="ltr">{receipt.number}</td>
+                                        <td className={voucherTdClass}><VoucherBadge tone="in">قبض</VoucherBadge></td>
+                                        <td className={`${voucherTdClass} tabular-nums text-slate-500`} dir="ltr">{receipt.date}</td>
+                                        <td className={`${voucherTdClass} font-black`}>{receipt.receivedFrom}</td>
+                                        <td className={`${voucherTdClass} max-w-[220px] truncate`}>{receipt.forReason || '—'}</td>
+                                        <td className={voucherTdClass}>{paymentMethodLabels[receipt.paymentMethod] || receipt.paymentMethod}</td>
+                                        <td className={`${voucherTdClass} font-black tabular-nums text-[#087474]`} dir="ltr">{money(receipt.amount)}</td>
+                                        <td className={voucherTdClass}><VoucherBadge tone="ok">محفوظ</VoucherBadge></td>
+                                        <td className={voucherTdClass}>
+                                            <div className="flex gap-1">
+                                                <button title="طباعة السند" onClick={() => { setCurrentReceipt(receipt); setSavedSnapshot(JSON.stringify(receipt)); setViewMode('editor'); setTimeout(window.print, 500); }} className={voucherIconBtnClass}><Printer size={15} /></button>
+                                                <button title="تعديل السند" onClick={() => { setCurrentReceipt(receipt); setSavedSnapshot(JSON.stringify(receipt)); setViewMode('editor'); }} className={voucherIconBtnClass}><Edit size={15} /></button>
+                                                <button title="مشاركة المستند عبر الواتساب" onClick={() => { setCurrentReceipt(receipt); setSavedSnapshot(JSON.stringify(receipt)); setViewMode('editor'); setTimeout(() => { const shareBtn = document.querySelector('[title="مشاركة المستند"]') as HTMLButtonElement | null; if (shareBtn) shareBtn.click(); }, 300); }} className={voucherIconBtnClass}><Send size={15} /></button>
+                                                <button title="حذف السند" onClick={() => handleDelete(receipt.number)} className={`${voucherIconBtnClass} text-red-700`}><Trash2 size={15} /></button>
+                                            </div>
                                         </td>
                                     </tr>
                                 ))}
+                                {filteredReceipts.length === 0 && <tr><td colSpan={9} className="p-10 text-center font-bold text-slate-400">لا توجد سندات قبض تطابق البحث.</td></tr>}
                             </tbody>
                         </table>
                     </div>
                 </div>
-            </div>
+            </VoucherPage>
         );
     }
 
     return (
-        <div className="flex h-full flex-col overflow-hidden bg-slate-100 print:block print:h-auto lg:flex-row">
-            <div className="sidebar-container no-print z-10 w-full shrink-0 overflow-y-auto border-l border-slate-200 bg-slate-50 p-4 shadow-lg lg:h-full lg:w-[390px] lg:p-5">
-                <div className="mb-4 flex items-center justify-between border-b border-slate-200 pb-4">
-                    <div className="flex items-center gap-3 text-[#1b2b5b]">
-                        <div className="rounded-lg bg-[#087474]/10 p-2 text-[#087474]"><Banknote size={24} /></div>
-                        <div><h2 className="text-xl font-black">سند قبض</h2><p className="text-xs font-bold text-slate-500" dir="ltr">{currentReceipt.number}</p></div>
-                    </div>
-                    <button title="العودة للقائمة" onClick={() => setViewMode('list')} className="min-h-11 min-w-11 rounded-full p-2 hover:bg-slate-200"><ArrowLeft size={20} /></button>
-                </div>
+        <VoucherPage title="سند قبض جديد" userName={currentUser?.name || currentUser?.username} activeKind="receipt" onSwitchKind={onSwitchVoucher}>
+            <div className="no-print flex flex-wrap items-center gap-2">
+                <button title="رجوع للسندات" onClick={() => setViewMode('list')} className={voucherBtnClass}><ArrowLeft size={15} /> رجوع للسندات</button>
+                <span className="flex-1" />
+                <button title={isDirty ? 'احفظ السند أولًا' : 'طباعة السند'} onClick={() => window.print()} disabled={isDirty || saving} className={voucherBtnClass}><Printer size={15} /> طباعة</button>
+                <ShareButton disabled={isDirty || saving} disabledTitle="احفظ السند أولًا" elementId="printable-area" fileName={`سند_قبض_${currentReceipt.number}`} documentTitle={`سند قبض رقم ${currentReceipt.number}`} recipientName={currentReceipt.receivedFrom || ''} documentType="receipt" className="[&>button]:min-h-10 sm:[&>button]:min-h-8 [&>button]:justify-center [&>button]:rounded" />
+                <button title="حفظ السند" onClick={handleSaveReceipt} disabled={saving} className={voucherBtnPrimaryClass}><Save size={15} /> {saving ? 'جارٍ الحفظ…' : 'حفظ سند القبض'}</button>
+            </div>
+            <div className="no-print"><VoucherSaveNotice dirty={isDirty} saving={saving} /></div>
+            <div className="no-print grid gap-3">
 
-                <div className="sticky top-0 z-20 -mx-1 mb-4 space-y-2 bg-slate-50/95 px-1 py-2 backdrop-blur">
-                    <div className="grid grid-cols-3 gap-2">
-                        <button title="حفظ السند" onClick={handleSaveReceipt} disabled={saving} className="flex min-h-11 items-center justify-center gap-2 rounded-md bg-[#087474] px-2 py-2 text-sm font-black text-white hover:bg-[#065f5f] disabled:cursor-wait disabled:opacity-60"><Save size={16} /> {saving ? 'جارٍ الحفظ…' : 'حفظ'}</button>
-                        <button title={isDirty ? 'احفظ السند أولًا' : 'طباعة السند'} onClick={() => window.print()} disabled={isDirty || saving} className="flex min-h-11 items-center justify-center gap-2 rounded-md bg-[#1b2b5b] px-2 py-2 text-sm font-black text-white hover:bg-[#142146] disabled:cursor-not-allowed disabled:bg-slate-300"><Printer size={16} /> طباعة</button>
-                        <ShareButton disabled={isDirty || saving} disabledTitle="احفظ السند أولًا" elementId="printable-area" fileName={`سند_قبض_${currentReceipt.number}`} documentTitle={`سند قبض رقم ${currentReceipt.number}`} recipientName={currentReceipt.receivedFrom || ''} documentType="receipt" className="[&>button]:min-h-11 [&>button]:w-full [&>button]:justify-center [&>button]:rounded-md" />
-                    </div>
-                    <VoucherSaveNotice dirty={isDirty} saving={saving} />
-                </div>
-
-                <div className="space-y-4">
                     <section className={voucherSectionClass}>
-                        <h3 className="mb-3 text-sm font-black text-[#1b2b5b]">بيانات السند</h3>
-                        <div className="grid grid-cols-2 gap-3">
+                        <h3 className={voucherSectionTitleClass}>بيانات السند</h3>
+                        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
                             <div><label className={voucherLabelClass}>رقم السند</label><input title="رقم السند" type="text" value={currentReceipt.number} onChange={(e) => setCurrentReceipt({ ...currentReceipt, number: e.target.value })} className={voucherInputClass} dir="ltr" /></div>
                             <div><label className={voucherLabelClass}>التاريخ</label><input title="التاريخ" type="date" value={currentReceipt.date} onChange={(e) => setCurrentReceipt({ ...currentReceipt, date: e.target.value })} className={voucherInputClass} /></div>
                         </div>
@@ -329,9 +331,9 @@ export const ReceiptModule: React.FC<{ initialView?: 'list' | 'editor' | 'statem
                     </section>
 
                     <section className={voucherSectionClass}>
-                        <h3 className="mb-3 text-sm font-black text-[#1b2b5b]">المبلغ والدفع</h3>
-                        <div><label className={voucherLabelClass}>المبلغ (ر.س)</label><input title="المبلغ" type="number" min="0" step="0.01" placeholder="0.00" value={Number.isFinite(currentReceipt.amount) ? currentReceipt.amount : ''} onChange={(e) => setCurrentReceipt({ ...currentReceipt, amount: parseFloat(e.target.value) })} className={`${voucherInputClass} text-lg font-black text-[#087474]`} dir="ltr" />
-                        <p className="mt-1 text-xs font-bold leading-6 text-slate-500">{currentReceipt.amountInWords}</p></div>
+                        <h3 className={voucherSectionTitleClass}>المبلغ والدفع</h3>
+                        <div><label className={voucherLabelClass}>المبلغ (ر.س)</label><input title="المبلغ" type="number" min="0" step="0.01" placeholder="0.00" value={Number.isFinite(currentReceipt.amount) ? currentReceipt.amount : ''} onChange={(e) => setCurrentReceipt({ ...currentReceipt, amount: parseFloat(e.target.value) })} className={`${voucherInputClass} !min-h-11 bg-[#eef6f6] text-center text-[22px] font-black text-[#1b2b5b]`} dir="ltr" />
+                        <p className="mt-2 rounded border border-dashed border-slate-400 bg-slate-50 px-2.5 py-2 text-[13px] font-extrabold leading-6 text-slate-700">{currentReceipt.amountInWords}</p></div>
                         <div className="mt-3"><label className={voucherLabelClass}>طريقة الدفع</label><select title="طريقة الدفع" value={currentReceipt.paymentMethod} onChange={(e) => setCurrentReceipt({ ...currentReceipt, paymentMethod: e.target.value as ReceiptData['paymentMethod'] })} className={voucherInputClass}><option value="cash">نقدًا</option><option value="check">شيك</option><option value="transfer">تحويل بنكي</option></select></div>
                         {currentReceipt.paymentMethod !== 'cash' && (
                             <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2">
@@ -343,7 +345,7 @@ export const ReceiptModule: React.FC<{ initialView?: 'list' | 'editor' | 'statem
                     </section>
 
                     <section className={voucherSectionClass}>
-                        <h3 className="mb-3 flex items-center gap-2 text-sm font-black text-[#1b2b5b]"><Wrench size={16} className="text-[#087474]" /> ربط الصيانة</h3>
+                        <h3 className={voucherSectionTitleClass}><Wrench size={16} className="text-[#087474]" /> ربط الصيانة</h3>
                         <label className={voucherLabelClass}>عقد صيانة</label>
                         <select title="دمج عقد صيانة" disabled={Boolean(linkedInvoice)} onChange={(e) => {
                             const contract = contracts.find(c => c.id === e.target.value);
@@ -367,10 +369,9 @@ export const ReceiptModule: React.FC<{ initialView?: 'list' | 'editor' | 'statem
                             {tickets.map(t => <option key={t.id} value={t.id}>تذكرة {t.number} ({customers.find(cust => cust.id === t.customerId)?.fullName})</option>)}
                         </select>
                     </section>
-                </div>
             </div>
 
-            <div className="min-w-0 flex-1 overflow-auto bg-slate-200 p-3 sm:p-8 print:overflow-visible print:bg-white print:p-0">
+            <section aria-label="معاينة الطباعة">
                 <VoucherPrint
                     config={config}
                     kind="receipt"
@@ -389,7 +390,7 @@ export const ReceiptModule: React.FC<{ initialView?: 'list' | 'editor' | 'statem
                     showStamp={!isDirty}
                     draft={isDirty}
                 />
-            </div>
-        </div>
+            </section>
+        </VoucherPage>
     );
 };

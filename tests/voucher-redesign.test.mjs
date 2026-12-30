@@ -31,3 +31,22 @@ test('print and share stay disabled until a voucher is saved', async () => {
   }
   assert.match(share, /disabled\?: boolean/);
 });
+
+test('voucher pages use the approved Al Amana-style layout', async () => {
+  const [receipt, expense, print, index] = await Promise.all([
+    read('components/ReceiptModule.tsx'),
+    read('components/ExpenseModule.tsx'),
+    read('components/VoucherPrint.tsx'),
+    read('index.html'),
+  ]);
+  for (const source of [receipt, expense]) {
+    assert.match(source, /<VoucherPage title="السندات"/);
+    assert.match(source, /<VoucherTabs/);
+    assert.match(source, /<VoucherStats/);
+    assert.match(source, /methodFilter/);
+    assert.match(source, /رجوع للسندات/);
+  }
+  assert.match(print, /Tajawal/);
+  assert.match(print, /#eef1f3/);
+  assert.match(index, /family=Tajawal/);
+});
