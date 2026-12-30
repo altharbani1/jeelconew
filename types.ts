@@ -4,7 +4,9 @@ export interface QuoteItem {
   description: string;
   details: string;
   quantity: number;
+  unit?: string;
   unitPrice: number;
+  discount?: number;
   total: number;
 }
 
@@ -111,6 +113,15 @@ export interface InvoiceData {
   grandTotal?: number;
   discountAmount?: number;
   isTaxInclusive?: boolean; // خيار شامل الضريبة
+  type?: 'standard' | 'simplified';
+  supplyDate?: string;
+  poRef?: string;
+  quoteRef?: string;
+  notes?: string;
+  customerAddress?: string;
+  customerPhone?: string;
+  issuedAt?: string;
+  qrText?: string;
 }
 
 export interface ContractData {

@@ -11,7 +11,8 @@ import { useLanguage } from '../contexts/LanguageContext';
 import { useData } from '../contexts/DataContext.tsx';
 import { useSupabaseAuth } from '../contexts/SupabaseAuthContext';
 import { invoiceDraftKey, readInvoiceDraft, writeInvoiceDraft } from '../lib/invoiceDrafts.mjs';
-import { amountInArabicWords, calculateInvoiceAmounts, formatInvoiceMoney } from '../lib/invoiceCalculations.mjs';
+import { amountInArabicWords, calculateInvoiceAmounts, calculateInvoiceLine, formatInvoiceMoney, zatcaQrText } from '../lib/invoiceCalculations.mjs';
+import qrcode from 'qrcode-generator';
 
 const localDateString = (date = new Date()) => {
     const year = date.getFullYear();
@@ -25,17 +26,19 @@ const dateAfterDays = (days: number) => {
     return localDateString(date);
 };
 
-const emptyItem: QuoteItem = { id: '', description: '', details: '', quantity: 1, unitPrice: 0, total: 0 };
+const emptyItem = (): QuoteItem => ({ id: `item-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, description: '', details: '', quantity: 1, unit: 'خدمة', unitPrice: 0, discount: 0, total: 0 });
 
 const INITIAL_CONFIG: CompanyConfig = {
     logo: null,
     stamp: null,
-    headerTitle: 'جيلكو للمصاعد',
-    headerSubtitle: 'Jilco Elevators Co.',
+    headerTitle: 'شركة الجيل الحديث للأمن والسلامة',
+    headerSubtitle: 'AL JEEL AL HADEETH CO. FOR SECURITY & SAFETY',
     taxNumber: '311834758800003', // الرقم الضريبي للشركة
-    footerText: 'المملكة العربية السعودية - الرياض',
-    contactPhone: '+966 50 000 0000',
-    contactEmail: 'sales@jilco-elevators.com',
+    commercialRegistration: '1010925780',
+    website: 'jeelcoelevator.com',
+    footerText: 'الرياض — مبنى كريستال بلازا، مكتب 7',
+    contactPhone: '0573120456',
+    contactEmail: 'info@jelco.com.sa',
     bankAccounts: []
 };
 
@@ -100,21 +103,33 @@ export const InvoiceModule: React.FC = () => {
     }, [companyConfig]);
 
     const [archivedInvoice, setArchivedInvoice] = useState<InvoiceData | null>(null);
-    const [draftInvoice, setCurrentInvoice] = useState<InvoiceData>(restoredDraft || {
-        number: `INV-${new Date().getFullYear()}-001`,
-        date: localDateString(),
-        dueDate: dateAfterDays(15),
-        customerName: '',
-        customerVatNumber: '',
-        items: [],
-        status: 'pending',
-        discountAmount: 0,
-        isTaxInclusive: true // افتراضي شامل الضريبة
+    const [draftInvoice, setCurrentInvoice] = useState<InvoiceData>(() => {
+        if (restoredDraft) {
+            const pending = restoredDraft.pendingItem;
+            return {
+                ...restoredDraft,
+                items: pending?.description?.trim()
+                    ? [...(restoredDraft.items || []), { ...pending, id: pending.id || emptyItem().id }]
+                    : (restoredDraft.items || []),
+            };
+        }
+        return {
+            number: `INV-${new Date().getFullYear()}-001`,
+            date: localDateString(),
+            supplyDate: localDateString(),
+            dueDate: dateAfterDays(15),
+            customerName: '',
+            customerVatNumber: '',
+            items: [emptyItem()],
+            status: 'pending',
+            discountAmount: 0,
+            isTaxInclusive: true,
+            type: 'standard',
+        };
     });
 
     const [availableQuotes, setAvailableQuotes] = useState<SavedQuote[]>([]);
     const currentInvoice = (archivedInvoice && invoices.find(invoice => invoice.number === archivedInvoice.number)) || archivedInvoice || draftInvoice;
-    const [currentItem, setCurrentItem] = useState<QuoteItem>(restoredDraft?.pendingItem || emptyItem);
 
     const openArchivedInvoice = (invoice: InvoiceData) => {
         setArchivedInvoice(invoice);
@@ -124,10 +139,10 @@ export const InvoiceModule: React.FC = () => {
 
     useEffect(() => {
         if (viewMode !== 'editor') return;
-        const saved = writeInvoiceDraft(localStorage, draftKey, { ...draftInvoice, pendingItem: currentItem });
+        const saved = writeInvoiceDraft(localStorage, draftKey, draftInvoice);
         setDraftError(!saved);
         if (saved) setHasDraft(true);
-    }, [draftInvoice, currentItem, viewMode, draftKey]);
+    }, [draftInvoice, viewMode, draftKey]);
 
     useEffect(() => {
         const savedConfig = localStorage.getItem('jilco_quote_data');
@@ -146,18 +161,24 @@ export const InvoiceModule: React.FC = () => {
         setCreatingInvoice(true);
         try {
             const number = await reserveInvoiceNumber(new Date().getFullYear());
-            setCurrentItem(emptyItem);
             setCurrentInvoice({
                 number,
                 date: localDateString(),
                 dueDate: dateAfterDays(15),
+                supplyDate: localDateString(),
                 customerName: source?.customerName || '',
                 customerId: source?.customerId,
                 customerVatNumber: source?.customerVatNumber || '',
-                items: source?.items.map(item => ({ ...item })) || [],
+                customerAddress: source?.customerAddress || '',
+                customerPhone: source?.customerPhone || '',
+                items: source?.items?.length ? source.items.map(item => ({ ...item })) : [emptyItem()],
                 status: 'pending',
                 discountAmount: source?.discountAmount || 0,
-                isTaxInclusive: source?.isTaxInclusive ?? true
+                isTaxInclusive: source?.isTaxInclusive ?? true,
+                type: source?.type || 'standard',
+                poRef: source?.poRef || '',
+                quoteRef: source?.quoteRef || '',
+                notes: source?.notes || ''
             });
             setAvailableQuotes([]);
             setArchivedInvoice(null);
@@ -177,36 +198,47 @@ export const InvoiceModule: React.FC = () => {
         if (savingInvoiceRef.current) return;
         if (invoices.some(invoice => invoice.number === currentInvoice.number)) return showEditorError('save', copy('هذا الرقم يعود لفاتورة محفوظة. ابدأ فاتورة جديدة للتصحيح.', 'This number belongs to a saved invoice. Start a new invoice to make a correction.'));
         if (!currentInvoice.customerName) return showEditorError('customer', copy("يرجى اختيار العميل", "Select a customer."));
-        if (currentItem.description.trim() || currentItem.quantity !== 1 || currentItem.unitPrice !== 0) return showEditorError('description', copy('أضف البند الجاري إدخاله أو امسحه قبل إصدار الفاتورة.', 'Add or clear the item you are entering before issuing the invoice.'));
-        if (!currentInvoice.items.length) return showEditorError('description', copy("يرجى إضافة بند واحد على الأقل", "Add at least one item."));
+        const enteredItems = (currentInvoice.items || []).filter(item => item.description.trim() || Number(item.unitPrice) > 0 || Number(item.discount) > 0);
+        if (!enteredItems.length) return showEditorError('description', copy("يرجى إضافة بند واحد على الأقل", "Add at least one item."));
+        if (enteredItems.some(item => !item.description.trim())) return showEditorError('description', copy("اكتب وصف كل بند قبل إصدار الفاتورة.", "Enter a description for every item."));
         if (!currentInvoice.date) return showEditorError('date', copy("يرجى إدخال تاريخ الفاتورة.", "Enter the invoice date."));
         if (!currentInvoice.dueDate) return showEditorError('due-date', copy("يرجى إدخال تاريخ الاستحقاق.", "Enter the due date."));
         if (currentInvoice.dueDate < currentInvoice.date) return showEditorError('due-date', copy("يجب أن يكون تاريخ الاستحقاق في يوم الفاتورة أو بعده.", "The due date must be on or after the invoice date."));
-        const invalidItem = currentInvoice.items.find(item =>
+        const invalidItem = enteredItems.find(item =>
             !Number.isFinite(Number(item.quantity)) || Number(item.quantity) <= 0
             || !Number.isFinite(Number(item.unitPrice)) || Number(item.unitPrice) < 0
         );
-        if (invalidItem) return showEditorError('item-' + currentInvoice.items.indexOf(invalidItem), copy("تحقق من البنود: الكمية يجب أن تكون أكبر من صفر والسعر لا يمكن أن يكون سالباً.", "Check the items. Quantities must be positive and prices cannot be negative."));
+        if (invalidItem) return showEditorError('item-' + enteredItems.indexOf(invalidItem), copy("تحقق من البنود: الكمية يجب أن تكون أكبر من صفر والسعر لا يمكن أن يكون سالباً.", "Check the items. Quantities must be positive and prices cannot be negative."));
 
         setEditorError(null);
         savingInvoiceRef.current = true;
         setSavingInvoice(true);
         try {
-            const normalizedItems = currentInvoice.items.map(item => ({
+            const normalizedItems = enteredItems.map(item => ({
                 ...item,
                 quantity: Number(item.quantity),
+                unit: item.unit?.trim() || 'خدمة',
                 unitPrice: Number(item.unitPrice),
-                total: Math.round((Number(item.quantity) * Number(item.unitPrice) + Number.EPSILON) * 100) / 100
+                discount: Math.min(Number(item.quantity) * Number(item.unitPrice), Math.max(0, Number(item.discount) || 0)),
+                total: calculateInvoiceLine(item, currentInvoice.isTaxInclusive).net
             }));
             const amounts = calculateInvoiceAmounts(normalizedItems, currentInvoice.discountAmount, currentInvoice.isTaxInclusive);
+            const issuedAt = new Date().toISOString();
             const invoiceToSave = {
                 ...draftInvoice,
-                pendingItem: undefined,
                 items: normalizedItems,
                 discountAmount: amounts.discount,
                 subtotal: amounts.subtotal,
                 taxAmount: amounts.taxAmount,
-                grandTotal: amounts.grandTotal
+                grandTotal: amounts.grandTotal,
+                issuedAt,
+                qrText: zatcaQrText({
+                    sellerName: config.headerTitle,
+                    vatNumber: config.taxNumber,
+                    timestamp: issuedAt,
+                    total: amounts.grandTotal,
+                    taxAmount: amounts.taxAmount,
+                })
             };
 
             const saved = await saveSalesRecord('jilco_invoices_archive', currentInvoice.number, invoiceToSave);
@@ -254,7 +286,9 @@ export const InvoiceModule: React.FC = () => {
                 ...prev,
                 customerId: customer.id,
                 customerName: customer.fullName,
-                customerVatNumber: customer.vatNumber || ''
+                customerVatNumber: customer.vatNumber || '',
+                customerAddress: customer.address || '',
+                customerPhone: customer.phone || ''
             }));
             const customerQuotes = savedQuotes.filter(q => q.details.customerName === customer.fullName);
             setAvailableQuotes(customerQuotes);
@@ -270,8 +304,27 @@ export const InvoiceModule: React.FC = () => {
         }
     };
 
+    const normalizedCurrentItems = (currentInvoice.items || []).map(item => ({
+        ...item, total: calculateInvoiceLine(item, currentInvoice.isTaxInclusive).net,
+    }));
     const { subtotal, discount, taxableAmount, baseAmount, taxAmount: tax, grandTotal } =
-        calculateInvoiceAmounts(currentInvoice.items || [], currentInvoice.discountAmount, currentInvoice.isTaxInclusive);
+        calculateInvoiceAmounts(normalizedCurrentItems, currentInvoice.discountAmount, currentInvoice.isTaxInclusive);
+    const lineDiscounts = (currentInvoice.items || []).reduce((sum, item) => sum + calculateInvoiceLine(item, currentInvoice.isTaxInclusive).discount, 0);
+    const grossSubtotal = Math.round((subtotal + lineDiscounts) * 100) / 100;
+    const totalDiscount = Math.round((discount + lineDiscounts) * 100) / 100;
+    const qrImage = useMemo(() => {
+        const text = currentInvoice.qrText || zatcaQrText({
+            sellerName: config.headerTitle, vatNumber: config.taxNumber,
+            timestamp: currentInvoice.issuedAt || `${currentInvoice.date}T00:00:00+03:00`,
+            total: grandTotal, taxAmount: tax,
+        });
+        try {
+            const code = qrcode(0, 'M');
+            code.addData(text);
+            code.make();
+            return code.createDataURL(5, 12);
+        } catch { return ''; }
+    }, [config.headerTitle, config.taxNumber, currentInvoice.qrText, currentInvoice.issuedAt, currentInvoice.date, grandTotal, tax]);
     const today = localDateString();
     const invoiceOverdue = (invoice: InvoiceData) => invoice.status !== 'cancelled' && (invoice.status === 'overdue'
         || (invoice.status !== 'paid' && Boolean(invoice.dueDate) && invoice.dueDate < today));
@@ -388,360 +441,281 @@ export const InvoiceModule: React.FC = () => {
                 <button type="button" aria-pressed={!previewOpen} onClick={() => setPreviewOpen(false)} className={`flex-1 rounded p-2 font-bold ${!previewOpen ? 'bg-jilco-900 text-white' : 'bg-gray-100'}`}>{copy("تحرير", "Edit")}</button>
                 <button type="button" aria-pressed={previewOpen} onClick={() => setPreviewOpen(true)} className={`flex-1 rounded p-2 font-bold ${previewOpen ? 'bg-jilco-900 text-white' : 'bg-gray-100'}`}>{copy("معاينة", "Preview")}</button>
             </div>
-            <div ref={editorPanel} className={`${previewOpen ? 'hidden lg:block' : ''} w-full lg:w-1/3 min-h-0 flex-1 lg:flex-none bg-white border-e border-gray-200 overflow-y-auto p-3 sm:p-6 no-print shadow-lg z-10`}>
-                <div className="mb-6 flex items-center justify-between border-b border-gray-100 pb-4">
-                    <h2 className="text-xl font-bold text-jilco-900 flex items-center gap-2"><FileText className="text-blue-600" /> {copy("محرر الفاتورة", "Invoice editor")}</h2>
-                    <button title={copy("رجوع", "Back")} disabled={savingInvoice} onClick={() => { setPreviewOpen(false); setEditorError(null); setViewMode('list'); }} className="p-2 hover:bg-gray-100 rounded-full"><ArrowLeft size={20} /></button>
-                </div>
-                <p role="status" className={`text-xs mb-4 ${draftError ? 'text-red-700' : 'text-gray-500'}`}>{draftError ? copy("تعذر حفظ المسودة على هذا الجهاز. احفظ الفاتورة قبل مغادرة الصفحة.", "The draft could not be saved on this device. Save the invoice before leaving.") : copy("تُحفظ مسودة التعديلات على هذا الجهاز. اضغط إصدار الفاتورة لاعتمادها في السحابة.", "Your draft stays on this device. Select Issue invoice to confirm it in the cloud.")}</p>
-
-                <fieldset disabled={savingInvoice} className="min-w-0 space-y-6">
-                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-                        <button id="invoice-save" aria-describedby={fieldError('save')['aria-describedby']} onClick={handleSaveInvoice} disabled={savingInvoice} className="bg-green-600 text-white py-2 rounded-lg font-bold flex items-center justify-center gap-2 hover:bg-green-700 disabled:cursor-wait disabled:opacity-60"><Save size={18} /> {savingInvoice ? copy("جارٍ الحفظ…", "Saving…") : copy("إصدار الفاتورة", "Issue invoice")}</button>
+            <div ref={editorPanel} className={`${previewOpen ? 'hidden lg:block' : ''} w-full lg:w-[58%] min-h-0 flex-1 lg:flex-none bg-[#f3f6fb] border-e border-slate-200 overflow-y-auto p-3 sm:p-5 no-print z-10`}>
+                <div className="rounded-md border border-slate-300 bg-white p-3 shadow-sm">
+                    <div className="mb-3 flex flex-wrap items-center gap-2">
+                        <h2 className="text-base font-black text-[#1b2b5b]">{copy("فاتورة جديدة", "New invoice")}</h2>
+                        <span className="text-xs text-slate-500">{copy("الإصدار نهائي: لا تعديل ولا حذف بعده", "Issuing is final")}</span>
+                        <span className="ms-auto rounded border border-[#1b2b5b] px-2.5 py-1 text-xs font-black text-[#1b2b5b]" dir="ltr">{currentInvoice.number}</span>
+                        <button title={copy("رجوع", "Back")} disabled={savingInvoice} onClick={() => { setPreviewOpen(false); setEditorError(null); setViewMode('list'); }} className="rounded border border-slate-300 bg-white p-1.5 text-slate-700 hover:bg-slate-50"><ArrowLeft size={17} /></button>
                     </div>
-
+                    <p role="status" className={`mb-3 text-xs ${draftError ? 'text-red-700' : 'text-slate-500'}`}>{draftError ? copy("تعذر حفظ المسودة على هذا الجهاز. احفظ الفاتورة قبل مغادرة الصفحة.", "The draft could not be saved on this device.") : copy("تُحفظ المسودة تلقائيًا على هذا الجهاز. اضغط إصدار نهائي مع QR لاعتمادها.", "Draft auto-saves on this device.")}</p>
                     {errorMessage('save')}
-                    <div className="bg-gray-50 p-4 rounded-lg border border-gray-200 space-y-3">
-                        <label htmlFor="invoice-customer" className="text-xs font-bold text-gray-700">{copy("بيانات العميل", "Customer details")}</label>
-                        <select id="invoice-customer" {...fieldError('customer')} value={currentInvoice.customerId || ''} onChange={handleCustomerSelect} className="w-full p-2 border rounded text-sm bg-white font-bold text-black">
-                            <option value="" disabled>{copy("-- اختر عميل مسجل --", "Select a registered customer")}</option>
-                            {customers.map(c => <option key={c.id} value={c.id}>{c.fullName}</option>)}
-                        </select>
-                        {errorMessage('customer')}
-                        {availableQuotes.length > 0 && (
-                            <div className="bg-amber-50 p-2 rounded border border-amber-200 mt-2">
-                                <p className="text-[10px] font-bold text-amber-800 mb-1">{copy("عروض أسعار مرتبطة بالعميل:", "Customer quotations")}</p>
+                    <fieldset disabled={savingInvoice} className="min-w-0 space-y-3">
+                        <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
+                            <div><label className="mb-1 block text-xs font-bold text-slate-600">{copy("نوع الفاتورة", "Invoice type")}</label>
+                                <select className="w-full rounded border border-slate-300 bg-white px-2 py-1.5 text-[13px]" value={currentInvoice.type || 'standard'} onChange={e => setCurrentInvoice({ ...currentInvoice, type: e.target.value as InvoiceData['type'] })}>
+                                    <option value="standard">{copy("فاتورة ضريبية (منشآت)", "Standard tax invoice")}</option>
+                                    <option value="simplified">{copy("فاتورة ضريبية مبسطة (أفراد)", "Simplified tax invoice")}</option>
+                                </select></div>
+                            <div className="col-span-2 lg:col-span-1"><label htmlFor="invoice-customer" className="mb-1 block text-xs font-bold text-slate-600">{copy("العميل *", "Customer *")}</label>
+                                <select id="invoice-customer" {...fieldError('customer')} value={currentInvoice.customerId || ''} onChange={handleCustomerSelect} className="w-full rounded border border-slate-300 bg-white px-2 py-1.5 text-[13px]">
+                                    <option value="" disabled>{copy("— اختر عميلًا مسجلًا —", "Select a customer")}</option>
+                                    {customers.map(c => <option key={c.id} value={c.id}>{c.fullName}</option>)}
+                                </select>{errorMessage('customer')}</div>
+                            <div><label htmlFor="invoice-date" className="mb-1 block text-xs font-bold text-slate-600">{copy("تاريخ الإصدار", "Issue date")}</label>
+                                <input id="invoice-date" {...fieldError('date')} type="date" value={currentInvoice.date} onChange={e => setCurrentInvoice({ ...currentInvoice, date: e.target.value })} className="w-full rounded border border-slate-300 bg-white px-2 py-1.5 text-[13px]" />{errorMessage('date')}</div>
+                            <div><label className="mb-1 block text-xs font-bold text-slate-600">{copy("تاريخ التوريد (إن اختلف)", "Supply date")}</label>
+                                <input type="date" value={currentInvoice.supplyDate || ''} onChange={e => setCurrentInvoice({ ...currentInvoice, supplyDate: e.target.value })} className="w-full rounded border border-slate-300 bg-white px-2 py-1.5 text-[13px]" /></div>
+                            <div><label htmlFor="invoice-due-date" className="mb-1 block text-xs font-bold text-slate-600">{copy("تاريخ الاستحقاق", "Due date")}</label>
+                                <input id="invoice-due-date" {...fieldError('due-date')} type="date" min={currentInvoice.date} value={currentInvoice.dueDate || ''} onChange={e => setCurrentInvoice({ ...currentInvoice, dueDate: e.target.value })} className="w-full rounded border border-slate-300 bg-white px-2 py-1.5 text-[13px]" />{errorMessage('due-date')}</div>
+                            <div><label className="mb-1 block text-xs font-bold text-slate-600">{copy("مرجع طلب الشراء PO", "PO reference")}</label>
+                                <input value={currentInvoice.poRef || ''} onChange={e => setCurrentInvoice({ ...currentInvoice, poRef: e.target.value })} className="w-full rounded border border-slate-300 bg-white px-2 py-1.5 text-[13px]" /></div>
+                            <div><label className="mb-1 block text-xs font-bold text-slate-600">{copy("مرجع عرض السعر", "Quote reference")}</label>
+                                <input value={currentInvoice.quoteRef || ''} onChange={e => setCurrentInvoice({ ...currentInvoice, quoteRef: e.target.value })} className="w-full rounded border border-slate-300 bg-white px-2 py-1.5 text-[13px]" /></div>
+                            <label className="flex cursor-pointer items-center gap-2 self-end rounded border border-slate-300 bg-white px-2 py-2 text-[13px] font-bold">
+                                <input type="checkbox" checked={currentInvoice.isTaxInclusive ?? false} onChange={e => setCurrentInvoice({ ...currentInvoice, isTaxInclusive: e.target.checked })} className="h-4 w-4 accent-[#087474]" />
+                                <span>{copy("الأسعار شاملة الضريبة 15%", "Prices include 15% VAT")}</span>
+                            </label>
+                        </div>
+
+                        {(availableQuotes.length > 0 || contracts.length > 0 || tickets.length > 0) && (
+                            <div className="flex flex-wrap items-end gap-2 rounded border border-slate-200 bg-slate-50 p-2">
+                                <span className="flex items-center gap-1 text-xs font-black text-[#1b2b5b]"><Wrench size={14} /> {copy("استيراد بنود", "Import items")}</span>
                                 {availableQuotes.map(q => (
-                                    <button key={q.id} onClick={() => handleImportQuote(q)} className="w-full text-start p-1.5 hover:bg-amber-100 text-[10px] font-bold flex justify-between items-center border-b border-amber-100 last:border-0">
-                                        <span>{q.details.number}</span>
-                                        <span className="text-amber-600 underline">{copy("استيراد البنود", "Import items")}</span>
+                                    <button key={q.id} type="button" onClick={() => handleImportQuote(q)} className="rounded border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-bold hover:bg-slate-50">
+                                        {copy("عرض سعر", "Quote")} {q.details.number}
                                     </button>
                                 ))}
+                                <select aria-label={copy("استيراد من عقد صيانة", "Import from contract")} className="min-w-44 flex-1 rounded border border-slate-300 bg-white px-2 py-1.5 text-[13px]" value="" onChange={(e) => {
+                                    const contract = contracts.find(c => c.id === e.target.value);
+                                    if (!contract) return;
+                                    const customer = customers.find(c => c.id === contract.customerId);
+                                    setCurrentInvoice(prev => ({ ...prev,
+                                        customerId: customer?.id || prev.customerId,
+                                        customerName: customer?.fullName || prev.customerName,
+                                        customerVatNumber: customer?.vatNumber || prev.customerVatNumber,
+                                        customerAddress: customer?.address || prev.customerAddress,
+                                        customerPhone: customer?.phone || prev.customerPhone,
+                                        quoteRef: prev.quoteRef || contract.number,
+                                        items: [{ ...emptyItem(), description: `عقد صيانة مصعد دورية رقم ${contract.number}`, details: `صيانة مصعد لعدد ${contract.visitsPerYear} زيارات - تاريخ التغطية: ${contract.startDate} إلى ${contract.endDate}`, quantity: 1, unit: 'عقد', unitPrice: contract.amount, total: contract.amount }],
+                                    }));
+                                }}>
+                                    <option value="">{copy("— من عقد صيانة —", "From a contract")}</option>
+                                    {contracts.map(c => <option key={c.id} value={c.id}>عقد {c.number} ({customers.find(cust => cust.id === c.customerId)?.fullName})</option>)}
+                                </select>
+                                <select aria-label={copy("استيراد من تذكرة أعطال", "Import from ticket")} className="min-w-44 flex-1 rounded border border-slate-300 bg-white px-2 py-1.5 text-[13px]" value="" onChange={(e) => {
+                                    const ticket = tickets.find(t => t.id === e.target.value);
+                                    if (!ticket) return;
+                                    const customer = customers.find(c => c.id === ticket.customerId);
+                                    setCurrentInvoice(prev => ({ ...prev,
+                                        customerId: customer?.id || prev.customerId,
+                                        customerName: customer?.fullName || prev.customerName,
+                                        customerVatNumber: customer?.vatNumber || prev.customerVatNumber,
+                                        customerAddress: customer?.address || prev.customerAddress,
+                                        customerPhone: customer?.phone || prev.customerPhone,
+                                        items: [{ ...emptyItem(), description: `فاتورة إصلاح / تذكرة صيانة رقم ${ticket.number}`, details: ticket.description || 'أجور الإصلاح وقطع الغيار', quantity: 1, unit: 'خدمة', unitPrice: 0, total: 0 }],
+                                    }));
+                                }}>
+                                    <option value="">{copy("— من تذكرة أعطال —", "From a ticket")}</option>
+                                    {tickets.map(t => <option key={t.id} value={t.id}>تذكرة {t.number} ({customers.find(cust => cust.id === t.customerId)?.fullName})</option>)}
+                                </select>
                             </div>
                         )}
-                    </div>
 
-                    <div className="bg-orange-50 p-4 rounded-lg border border-orange-200 space-y-3">
-                        <label className="text-xs font-bold text-orange-800 flex items-center gap-1"><Wrench size={14} /> {copy("استيراد بنود صيانة (تلقائي)", "Import maintenance items")}</label>
-                        <select title={copy("استيراد من عقد صيانة", "Import from a maintenance contract")} onChange={(e) => {
-                            const contract = contracts.find(c => c.id === e.target.value);
-                            if (contract) {
-                                const customer = customers.find(c => c.id === contract.customerId);
-                                setCurrentInvoice(prev => ({
-                                    ...prev,
-                                    customerId: customer?.id || prev.customerId,
-                                    customerName: customer?.fullName || prev.customerName,
-                                    customerVatNumber: customer?.vatNumber || prev.customerVatNumber,
-                                    items: [{
-                                        id: 'contract-' + Date.now(),
-                                        description: `عقد صيانة مصعد الدورية رقم ${contract.number}`,
-                                        details: `صيانة مصعد لعدد ${contract.visitsPerYear} زيارات - تاريخ التغطية: ${contract.startDate} إلى ${contract.endDate}`,
-                                        quantity: 1,
-                                        unitPrice: contract.amount,
-                                        total: contract.amount
-                                    }]
-                                }));
-                            }
-                        }} className="w-full p-2 border border-orange-300 rounded-lg bg-white font-bold text-sm outline-none mb-2 focus:ring-1 focus:ring-orange-500">
-                            <option value="">{copy("-- استيراد من عقد صيانة --", "Select a maintenance contract")}</option>
-                            {contracts.map(c => <option key={c.id} value={c.id}>عقد {c.number} ({customers.find(cust => cust.id === c.customerId)?.fullName})</option>)}
-                        </select>
-                        <select title={copy("استيراد من تذكرة أعطال", "Import from a service ticket")} onChange={(e) => {
-                            const ticket = tickets.find(t => t.id === e.target.value);
-                            if (ticket) {
-                                const customer = customers.find(c => c.id === ticket.customerId);
-                                setCurrentInvoice(prev => ({
-                                    ...prev,
-                                    customerId: customer?.id || prev.customerId,
-                                    customerName: customer?.fullName || prev.customerName,
-                                    customerVatNumber: customer?.vatNumber || prev.customerVatNumber,
-                                    items: [{
-                                        id: 'ticket-' + Date.now(),
-                                        description: `فاتورة إصلاح / تذكرة صيانة رقم ${ticket.number}`,
-                                        details: ticket.description || 'أجور الإصلاح وقطع الغيار',
-                                        quantity: 1,
-                                        unitPrice: 0,
-                                        total: 0
-                                    }]
-                                }));
-                            }
-                        }} className="w-full p-2 border border-orange-300 rounded-lg bg-white font-bold text-sm outline-none focus:ring-1 focus:ring-orange-500">
-                            <option value="">{copy("-- استيراد من تذكرة أعطال --", "Select a service ticket")}</option>
-                            {tickets.map(t => <option key={t.id} value={t.id}>تذكرة {t.number} ({customers.find(cust => cust.id === t.customerId)?.fullName})</option>)}
-                        </select>
-                    </div>
-
-                    <div className="bg-gray-50 p-4 rounded-lg border border-gray-200 space-y-3">
-                        <div className="grid grid-cols-2 gap-3">
-                            <div>
-                                <label className="block text-[10px] font-bold text-gray-500 mb-1">{copy("رقم الفاتورة", "Invoice number")}</label>
-                                <input title={copy("رقم الفاتورة يُحجز تلقائياً ولا يمكن تغييره يدوياً", "The invoice number is reserved automatically")} placeholder={copy("رقم الفاتورة", "Invoice number")} type="text" value={currentInvoice.number} readOnly className="w-full p-2 border rounded text-sm bg-gray-50 font-bold text-gray-700" />
+                        <div>
+                            <div className="overflow-x-auto">
+                                <table className="w-full min-w-[920px] border-collapse text-[13px]">
+                                    <thead><tr className="bg-[#1b2b5b] text-white">
+                                        {[copy("الوصف *", "Description *"), copy("الكمية", "Qty"), copy("الوحدة", "Unit"), copy("سعر الوحدة", "Unit price"), copy("خصم البند", "Line discount"), copy("قبل الضريبة", "Ex. VAT"), copy("مبلغ الضريبة", "VAT"), copy("الإجمالي", "Total"), ''].map((h, i) =>
+                                            <th key={i} className="border border-slate-400 px-2 py-1.5 text-start font-bold">{h}</th>)}
+                                    </tr></thead>
+                                    <tbody>
+                                        {(currentInvoice.items || []).map((item, index) => {
+                                            const line = calculateInvoiceLine(item, currentInvoice.isTaxInclusive);
+                                            const updateItem = (patch: Partial<QuoteItem>) => setCurrentInvoice(prev => ({
+                                                ...prev,
+                                                items: (prev.items || []).map((it, i) => i === index ? { ...it, ...patch } : it),
+                                            }));
+                                            return (
+                                                <tr key={item.id || index} id={"invoice-item-" + index} tabIndex={-1} {...fieldError("item-" + index)}>
+                                                    <td className="min-w-56 border border-slate-300 p-1">
+                                                        <input id={index === 0 ? "invoice-description" : undefined} value={item.description} onChange={e => updateItem({ description: e.target.value })} placeholder={copy("وصف السلعة أو الخدمة", "Description")} className="w-full rounded border border-slate-300 bg-white px-2 py-1.5 text-[13px]" />
+                                                        <input value={item.details || ''} onChange={e => updateItem({ details: e.target.value })} placeholder={copy("تفاصيل إضافية (اختياري)", "Extra details")} className="mt-1 w-full rounded border border-slate-200 bg-white px-2 py-1 text-xs text-slate-600" />
+                                                        {index === 0 && errorMessage('description')}{errorMessage("item-" + index)}
+                                                    </td>
+                                                    <td className="w-20 border border-slate-300 p-1"><input type="number" min="0.01" step="any" value={item.quantity} onChange={e => updateItem({ quantity: parseFloat(e.target.value) || 0 })} className="w-full rounded border border-slate-300 bg-white px-2 py-1.5 text-[13px]" dir="ltr" /></td>
+                                                    <td className="w-20 border border-slate-300 p-1"><input value={item.unit || ''} onChange={e => updateItem({ unit: e.target.value })} className="w-full rounded border border-slate-300 bg-white px-2 py-1.5 text-[13px]" /></td>
+                                                    <td className="w-28 border border-slate-300 p-1"><input type="number" min="0" step="any" value={item.unitPrice} onChange={e => updateItem({ unitPrice: parseFloat(e.target.value) || 0 })} className="w-full rounded border border-slate-300 bg-white px-2 py-1.5 text-[13px]" dir="ltr" /></td>
+                                                    <td className="w-24 border border-slate-300 p-1"><input type="number" min="0" step="any" value={item.discount || 0} onChange={e => updateItem({ discount: parseFloat(e.target.value) || 0 })} className="w-full rounded border border-slate-300 bg-white px-2 py-1.5 text-[13px]" dir="ltr" /></td>
+                                                    <td className="border border-slate-300 px-2 py-1.5" dir="ltr">{formatInvoiceMoney(line.taxable)}</td>
+                                                    <td className="border border-slate-300 px-2 py-1.5" dir="ltr">{formatInvoiceMoney(line.taxAmount)}</td>
+                                                    <td className="border border-slate-300 px-2 py-1.5 font-black" dir="ltr">{formatInvoiceMoney(line.total)}</td>
+                                                    <td className="border border-slate-300 p-1 text-center">
+                                                        <button type="button" title={copy("حذف البند", "Remove item")} disabled={(currentInvoice.items || []).length === 1}
+                                                            onClick={() => setCurrentInvoice(prev => ({ ...prev, items: (prev.items || []).filter((_, i) => i !== index) }))}
+                                                            className="text-red-600 disabled:text-slate-300"><Trash2 size={15} /></button>
+                                                    </td>
+                                                </tr>
+                                            );
+                                        })}
+                                    </tbody>
+                                </table>
                             </div>
-                            <div>
-                                <label htmlFor="invoice-date" className="block text-[10px] font-bold text-gray-500 mb-1">{copy("التاريخ", "Date")}</label>
-                                <input id="invoice-date" {...fieldError('date')} title={copy("التاريخ", "Date")} type="date" value={currentInvoice.date} onChange={e => setCurrentInvoice({ ...currentInvoice, date: e.target.value })} className="w-full p-2 border rounded text-sm bg-white font-bold" />
-                                {errorMessage('date')}
+                            <div className="mt-2 flex flex-wrap gap-2">
+                                <button type="button" onClick={() => setCurrentInvoice(prev => ({ ...prev, items: [...(prev.items || []), emptyItem()] }))}
+                                    className="flex items-center gap-1 rounded border border-slate-300 bg-white px-3 py-1.5 text-[13px] font-bold text-slate-700 hover:bg-slate-50"><Plus size={14} /> {copy("إضافة بند", "Add item")}</button>
+                            </div>
+                            <div className="mt-3 flex justify-end">
+                                <table className="text-[13px]"><tbody>
+                                    <tr><td className="px-3 py-1 text-slate-600">{copy("المجموع قبل الخصم", "Subtotal")}</td><td className="px-3 py-1 font-bold" dir="ltr">{formatInvoiceMoney(grossSubtotal)}</td></tr>
+                                    <tr><td className="px-3 py-1 text-slate-600">{copy("خصم إجمالي إضافي", "Extra discount")}</td>
+                                        <td className="px-3 py-1"><input type="number" min="0" step="any" value={currentInvoice.discountAmount || 0} onChange={e => setCurrentInvoice({ ...currentInvoice, discountAmount: parseFloat(e.target.value) || 0 })} className="w-28 rounded border border-slate-300 bg-white px-2 py-1 text-[13px]" dir="ltr" /></td></tr>
+                                    <tr><td className="px-3 py-1 text-slate-600">{copy("إجمالي الخصم", "Total discount")}</td><td className="px-3 py-1" dir="ltr">{formatInvoiceMoney(totalDiscount)}</td></tr>
+                                    <tr><td className="px-3 py-1 text-slate-600">{copy("الخاضع للضريبة", "Taxable")}</td><td className="px-3 py-1" dir="ltr">{formatInvoiceMoney(baseAmount)}</td></tr>
+                                    <tr><td className="px-3 py-1 text-slate-600">{copy("ضريبة القيمة المضافة", "VAT")}</td><td className="px-3 py-1" dir="ltr">{formatInvoiceMoney(tax)}</td></tr>
+                                    <tr className="border-t-2 border-[#087474]"><td className="px-3 py-1.5 font-black">{copy("الإجمالي شامل الضريبة", "Total incl. VAT")}</td>
+                                        <td className="px-3 py-1.5 text-base font-black" dir="ltr">{formatInvoiceMoney(grandTotal)} {copy("ر.س", "SAR")}</td></tr>
+                                </tbody></table>
                             </div>
                         </div>
-                        <div className="grid grid-cols-2 gap-3 mt-3">
-                            <div>
-                                <label htmlFor="invoice-due-date" className="block text-[10px] font-bold text-gray-500 mb-1">{copy("تاريخ الاستحقاق", "Due date")}</label>
-                                <input id="invoice-due-date" {...fieldError('due-date')} title={copy("تاريخ الاستحقاق", "Due date")} type="date" min={currentInvoice.date} value={currentInvoice.dueDate || ''} onChange={e => setCurrentInvoice({ ...currentInvoice, dueDate: e.target.value })} className="w-full p-2 border rounded text-sm bg-white font-bold" />
-                                {errorMessage('due-date')}
-                            </div>
-                            <div className="flex items-end text-xs font-bold text-gray-500">{invoiceOverdue(currentInvoice) ? copy("هذه الفاتورة تجاوزت تاريخ الاستحقاق.", "This invoice is overdue.") : copy("تظهر حالة التأخير تلقائياً بعد تاريخ الاستحقاق.", "The status updates automatically after the due date.")}</div>
-                        </div>
-                        <div className="grid grid-cols-2 gap-3 mt-3">
-                            <div>
-                                <label className="block text-[10px] font-bold text-gray-500 mb-1">{copy("خصم مكتسب (مبلغ مالي)", "Discount amount")}</label>
-                                <input title={copy("خصم مكتسب", "Discount")} type="number" min="0" step="0.01" value={currentInvoice.discountAmount || ''} onChange={e => setCurrentInvoice({ ...currentInvoice, discountAmount: parseFloat(e.target.value) || 0 })} className="w-full p-2 border rounded text-sm bg-white font-bold" placeholder={copy("مثال: 500", "Example: 500")} />
-                            </div>
-                            <div className="flex items-end pb-1">
-                                <label className="flex items-center gap-2 cursor-pointer bg-white p-2 w-full border border-gray-200 rounded text-sm font-bold shadow-sm transition-all hover:bg-gray-50">
-                                    <input
-                                        title={copy("تفعيل الضريبة", "Include tax")}
-                                        type="checkbox"
-                                        checked={currentInvoice.isTaxInclusive ?? false}
-                                        onChange={e => setCurrentInvoice({ ...currentInvoice, isTaxInclusive: e.target.checked })}
-                                        className="w-4 h-4 text-jilco-600 rounded border-gray-300 focus:ring-jilco-500 cursor-pointer"
-                                    />
-                                    <span>{copy("إجمالي الفاتورة تشمل الضريبة (15%)", "Invoice total includes tax (15%)")}</span>
-                                </label>
-                            </div>
-                        </div>
-                    </div>
 
-                    <div className="bg-gray-50 p-4 rounded-lg border border-gray-200">
-                        <h3 className="text-xs font-bold text-gray-700 mb-4">{copy("إضافة أصناف يدوياً", "Add items manually")}</h3>
-                        <div className="space-y-3">
-                            <label className="block text-xs font-bold">{copy("اسم الصنف / الوصف", "Item name or description")}<input id="invoice-description" {...fieldError('description')} title={copy("اسم الصنف / الوصف", "Item name or description")} type="text" placeholder={copy("اسم الصنف / الوصف", "Item name or description")} value={currentItem.description} onChange={e => setCurrentItem({ ...currentItem, description: e.target.value })} className="w-full p-2 border rounded text-sm bg-white font-bold" /></label>
-                            {errorMessage('description')}
-                            <div className="grid grid-cols-2 gap-3">
-                                <label className="block text-xs font-bold">{copy("الكمية", "Quantity")}<input id="invoice-quantity" {...fieldError('quantity')} title={copy("الكمية", "Quantity")} type="number" min="0.01" step="0.01" placeholder={copy("الكمية", "Quantity")} value={currentItem.quantity} onChange={e => setCurrentItem({ ...currentItem, quantity: parseFloat(e.target.value) || 0 })} className="w-full min-w-0 p-2 border rounded text-sm text-center bg-white font-bold" /></label>
-                                <label className="block text-xs font-bold">{copy("سعر الوحدة", "Unit price")}<input id="invoice-price" {...fieldError('price')} title={copy("سعر الوحدة", "Unit price")} type="number" min="0" step="0.01" placeholder={copy("سعر الوحدة", "Unit price")} value={currentItem.unitPrice} onChange={e => setCurrentItem({ ...currentItem, unitPrice: parseFloat(e.target.value) || 0 })} className="p-2 border rounded text-sm text-center bg-white font-bold" /></label>
-                            </div>
-                            {errorMessage('quantity')}
-                            {errorMessage('price')}
-                            <button type="button" onClick={() => { setCurrentItem(emptyItem); setEditorError(null); }} className="text-sm text-gray-600 underline">{copy("مسح البند الجاري إدخاله", "Clear item entry")}</button>
-                            <button
-                                onClick={() => {
-                                    if (!currentItem.description.trim()) {
-                                        showEditorError('description', copy("يرجى كتابة اسم أو وصف الصنف", "Enter an item name or description."));
-                                        return;
-                                    }
-                                    if (!Number.isFinite(currentItem.quantity) || currentItem.quantity <= 0) {
-                                        showEditorError('quantity', copy("أدخل كمية أكبر من صفر.", "Enter a quantity greater than zero."));
-                                        return;
-                                    }
-                                    if (!Number.isFinite(currentItem.unitPrice) || currentItem.unitPrice < 0) {
-                                        showEditorError('price', copy("أدخل سعراً لا يقل عن صفر.", "Enter a price of zero or more."));
-                                        return;
-                                    }
-                                    setEditorError(null);
-                                    const item = {
-                                        ...currentItem,
-                                        id: Date.now().toString(),
-                                        total: Math.round((currentItem.quantity * currentItem.unitPrice + Number.EPSILON) * 100) / 100
-                                    };
-                                    setCurrentInvoice(prev => ({ ...prev, items: [...(prev.items || []), item] }));
-                                    setCurrentItem(emptyItem);
-                                }}
-                                className="w-full bg-blue-600 text-white py-2 rounded font-bold text-sm hover:bg-blue-700 active:bg-blue-800 transition-colors"
-                            >
-                                {copy("إضافة بند", "Add item")}
+                        <div><label className="mb-1 block text-xs font-bold text-slate-600">{copy("ملاحظات", "Notes")}</label>
+                            <textarea rows={2} value={currentInvoice.notes || ''} onChange={e => setCurrentInvoice({ ...currentInvoice, notes: e.target.value })} className="w-full rounded border border-slate-300 bg-white px-2 py-1.5 text-[13px]" /></div>
+
+                        <div className="flex flex-wrap gap-2">
+                            <button id="invoice-save" type="button" onClick={handleSaveInvoice} disabled={savingInvoice}
+                                className="flex items-center gap-1.5 rounded border border-[#087474] bg-[#087474] px-4 py-2 text-[13px] font-black text-white hover:bg-[#065f5f] disabled:cursor-wait disabled:opacity-60">
+                                <Save size={15} /> {savingInvoice ? copy("جارٍ الإصدار…", "Issuing…") : copy("إصدار نهائي مع QR", "Issue with QR")}
                             </button>
+                            <button type="button" disabled={savingInvoice} onClick={() => { setPreviewOpen(false); setViewMode('list'); }}
+                                className="rounded border border-slate-300 bg-white px-4 py-2 text-[13px] font-bold text-slate-700 hover:bg-slate-50">{copy("حفظ كمسودة", "Save draft")}</button>
+                            <button type="button" disabled={savingInvoice} onClick={() => { setPreviewOpen(false); setEditorError(null); setViewMode('list'); }}
+                                className="rounded border border-slate-300 bg-white px-4 py-2 text-[13px] font-bold text-slate-700 hover:bg-slate-50">{copy("إلغاء", "Cancel")}</button>
                         </div>
-                    </div>
-
-                    {(currentInvoice.items || []).length > 0 && (
-                        <div className="border border-blue-200 rounded-lg overflow-hidden bg-white">
-                            <div className="bg-blue-600 text-white px-3 py-2 text-xs font-black">
-                                {copy("الأصناف المضافة", "Added items")} ({currentInvoice.items.length})
-                            </div>
-                            <table className="w-full text-xs">
-                                <thead className="bg-gray-800 text-white">
-                                    <tr>
-                                        <th className="p-2 text-start font-bold">{copy("الصنف", "Item")}</th>
-                                        <th className="p-2 text-center font-bold w-10">{copy("كمية", "Qty")}</th>
-                                        <th className="p-2 text-center font-bold w-16">{copy("السعر", "Price")}</th>
-                                        <th className="p-2 text-center font-bold w-16">{copy("الإجمالي", "Total")}</th>
-                                        <th className="p-2 w-8"></th>
-                                    </tr>
-                                </thead>
-                                <tbody className="divide-y divide-gray-100">
-                                    {(currentInvoice.items || []).map((item, index) => (
-                                        <tr key={item.id} id={"invoice-item-" + index} tabIndex={-1} {...fieldError("item-" + index)} className="hover:bg-gray-50 group">
-                                            <td className="p-2 font-bold text-gray-800 break-words max-w-[100px]">{item.description}{errorMessage("item-" + index)}</td>
-                                            <td className="p-2 text-center text-gray-600 font-mono">{item.quantity}</td>
-                                            <td className="p-2 text-center font-mono text-gray-700">{formatInvoiceMoney(item.unitPrice)}</td>
-                                            <td className="p-2 text-center font-black text-green-700">{formatInvoiceMoney(item.total)}</td>
-                                            <td className="p-2 text-center">
-                                                <button
-                                                    title={copy("حذف البند", "Remove item")}
-                                                    onClick={() => setCurrentInvoice(prev => ({ ...prev, items: (prev.items || []).filter(i => i.id !== item.id) }))}
-                                                    className="text-red-400 hover:text-red-600 transition-colors"
-                                                ><Trash2 size={13} /></button>
-                                            </td>
-                                        </tr>
-                                    ))}
-                                </tbody>
-                                <tfoot className="bg-gray-50 border-t-2 border-gray-200">
-                                    <tr>
-                                        <td colSpan={3} className="p-2 text-start font-black text-gray-600 text-[10px] uppercase">{copy("الإجمالي الفرعي:", "Subtotal")}</td>
-                                        <td className="p-2 text-center font-black text-jilco-900">{formatInvoiceMoney(subtotal)}</td>
-                                        <td></td>
-                                    </tr>
-                                </tfoot>
-                            </table>
-                        </div>
-                    )}
-                </fieldset>
+                    </fieldset>
+                </div>
             </div>
             </>}
 
             {/* Invoice Preview View */}
             <div className={`${previewOpen ? 'relative' : 'absolute [inset-inline-start:100%] lg:static'} flex-1 min-h-0 min-w-0 bg-gray-200 p-3 lg:p-8 overflow-auto print:static print:p-0 print:bg-white print:overflow-visible print:block`}>
-                <div id="printable-area" lang="ar" dir="rtl" style={{ '--invoice-preview-scale': previewOpen ? previewScale : 1 } as React.CSSProperties} className="invoice-print-document bg-white shadow-2xl mx-auto w-[210mm] min-h-[297mm] p-0 relative flex flex-col [zoom:var(--invoice-preview-scale)] lg:[zoom:1] print:[zoom:1] print:shadow-none print:w-full">
-                    {currentInvoice.status === 'cancelled' && <div className="border-b bg-red-100 p-2 text-center font-bold text-red-900">{copy("فاتورة ملغاة", "Voided invoice")}</div>}
-                    {viewMode === "editor" && <div className="border-b bg-amber-100 p-2 text-center font-bold text-amber-900">{copy("مسودة غير صادرة", "Draft not issued")}</div>}
-                    <div className="absolute inset-3 border-[6px] border-jilco-900 pointer-events-none z-0"></div>
-                    <div className="absolute inset-[18px] border border-gold-500 pointer-events-none z-0"></div>
-                    <div className="relative z-10 flex flex-col flex-1 m-[28px] bg-white">
-                        <header className="px-10 py-6 border-b-2 border-jilco-100 flex justify-between items-center bg-white min-h-[180px] relative shrink-0">
-                            <div className="w-1/3 text-right">
-                                <h1 className="text-2xl font-black text-jilco-900 mb-0.5">{config.headerTitle}</h1>
-                                <p className="text-[10px] font-bold text-gray-500 mb-1">{config.headerSubtitle}</p>
-                                <p className="text-[11px] font-black text-jilco-800">الرقم الضريبي: {config.taxNumber}</p>
-                                {config.commercialRegistration && <p className="text-[10px] text-gray-600">السجل التجاري: {config.commercialRegistration}</p>}
-                                {config.contactPhone && <p className="text-[10px]" dir="ltr">{config.contactPhone}</p>}
-                                {config.contactEmail && <p className="text-[10px]" dir="ltr">{config.contactEmail}</p>}
-                            </div>
-                            <div className="w-1/3 flex justify-center">
-                                {config.logo && <img src={config.logo} alt="Logo" className="h-32 w-auto object-contain" />}
-                            </div>
-                            <div className="w-1/3 text-left flex flex-col items-end" dir="ltr">
-                                <h2 className="text-lg font-black text-jilco-900 tracking-tighter uppercase">Tax Invoice</h2>
-                                <p className="text-[10px] text-gray-400 font-bold">فاتورة ضريبية</p>
-                            </div>
-                        </header>
-
-                        <div className="px-10 py-6 flex-1 flex flex-col">
-                            <div className="grid grid-cols-2 gap-6 mb-8 bg-gray-50/80 p-5 rounded-xl border border-gray-100">
-                                <div>
-                                    <p className="text-[10px] font-bold text-gray-400 uppercase tracking-widest mb-1">فاتورة إلى / Invoice To</p>
-                                    <h3 className="text-xl font-black text-black mb-1">{currentInvoice.customerName || '..........................'}</h3>
-                                    <p className="text-xs font-bold text-gray-500">الرقم الضريبي: {currentInvoice.customerVatNumber || 'N/A'}</p>
-                                </div>
-                                <div className="text-left font-mono text-xs flex flex-col items-end justify-center" dir="ltr">
-                                    <p className="bg-white px-4 py-1.5 rounded-lg border border-gray-200 min-w-[160px] flex justify-between gap-4 mb-2">
-                                        <span className="text-gray-400 font-sans font-black text-[9px] uppercase">Invoice No:</span>
-                                        <span className="font-black text-jilco-900">{currentInvoice.number}</span>
-                                    </p>
-                                    <p className="bg-white px-4 py-1.5 rounded-lg border border-gray-200 min-w-[160px] flex justify-between gap-4">
-                                        <span className="text-gray-400 font-sans font-black text-[9px] uppercase">Date:</span>
-                                        <span className="font-black text-jilco-900">{currentInvoice.date}</span>
-                                    </p>
-                                    <p className="bg-white px-4 py-1.5 rounded-lg border border-gray-200 min-w-[160px] flex justify-between gap-4 mt-2">
-                                        <span className="text-gray-400 font-sans font-black text-[9px] uppercase">Due date:</span>
-                                        <span className="font-black text-jilco-900">{currentInvoice.dueDate || '—'}</span>
-                                    </p>
-                                </div>
-                            </div>
-
-                            <table className="invoice-items-table w-full border-collapse border-2 border-jilco-900 mb-6">
-                                <thead>
-                                    <tr className="bg-jilco-900 text-white text-[10px] font-black uppercase">
-                                        <th className="p-2 text-center w-10 border border-jilco-900">#</th>
-                                        <th className="p-2 text-right border border-jilco-900">البيان / Description</th>
-                                        <th className="p-2 text-center w-20 border border-jilco-900">الكمية</th>
-                                        <th className="p-2 text-center w-28 border border-jilco-900">سعر الوحدة</th>
-                                        <th className="p-2 text-center w-28 border border-jilco-900">الإجمالي (SAR)</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    {(currentInvoice.items || []).length === 0 && (
-                                        <tr>
-                                            <td colSpan={5} className="p-4 text-center text-gray-300 text-xs font-bold border border-gray-300">
-                                                لا توجد بنود مضافة
-                                            </td>
-                                        </tr>
-                                    )}
-                                    {(currentInvoice.items || []).map((item, idx) => (
-                                        <tr key={idx} className="border-b border-gray-300">
-                                            <td className="p-2 text-center font-bold text-gray-600 border border-gray-300 text-xs">{idx + 1}</td>
-                                            <td className="p-2 font-bold text-gray-900 text-xs border border-gray-300 leading-tight">{item.description}{item.details?.trim() && <span className="mt-1 block whitespace-pre-line text-[10px] font-medium text-gray-600">{item.details}</span>}</td>
-                                            <td className="p-2 text-center font-bold text-gray-900 border border-gray-300 text-xs">{item.quantity}</td>
-                                            <td className="p-2 text-center font-mono font-bold border border-gray-300 text-xs">{formatInvoiceMoney(item.unitPrice)}</td>
-                                            <td className="p-2 text-center font-black text-black border border-gray-300 text-xs">{formatInvoiceMoney(item.total)}</td>
-                                        </tr>
-                                    ))}
-                                </tbody>
-                            </table>
-
-                            <div className="flex justify-between items-end mt-6">
-                                <div className="w-64 space-y-2 rounded-lg border border-gray-200 p-4 text-xs">
-                                    <p className="font-black text-jilco-900">حالة الفاتورة</p>
-                                    <p className={`font-bold ${invoiceOverdue(currentInvoice) ? 'text-red-700' : 'text-gray-700'}`}>
-                                        {currentInvoice.status === 'cancelled' ? 'ملغاة' : invoiceOverdue(currentInvoice) ? 'متأخرة عن السداد' : currentInvoice.status === 'paid' ? 'مدفوعة' : currentInvoice.status === 'partial' ? 'مدفوعة جزئياً' : 'بانتظار الدفع'}
-                                    </p>
-                                    <p className="text-gray-600">المبلغ المسدد: <b>{formatInvoiceMoney(currentInvoice.paidAmount || 0)} ر.س</b></p>
-                                    <p className="text-gray-600">المتبقي: <b>{formatInvoiceMoney(Math.max(0, grandTotal - (Number(currentInvoice.paidAmount) || 0)))} ر.س</b></p>
-                                </div>
-                                <div className="w-72 bg-white p-5 rounded-2xl border-4 border-jilco-900 shadow-xl space-y-3 relative overflow-hidden">
-                                    <div className="flex justify-between text-[10px] font-black text-gray-500 uppercase">
-                                        <span>الإجمالي الفرعي / Subtotal:</span>
-                                        <span className="font-mono text-black">{formatInvoiceMoney(subtotal)}</span>
-                                    </div>
-                                    {discount > 0 && <div className="flex justify-between text-[10px] font-black text-red-600">
-                                        <span>الخصم / Discount:</span>
-                                        <span className="font-mono">−{formatInvoiceMoney(discount)}</span>
-                                    </div>}
-                                    <div className="flex justify-between text-[10px] font-black text-gray-500 uppercase">
-                                        <span>الوعاء الضريبي / Ex. VAT:</span>
-                                        <span className="font-mono text-black">
-                                            {formatInvoiceMoney(baseAmount)}
-                                        </span>
-                                    </div>
-                                    <div className="flex justify-between text-[10px] font-black text-gray-500 uppercase">
-                                        <span>الضريبة / VAT 15%:</span>
-                                        <span className="font-mono text-red-600">
-                                            {formatInvoiceMoney(tax)}
-                                        </span>
-                                    </div>
-                                    <div className="border-t-2 border-gray-100 pt-3 flex justify-between items-center">
-                                        <span className="font-black text-jilco-900 text-xs uppercase">الإجمالي شامل الضريبة / Total:</span>
-                                        <div className="text-left">
-                                            <span className="font-black text-black text-2xl font-mono">{formatInvoiceMoney(grandTotal)}</span>
-                                            <p className="text-[8px] text-gold-600 font-black text-center uppercase">SAR</p>
-                                        </div>
-                                    </div>
-                                </div>
-                            </div>
-
-                            <div className="mt-8 border-t-2 border-gray-100 pt-4 text-center">
-                                <p className="text-xs text-gray-400 font-bold mb-1">المبلغ كتابة: <span className="text-jilco-900 font-black">{amountInArabicWords(grandTotal)}</span></p>
-                                <div className="flex justify-between items-end gap-4 mt-4 text-right">
-                                    <div className="space-y-2 text-[10px]">
-                                        {(config.bankAccounts || []).filter(bank => bank.bankName?.trim()).map(bank => (
-                                            <div key={bank.id}>
-                                                <p className="font-bold">{bank.bankName}</p>
-                                                {bank.accountNumber && <p>رقم الحساب: <span dir="ltr">{bank.accountNumber}</span></p>}
-                                                {bank.iban && <p dir="ltr">IBAN: {bank.iban}</p>}
-                                            </div>
-                                        ))}
-                                    </div>
-                                    {config.stamp && <img src={config.stamp} alt="ختم الشركة" className="h-24 w-32 object-contain shrink-0" />}
-                                </div>
-                            </div>
+                <div id="printable-area" lang="ar" dir="rtl" style={{ '--invoice-preview-scale': previewOpen ? previewScale : 1 } as React.CSSProperties} className="invoice-print-document relative mx-auto flex min-h-[297mm] w-[210mm] flex-col bg-white p-[14mm] text-[#1b2b5b] shadow-2xl [zoom:var(--invoice-preview-scale)] lg:[zoom:1] print:w-full print:shadow-none print:[zoom:1]">
+                    {currentInvoice.status === 'cancelled' && <div className="mb-3 border border-red-200 bg-red-50 p-2 text-center font-bold text-red-900">فاتورة ملغاة{currentInvoice.voidReason ? ` — ${currentInvoice.voidReason}` : ''}</div>}
+                    {viewMode === "editor" && <div className="mb-3 border border-amber-200 bg-amber-50 p-2 text-center font-bold text-amber-900">مسودة غير صادرة</div>}
+                    <header className="flex items-start justify-between pb-3">
+                        {config.logo
+                            ? <img src={config.logo} alt="جيلكو للمصاعد" className="h-16 object-contain" />
+                            : <div dir="ltr" className="leading-none"><div className="text-[34px] font-black tracking-[0.18em] text-[#1b2b5b]">JEELCO</div><div className="mt-1.5 text-[10px] font-bold tracking-[0.55em] text-[#087474]">ELEVATORS</div></div>}
+                        <div className="text-left text-[11px] leading-5 text-slate-700">
+                            <div className="text-[13px] font-black text-[#1b2b5b]">{config.headerTitle}</div>
+                            <div dir="ltr" className="text-slate-600">{config.headerSubtitle}</div>
+                            <div>{config.footerText}</div>
+                            <div>الرقم الضريبي: <span dir="ltr">{config.taxNumber}</span>{config.commercialRegistration && <> | السجل التجاري: <span dir="ltr">{config.commercialRegistration}</span></>}</div>
+                            <div><span dir="ltr">{config.contactPhone}</span> {config.contactEmail && <span dir="ltr">{config.contactEmail}</span>}</div>
+                            {config.website && <div dir="ltr">{config.website}</div>}
                         </div>
-
-                        <footer className="w-full bg-white shrink-0 mt-auto">
-                            <div className="bg-jilco-900 text-white py-3 px-10 flex justify-between items-center text-[10px] font-bold h-[45px]">
-                                <div className="flex items-center gap-2"><MapPin size={12} className="text-gold-400" /><span>{config.footerText}</span></div>
-                                {config.website && <div className="flex items-center gap-2" dir="ltr"><Globe size={12} className="text-gold-400" /><span>{config.website}</span></div>}
-                            </div>
-                        </footer>
+                    </header>
+                    <div className="relative border-b-[2.5px] border-[#087474]"><span className="absolute -bottom-px right-0 h-3.5 w-3.5 bg-[#087474]" /></div>
+                    <div className="mt-2.5 flex items-center justify-between">
+                        <div>
+                            <h1 className="text-[20px] font-black text-[#1b2b5b]">{currentInvoice.type === 'simplified' ? 'فاتورة ضريبية مبسطة' : 'فاتورة ضريبية'}</h1>
+                            <p className="text-[10px] font-bold text-slate-500">{currentInvoice.type === 'simplified' ? 'Simplified Tax Invoice' : 'Tax Invoice'}</p>
+                        </div>
+                        <div dir="ltr" className="rounded-md border border-[#1b2b5b] px-3 py-1 text-[13px] font-black">{currentInvoice.number}</div>
                     </div>
+
+                    <div className="mb-3 mt-3 grid grid-cols-2 gap-3 text-[12px]">
+                        <div className="rounded border border-slate-300 p-2">
+                            <div className="mb-1 font-extrabold text-[#087474]">المشتري</div>
+                            <div className="font-bold">{currentInvoice.customerName || 'عميل نقدي'}</div>
+                            {currentInvoice.customerAddress && <div>{currentInvoice.customerAddress}</div>}
+                            {currentInvoice.customerVatNumber && <div>الرقم الضريبي: <span dir="ltr">{currentInvoice.customerVatNumber}</span></div>}
+                            {currentInvoice.customerPhone && <div dir="ltr" className="text-right">{currentInvoice.customerPhone}</div>}
+                        </div>
+                        <div className="rounded border border-slate-300 p-2">
+                            <div>تاريخ الإصدار: <span dir="ltr" className="font-bold">{currentInvoice.date}</span>
+                                {currentInvoice.issuedAt && <> الوقت: <span dir="ltr">{new Date(currentInvoice.issuedAt).toLocaleTimeString('ar-SA', { timeZone: 'Asia/Riyadh' })}</span></>}</div>
+                            {currentInvoice.supplyDate && <div>تاريخ التوريد: <span dir="ltr">{currentInvoice.supplyDate}</span></div>}
+                            {currentInvoice.dueDate && <div>تاريخ الاستحقاق: <span dir="ltr">{currentInvoice.dueDate}</span></div>}
+                            {currentInvoice.poRef && <div>مرجع طلب الشراء: {currentInvoice.poRef}</div>}
+                            {currentInvoice.quoteRef && <div>مرجع عرض السعر: {currentInvoice.quoteRef}</div>}
+                            <div>حالة الفاتورة: <b>{currentInvoice.status === 'cancelled' ? 'ملغاة' : invoiceOverdue(currentInvoice) ? 'متأخرة عن السداد' : currentInvoice.status === 'paid' ? 'مدفوعة' : currentInvoice.status === 'partial' ? 'مدفوعة جزئياً' : 'بانتظار الدفع'}</b></div>
+                        </div>
+                    </div>
+
+                    <table className="w-full border-collapse border border-slate-400 text-[12px]">
+                        <thead><tr className="bg-[#1b2b5b] text-white">
+                            {['#', 'الوصف', 'الكمية', 'الوحدة', 'سعر الوحدة', 'الخصم', 'قبل الضريبة', 'نسبة الضريبة', 'مبلغ الضريبة', 'الإجمالي'].map(h =>
+                                <th key={h} className="border border-slate-400 px-1.5 py-1 text-right font-bold">{h}</th>)}
+                        </tr></thead>
+                        <tbody>
+                            {(currentInvoice.items || []).filter(item => item.description.trim()).length === 0 && (
+                                <tr><td colSpan={10} className="border border-slate-300 px-1.5 py-3 text-center font-bold text-slate-400">لا توجد بنود مضافة</td></tr>
+                            )}
+                            {(currentInvoice.items || []).filter(item => item.description.trim()).map((item, idx) => {
+                                const line = calculateInvoiceLine(item, currentInvoice.isTaxInclusive);
+                                return (
+                                    <tr key={item.id || idx}>
+                                        <td className="border border-slate-300 px-1.5 py-1">{idx + 1}</td>
+                                        <td className="border border-slate-300 px-1.5 py-1"><b>{item.description}</b>
+                                            {item.details?.trim() && <span className="block whitespace-pre-line text-[10px] text-slate-500">{item.details}</span>}</td>
+                                        <td className="border border-slate-300 px-1.5 py-1" dir="ltr">{item.quantity}</td>
+                                        <td className="border border-slate-300 px-1.5 py-1">{item.unit || 'خدمة'}</td>
+                                        <td className="border border-slate-300 px-1.5 py-1" dir="ltr">{formatInvoiceMoney(item.unitPrice)}</td>
+                                        <td className="border border-slate-300 px-1.5 py-1" dir="ltr">{formatInvoiceMoney(line.discount)}</td>
+                                        <td className="border border-slate-300 px-1.5 py-1" dir="ltr">{formatInvoiceMoney(line.taxable)}</td>
+                                        <td className="border border-slate-300 px-1.5 py-1" dir="ltr">15%</td>
+                                        <td className="border border-slate-300 px-1.5 py-1" dir="ltr">{formatInvoiceMoney(line.taxAmount)}</td>
+                                        <td className="border border-slate-300 px-1.5 py-1 font-bold" dir="ltr">{formatInvoiceMoney(line.total)}</td>
+                                    </tr>
+                                );
+                            })}
+                        </tbody>
+                    </table>
+
+                    <div className="mt-3 flex items-start justify-between gap-4">
+                        <div className="flex-1 text-[12px]">
+                            <div className="font-bold">المبلغ كتابة: {amountInArabicWords(grandTotal)}</div>
+                            {(config.bankAccounts || []).some(bank => bank.bankName?.trim()) && (
+                                <div className="mt-2 rounded border border-slate-300 p-2">
+                                    <div className="font-bold text-[#087474]">بيانات التحويل البنكي</div>
+                                    {(config.bankAccounts || []).filter(bank => bank.bankName?.trim()).map(bank => (
+                                        <div key={bank.id}>
+                                            <div>{bank.bankName} — {config.headerTitle}</div>
+                                            {bank.accountNumber && <div>رقم الحساب: <span dir="ltr">{bank.accountNumber}</span></div>}
+                                            {bank.iban && <div>الآيبان: <span dir="ltr">{bank.iban}</span></div>}
+                                        </div>
+                                    ))}
+                                </div>
+                            )}
+                            <div className="mt-2 text-slate-600">المبلغ المسدد: <b dir="ltr">{formatInvoiceMoney(currentInvoice.paidAmount || 0)}</b> ر.س · المتبقي: <b dir="ltr">{formatInvoiceMoney(Math.max(0, grandTotal - (Number(currentInvoice.paidAmount) || 0)))}</b> ر.س</div>
+                            {currentInvoice.notes && <div className="mt-2">ملاحظات: {currentInvoice.notes}</div>}
+                        </div>
+                        <table className="border-collapse text-[13px]"><tbody>
+                            <tr><td className="border border-slate-300 px-3 py-1">المجموع قبل الخصم</td><td className="border border-slate-300 px-3 py-1" dir="ltr">{formatInvoiceMoney(grossSubtotal)}</td></tr>
+                            <tr><td className="border border-slate-300 px-3 py-1">إجمالي الخصم</td><td className="border border-slate-300 px-3 py-1" dir="ltr">{formatInvoiceMoney(totalDiscount)}</td></tr>
+                            <tr><td className="border border-slate-300 px-3 py-1">الخاضع للضريبة</td><td className="border border-slate-300 px-3 py-1" dir="ltr">{formatInvoiceMoney(baseAmount)}</td></tr>
+                            <tr><td className="border border-slate-300 px-3 py-1">ضريبة القيمة المضافة</td><td className="border border-slate-300 px-3 py-1" dir="ltr">{formatInvoiceMoney(tax)}</td></tr>
+                            <tr className="bg-[#087474] font-black text-white"><td className="border border-[#087474] px-3 py-1.5">الإجمالي شامل الضريبة (ر.س)</td><td className="border border-slate-400 px-3 py-1.5" dir="ltr">{formatInvoiceMoney(grandTotal)}</td></tr>
+                        </tbody></table>
+                        <div className="text-center">
+                            {qrImage && <img src={qrImage} width={130} height={130} alt="رمز QR" />}
+                            <div className="mt-1 text-[10px] text-slate-500">رمز الاستجابة السريعة</div>
+                        </div>
+                    </div>
+
+                    {config.stamp && viewMode !== 'editor' && (
+                        <div className="ms-2 mt-1 flex justify-start">
+                            <img src={config.stamp} alt="ختم الشركة" className="h-[38mm] w-[38mm] object-contain opacity-90 mix-blend-multiply" style={{ transform: 'rotate(-4deg)' }} />
+                        </div>
+                    )}
+
+                    <footer className="mt-auto flex items-center justify-between border-t-2 border-[#087474] pt-2 text-[10px] text-slate-600">
+                        <div><b className="text-[#1b2b5b]">جيلكو للمصاعد</b> — {config.footerText}</div>
+                        <div className="font-extrabold text-[#087474]">حلول هندسية للمصاعد مصممة لمشروعك</div>
+                        <div dir="ltr">{config.contactPhone}{config.website ? ` · ${config.website}` : ''}</div>
+                    </footer>
                 </div>
             </div>
         </div>
