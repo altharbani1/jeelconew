@@ -64,6 +64,14 @@ export const PurchaseModule: React.FC<{ initialTab?: PurchaseTab; reportOnly?: b
   // Search States
   const [supplierSearch, setSupplierSearch] = useState('');
   const [invoiceSearch, setInvoiceSearch] = useState('');
+  const [paymentSearch, setPaymentSearch] = useState('');
+  const [paymentSupplierFilter, setPaymentSupplierFilter] = useState('');
+  const [paymentMethodFilter, setPaymentMethodFilter] = useState('');
+  const [paymentDateFrom, setPaymentDateFrom] = useState('');
+  const [paymentDateTo, setPaymentDateTo] = useState('');
+  const [productSearch, setProductSearch] = useState('');
+  const [productSupplierFilter, setProductSupplierFilter] = useState('');
+  const [showMoreTabs, setShowMoreTabs] = useState(false);
 
   // Form States (Modals)
   const [showSupplierModal, setShowSupplierModal] = useState(false);
@@ -304,7 +312,7 @@ setCurrentInvoice(prev => ({ ...prev, attachments: (prev.attachments || []).filt
     const paid = inv.id ? paidOf(inv as PurchaseInvoice) : (inv.paidAmount || 0);
     const linked = inv.id ? payments.filter(pay => pay.invoiceId === inv.id) : [];
     return (
-      <div id="printable-area" lang="ar" dir="rtl" style={voucherFontStyle} className="mx-auto w-full max-w-[900px] rounded-md border border-slate-400 bg-white p-3.5 text-[#14202e] print:max-w-none print:border-0 print:p-0">
+      <div id="printable-area" lang="ar" dir="rtl" style={voucherFontStyle} className="mx-auto w-full min-w-0 max-w-[900px] overflow-hidden rounded-md border border-slate-400 bg-white p-3 sm:p-3.5 text-[#14202e] print:max-w-none print:border-0 print:p-0">
         {draftUnsaved && <div className="mb-3 border border-amber-200 bg-amber-50 p-2 text-center text-sm font-bold text-amber-900 print:hidden">مسودة غير محفوظة</div>}
         <header className="flex items-center justify-between gap-4 rounded border-b-[3px] border-[#087474] bg-[#1b2b5b] px-3.5 py-2.5 text-white">
           <div className="flex items-center gap-3">
@@ -334,7 +342,7 @@ setCurrentInvoice(prev => ({ ...prev, attachments: (prev.attachments || []).filt
               <dt className="bg-slate-100 px-3 py-2 font-black text-slate-600">{label}</dt><dd className="m-0 px-3 py-2 font-bold">{value}</dd>
             </div>))}
         </dl>
-        <div className="overflow-x-auto"><table className="w-full min-w-[640px] border-collapse">
+        <div className="overflow-x-auto"><table className="w-full min-w-[560px] border-collapse">
           <thead><tr>{['الصنف', 'رقم القطعة', 'الكمية', 'سعر الوحدة قبل الضريبة', 'الإجمالي قبل الضريبة'].map(h => <th key={h} className={voucherThClass}>{h}</th>)}</tr></thead>
           <tbody>{items.map((item, idx) => <tr key={item.id || idx}>
             <td className={`${voucherTdClass} font-bold`}>{item.description}</td>
@@ -353,7 +361,7 @@ setCurrentInvoice(prev => ({ ...prev, attachments: (prev.attachments || []).filt
         </div>
         {linked.length > 0 && <>
           <h3 className={voucherSectionTitleClass + ' mt-4'}>الدفعات وسندات الصرف المرتبطة</h3>
-          <div className="overflow-x-auto"><table className="w-full min-w-[640px] border-collapse">
+          <div className="overflow-x-auto"><table className="w-full min-w-[560px] border-collapse">
             <thead><tr>{['سند الصرف', 'التاريخ', 'طريقة الدفع', 'المرجع', 'المبلغ', 'إجراء'].map(h => <th key={h} className={voucherThClass}>{h}</th>)}</tr></thead>
             <tbody>{linked.map(pay => <tr key={pay.id}>
               <td className={voucherTdClass}><VoucherBadge tone="in">PV-{pay.id.slice(-6)}</VoucherBadge></td>
@@ -414,108 +422,110 @@ setCurrentInvoice(prev => ({ ...prev, attachments: (prev.attachments || []).filt
 
   // --- TAB CONTENT ---
 
-  const renderSuppliers = () => (
-    <div className="space-y-4">
-      <div className={voucherSectionClass + " flex flex-wrap items-center gap-2"}>
-        <div className="relative flex-1 max-w-md">
-          <Search className="absolute right-3 top-2.5 text-gray-400" size={18} />
-          <input
-            title="Search Suppliers"
-            type="text" placeholder="بحث عن مورد..."
-            value={supplierSearch} onChange={e => setSupplierSearch(e.target.value)}
-            className={voucherInputClass + " pr-9"}
-          />
-        </div>
-        <button
-          onClick={() => { setCurrentSupplier({}); setShowSupplierModal(true); }}
-          className={voucherBtnPrimaryClass}
-        >
-          <Plus size={18} /> إضافة مورد
-        </button>
-      </div>
-
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        {suppliers.filter(s => s.name.includes(supplierSearch)).map(supplier => (
-          <div key={supplier.id} className="bg-white p-5 rounded-xl border border-gray-200 shadow-sm hover:shadow-md transition-shadow relative group">
-            <div className="flex justify-between items-start mb-2">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 bg-blue-50 text-blue-600 rounded-full flex items-center justify-center font-bold">
-                  {supplier.name.charAt(0)}
-                </div>
-                <div>
-                  <h3 className="font-bold text-gray-800">{supplier.name}</h3>
-                  <p className="text-xs text-gray-500 font-bold">{supplier.contactPerson}</p>
-                </div>
-              </div>
-              <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                <button title="Edit Supplier" onClick={() => { setCurrentSupplier(supplier); setShowSupplierModal(true); }} className="p-1 text-blue-600 hover:bg-blue-50 rounded"><Edit size={16} /></button>
-                <button title="Delete Supplier" onClick={() => handleDeleteSupplier(supplier.id)} className="p-1 text-red-500 hover:bg-red-50 rounded"><Trash2 size={16} /></button>
-              </div>
-            </div>
-            <div className="space-y-1 text-sm text-gray-600 mt-3 border-t pt-3 border-gray-50 font-bold">
-              <p className="flex items-center gap-2"><span className="font-bold text-xs">هاتف:</span> {supplier.phone}</p>
-              <p className="flex items-center gap-2"><span className="font-bold text-xs">ضريبي:</span> {supplier.vatNumber || '-'}</p>
-            </div>
+  const renderSuppliers = () => {
+    const filtered = suppliers.filter(sup => {
+      const q = supplierSearch.trim().toLowerCase();
+      return !q || `${sup.name} ${sup.contactPerson || ''} ${sup.phone || ''} ${sup.vatNumber || ''}`.toLowerCase().includes(q);
+    });
+    const outstanding = (supplierId: string) => invoices
+      .filter(inv => inv.supplierId === supplierId && inv.status !== 'draft')
+      .reduce((sum, inv) => sum + Math.max(0, inv.grandTotal - paidOf(inv)), 0);
+    return (
+      <div className="grid min-w-0 gap-3 [&>*]:min-w-0">
+        <VoucherStats items={[
+          { label: 'عدد الموردين', value: String(suppliers.length) },
+          { label: 'مستحق للموردين', value: money(suppliers.reduce((sum, sup) => sum + outstanding(sup.id), 0)), tone: 'red' },
+          { label: 'فواتير شراء معتمدة', value: String(invoices.filter(inv => inv.status !== 'draft').length) },
+          { label: 'منتجات موردين', value: String(products.length), tone: 'teal' },
+        ]} />
+        <div className={voucherSectionClass + " flex flex-wrap items-center gap-2"}>
+          <div className="relative min-w-[200px] flex-1">
+            <Search className="absolute right-3 top-2.5 text-slate-400" size={16} />
+            <input title="بحث الموردين" type="text" placeholder="بحث بالاسم أو المسؤول أو الهاتف أو الرقم الضريبي…" value={supplierSearch} onChange={e => setSupplierSearch(e.target.value)} className={voucherInputClass + " pr-9"} />
           </div>
-        ))}
-      </div>
-    </div>
-  );
-
-  const renderProducts = () => (
-    <div className="space-y-4">
-      <div className="flex justify-end mb-4">
-        <button
-          onClick={() => { setCurrentProduct({}); setShowProductModal(true); }}
-          className={voucherBtnPrimaryClass}
-        >
-          <Plus size={18} /> إضافة منتج
-        </button>
-      </div>
-      <div className="overflow-hidden rounded-md border border-slate-300 bg-white">
-        <table className="w-full text-sm text-right">
-          <thead className="bg-gray-50 text-gray-500 font-medium">
-            <tr>
-              <th className="p-4">اسم المنتج</th>
-              <th className="p-4">المورد</th>
-              <th className="p-4">سعر الشراء</th>
-              <th className="p-4">الوحدة</th>
-              <th className="p-4 w-24 text-center">إجراءات</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-gray-100">
-            {products.map(product => (
-              <tr key={product.id} className="hover:bg-gray-50">
-                <td className="p-4 font-bold text-gray-800">{product.name}</td>
-                <td className="p-4 text-gray-600 font-bold">{getSupplierName(product.supplierId)}</td>
-                <td className="p-4 text-gray-800 font-black">{product.purchasePrice.toLocaleString()}</td>
-                <td className="p-4 text-gray-500 font-bold">{product.unit}</td>
-                <td className="p-4 text-center">
-                  <div className="flex justify-center gap-2">
-                    <button
-                      onClick={() => { setCurrentProduct(product); setShowProductModal(true); }}
-                      className="text-blue-500 hover:text-blue-700 hover:bg-blue-50 p-1.5 rounded transition-colors"
-                      title="تعديل المنتج"
-                    >
-                      <Edit size={16} />
-                    </button>
-                    <button
-                      onClick={async () => { await deleteRecordLocallyAndCloud('jilco_supplier_products', product.id); }}
-                      className="text-red-400 hover:text-red-600 hover:bg-red-50 p-1.5 rounded transition-colors"
-                      title="حذف المنتج"
-                    >
-                      <Trash2 size={16} />
-                    </button>
+          <button onClick={() => { setCurrentSupplier({}); setShowSupplierModal(true); }} className={voucherBtnPrimaryClass}><Plus size={15} /> إضافة مورد</button>
+        </div>
+        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+          {filtered.map(supplier => (
+            <div key={supplier.id} className="rounded-md border border-slate-300 bg-white p-3">
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <span className="grid h-9 w-9 shrink-0 place-items-center rounded bg-[#e0f2f1] font-black text-[#065f5b]">{supplier.name.charAt(0)}</span>
+                  <div className="min-w-0">
+                    <h3 className="truncate text-[13px] font-black text-[#1b2b5b]">{supplier.name}</h3>
+                    <p className="truncate text-xs font-bold text-slate-500">{supplier.contactPerson || '—'}</p>
                   </div>
-                </td>
-              </tr>
-            ))}
-            {products.length === 0 && <tr><td colSpan={5} className="p-8 text-center text-gray-400">لا توجد منتجات مسجلة</td></tr>}
-          </tbody>
-        </table>
+                </div>
+                <div className="flex shrink-0 gap-1">
+                  <button title="كشف حساب المورد" onClick={() => { setStatementSupplierId(supplier.id); setActiveTab('statement'); }} className={voucherIconBtnClass}><FileText size={15} /></button>
+                  <button title="تعديل المورد" onClick={() => { setCurrentSupplier(supplier); setShowSupplierModal(true); }} className={voucherIconBtnClass}><Edit size={15} /></button>
+                  <button title="حذف المورد" onClick={() => handleDeleteSupplier(supplier.id)} className={`${voucherIconBtnClass} text-red-600`}><Trash2 size={15} /></button>
+                </div>
+              </div>
+              <dl className="mt-2.5 grid gap-1 border-t border-slate-200 pt-2.5 text-xs font-bold text-slate-600">
+                <div className="flex justify-between gap-2"><dt>الهاتف</dt><dd dir="ltr" className="tabular-nums">{supplier.phone || '—'}</dd></div>
+                <div className="flex justify-between gap-2"><dt>الرقم الضريبي</dt><dd dir="ltr" className="tabular-nums">{supplier.vatNumber || '—'}</dd></div>
+                <div className="flex justify-between gap-2"><dt>المستحق له</dt><dd dir="ltr" className="font-black tabular-nums text-red-700">{money(outstanding(supplier.id))}</dd></div>
+              </dl>
+            </div>
+          ))}
+          {filtered.length === 0 && <div className="rounded-md border border-slate-300 bg-white p-8 text-center font-bold text-slate-400 sm:col-span-2 lg:col-span-3">لا يوجد موردون مطابقون</div>}
+        </div>
       </div>
-    </div>
-  );
+    );
+  };
+
+  const renderProducts = () => {
+    const filtered = products.filter(product => {
+      const q = productSearch.trim().toLowerCase();
+      const hay = `${product.name} ${product.partNumber || ''} ${getSupplierName(product.supplierId)}`.toLowerCase();
+      return (!q || hay.includes(q)) && (!productSupplierFilter || product.supplierId === productSupplierFilter);
+    });
+    return (
+      <div className="grid min-w-0 gap-3 [&>*]:min-w-0">
+        <VoucherStats items={[
+          { label: 'عدد المنتجات', value: String(products.length) },
+          { label: 'إجمالي الكمية بالمخزون', value: String(products.reduce((sum, pr) => sum + (pr.currentQuantity || 0), 0)), tone: 'teal' },
+          { label: 'قيمة المخزون بسعر الشراء', value: money(products.reduce((sum, pr) => sum + (pr.currentQuantity || 0) * (pr.purchasePrice || 0), 0)) },
+          { label: 'منتجات بلا كمية', value: String(products.filter(pr => !(pr.currentQuantity || 0)).length), tone: 'red' },
+        ]} />
+        <div className={voucherSectionClass}>
+          <div className="grid grid-cols-2 items-end gap-2 lg:grid-cols-[2fr_1.2fr_auto_auto]">
+            <div className="col-span-2 lg:col-span-1"><label className={voucherLabelClass}>بحث</label>
+              <input title="بحث المنتجات" type="text" placeholder="اسم المنتج، رقم القطعة، المورد…" value={productSearch} onChange={e => setProductSearch(e.target.value)} className={voucherInputClass} /></div>
+            <div><label className={voucherLabelClass}>المورد</label>
+              <select title="تصفية المنتجات بالمورد" value={productSupplierFilter} onChange={e => setProductSupplierFilter(e.target.value)} className={voucherInputClass}>
+                <option value="">كل الموردين</option>{suppliers.map(sup => <option key={sup.id} value={sup.id}>{sup.name}</option>)}
+              </select></div>
+            <button onClick={() => { setProductSearch(''); setProductSupplierFilter(''); }} className={voucherBtnClass}>تصفية</button>
+            <button onClick={() => { setCurrentProduct({}); setShowProductModal(true); }} className={voucherBtnPrimaryClass}><Plus size={15} /> إضافة منتج</button>
+          </div>
+        </div>
+        <div className="overflow-hidden rounded-md border border-slate-300 bg-white">
+          <div className="overflow-x-auto"><table className="w-full min-w-[760px] border-collapse">
+            <thead><tr>{['اسم المنتج', 'رقم القطعة', 'المورد', 'سعر الشراء', 'الوحدة', 'الكمية', 'إجراءات'].map(h => <th key={h} className={voucherThClass}>{h}</th>)}</tr></thead>
+            <tbody>
+              {filtered.map(product => (
+                <tr key={product.id} className="hover:bg-[#f4f8f8]">
+                  <td className={`${voucherTdClass} font-bold`}>{product.name}</td>
+                  <td dir="ltr" className={`${voucherTdClass} text-right tabular-nums`}>{product.partNumber || '—'}</td>
+                  <td className={voucherTdClass}>{getSupplierName(product.supplierId)}</td>
+                  <td dir="ltr" className={`${voucherTdClass} text-right font-black tabular-nums`}>{money(product.purchasePrice)}</td>
+                  <td className={voucherTdClass}>{product.unit}</td>
+                  <td dir="ltr" className={`${voucherTdClass} text-right tabular-nums`}>{product.currentQuantity || 0}</td>
+                  <td className={voucherTdClass}><div className="flex gap-1">
+                    <button title="تعديل المنتج" onClick={() => { setCurrentProduct(product); setShowProductModal(true); }} className={voucherIconBtnClass}><Edit size={15} /></button>
+                    <button title="حذف المنتج" onClick={async () => { if (window.confirm('حذف المنتج؟')) await deleteRecordLocallyAndCloud('jilco_supplier_products', product.id); }} className={`${voucherIconBtnClass} text-red-600`}><Trash2 size={15} /></button>
+                  </div></td>
+                </tr>
+              ))}
+              {filtered.length === 0 && <tr><td colSpan={7} className="p-8 text-center font-bold text-slate-400">لا توجد منتجات مطابقة</td></tr>}
+            </tbody>
+          </table></div>
+        </div>
+      </div>
+    );
+  };
 
   const renderInvoices = () => {
     const now = new Date();
@@ -532,7 +542,7 @@ setCurrentInvoice(prev => ({ ...prev, attachments: (prev.attachments || []).filt
         && (!dateFrom || inv.date >= dateFrom) && (!dateTo || inv.date <= dateTo);
     });
     return (
-      <div className="grid gap-3">
+      <div className="grid min-w-0 gap-3 [&>*]:min-w-0">
         <div className="flex flex-wrap items-center gap-2">
           <span className="flex-1" />
           <button onClick={() => { setCurrentSupplier({}); setShowSupplierModal(true); }} className={voucherBtnClass}><Plus size={15} /> مورد جديد</button>
@@ -613,14 +623,14 @@ setCurrentInvoice(prev => ({ ...prev, attachments: (prev.attachments || []).filt
       void fromProduct;
     };
     return (
-      <div className="grid gap-3">
+      <div className="grid min-w-0 gap-3 [&>*]:min-w-0">
         <div className="flex flex-wrap items-center gap-2">
           <button onClick={() => setShowInvoiceEditor(false)} className={voucherBtnClass}>→ رجوع للمشتريات</button>
           <VoucherBadge tone={invoiceDirty ? 'neutral' : 'ok'}>{invoiceDirty ? 'مسودة غير محفوظة' : 'محفوظة'}</VoucherBadge>
-          <span className="flex-1" />
-          <button disabled={invoiceDirty || invoiceSaving} title={invoiceDirty ? 'احفظ فاتورة الشراء أولًا' : 'طباعة'} onClick={() => setPrintingInvoice(preview as PurchaseInvoice)} className={voucherBtnClass}><Printer size={15} /> طباعة</button>
-          <ShareButton disabled={invoiceDirty || invoiceSaving} disabledTitle="احفظ فاتورة الشراء أولًا" elementId="printable-area" fileName={`فاتورة-شراء-${currentInvoice.number || 'جديدة'}`} documentTitle={`فاتورة شراء ${currentInvoice.number || ''}`} recipientPhone={supplier?.phone} recipientName={supplier?.name} documentType="invoice" className={voucherBtnClass} />
-          <button disabled={invoiceSaving} onClick={handleSaveInvoice} className={voucherBtnPrimaryClass}><Save size={15} /> {invoiceSaving ? 'جارٍ الحفظ…' : 'حفظ فاتورة الشراء'}</button>
+          <span className="hidden flex-1 sm:block" />
+          <button disabled={invoiceSaving} onClick={handleSaveInvoice} className={`${voucherBtnPrimaryClass} order-first w-full sm:order-none sm:w-auto`}><Save size={15} /> {invoiceSaving ? 'جارٍ الحفظ…' : 'حفظ فاتورة الشراء'}</button>
+          <button disabled={invoiceDirty || invoiceSaving} title={invoiceDirty ? 'احفظ فاتورة الشراء أولًا' : 'طباعة'} onClick={() => setPrintingInvoice(preview as PurchaseInvoice)} className={`${voucherBtnClass} flex-1 sm:flex-none`}><Printer size={15} /> طباعة</button>
+          <ShareButton disabled={invoiceDirty || invoiceSaving} disabledTitle="احفظ فاتورة الشراء أولًا" elementId="printable-area" fileName={`فاتورة-شراء-${currentInvoice.number || 'جديدة'}`} documentTitle={`فاتورة شراء ${currentInvoice.number || ''}`} recipientPhone={supplier?.phone} recipientName={supplier?.name} documentType="invoice" className={`${voucherBtnClass} flex-1 sm:flex-none`} />
         </div>
         {invoiceDirty && <p role="status" className="rounded border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-xs font-bold text-amber-900">احفظ فاتورة الشراء أولًا لتفعيل الطباعة والمشاركة وتسجيل الدفعة.</p>}
         <section className={voucherSectionClass}>
@@ -723,12 +733,12 @@ setCurrentInvoice(prev => ({ ...prev, attachments: (prev.attachments || []).filt
     const pct = inv.grandTotal > 0 ? Math.min(100, Math.round(paid / inv.grandTotal * 100)) : 0;
     const supplier = suppliers.find(sup => sup.id === inv.supplierId);
     return (
-      <div className="grid gap-3">
+      <div className="grid min-w-0 gap-3 [&>*]:min-w-0">
         <div className="flex flex-wrap items-center gap-2">
           <button onClick={() => setDetailsInvoice(null)} className={voucherBtnClass}>→ رجوع للمشتريات</button>
           <VoucherBadge tone={statusMeta(inv.status).tone}>{statusMeta(inv.status).label}</VoucherBadge>
           <span className="flex-1" />
-          <button disabled={inv.status === 'draft' || inv.status === 'paid'} title={inv.status === 'draft' ? 'اعتمد الفاتورة أولًا' : 'تسجيل دفعة'} onClick={() => { setCurrentPayment({ supplierId: inv.supplierId, invoiceId: inv.id, amount: remain, method: 'transfer', date: new Date().toISOString().split('T')[0] }); setShowPaymentModal(true); }} className={voucherBtnNavyClass}><Plus size={15} /> تسجيل دفعة / سند صرف</button>
+          <button disabled={inv.status === 'draft' || inv.status === 'paid'} title={inv.status === 'draft' ? 'اعتمد الفاتورة أولًا' : 'تسجيل دفعة'} onClick={() => { setCurrentPayment({ supplierId: inv.supplierId, invoiceId: inv.id, amount: remain, method: 'transfer', date: new Date().toISOString().split('T')[0] }); setShowPaymentModal(true); }} className={`${voucherBtnNavyClass} w-full sm:w-auto`}><Plus size={15} /> تسجيل دفعة / سند صرف</button>
           <ShareButton elementId="printable-area" fileName={`فاتورة-شراء-${inv.number}`} documentTitle={`فاتورة شراء ${inv.number}`} recipientPhone={supplier?.phone} recipientName={supplier?.name} documentType="invoice" className={voucherBtnClass} />
           <button onClick={() => setPrintingInvoice(inv)} className={voucherBtnPrimaryClass}><Printer size={15} /> طباعة / PDF</button>
         </div>
@@ -744,105 +754,149 @@ setCurrentInvoice(prev => ({ ...prev, attachments: (prev.attachments || []).filt
     );
   };
 
-  const renderPayments = () => (
-    <div className="space-y-4">
-      <div className="flex justify-end mb-4">
-        <button
-          onClick={() => { setCurrentPayment({ method: 'transfer', date: new Date().toISOString().split('T')[0] }); setShowPaymentModal(true); }}
-          className={voucherBtnNavyClass}
-        >
-          <Plus size={18} /> تسجيل دفعة جديدة
-        </button>
+  const renderPayments = () => {
+    const now = new Date();
+    const monthPrefix = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+    const methodLabel = (method: SupplierPayment['method']) => method === 'cash' ? 'نقدًا' : method === 'check' ? 'شيك' : 'تحويل بنكي';
+    const filtered = payments.filter(pay => {
+      const q = paymentSearch.trim().toLowerCase();
+      const linked = pay.invoiceId ? invoices.find(inv => inv.id === pay.invoiceId) : undefined;
+      const hay = `pv-${pay.id.slice(-6)} ${getSupplierName(pay.supplierId)} ${linked?.number || ''} ${pay.referenceNumber || ''} ${pay.notes || ''}`.toLowerCase();
+      return (!q || hay.includes(q))
+        && (!paymentSupplierFilter || pay.supplierId === paymentSupplierFilter)
+        && (!paymentMethodFilter || pay.method === paymentMethodFilter)
+        && (!paymentDateFrom || pay.date >= paymentDateFrom) && (!paymentDateTo || pay.date <= paymentDateTo);
+    });
+    return (
+      <div className="grid min-w-0 gap-3 [&>*]:min-w-0">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="flex-1" />
+          <button onClick={() => { setCurrentPayment({ method: 'transfer', date: new Date().toISOString().split('T')[0] }); setShowPaymentModal(true); }} className={voucherBtnNavyClass}><Plus size={15} /> تسجيل دفعة جديدة</button>
+        </div>
+        <VoucherStats items={[
+          { label: 'مدفوعات هذا الشهر', value: money(payments.filter(pay => (pay.date || '').startsWith(monthPrefix)).reduce((sum, pay) => sum + (pay.amount || 0), 0)), tone: 'teal' },
+          { label: 'إجمالي المدفوعات', value: money(payments.reduce((sum, pay) => sum + (pay.amount || 0), 0)) },
+          { label: 'عدد سندات الصرف', value: String(payments.length) },
+          { label: 'دفعات الفترة المعروضة', value: money(filtered.reduce((sum, pay) => sum + (pay.amount || 0), 0)), tone: 'red' },
+        ]} />
+        <div className={voucherSectionClass}>
+          <div className="grid grid-cols-2 items-end gap-2 lg:grid-cols-[2fr_1.2fr_1fr_1fr_1fr_auto]">
+            <div className="col-span-2 lg:col-span-1"><label className={voucherLabelClass}>بحث</label>
+              <input title="بحث المدفوعات" type="text" placeholder="رقم السند، المورد، الفاتورة، المرجع…" value={paymentSearch} onChange={e => setPaymentSearch(e.target.value)} className={voucherInputClass} /></div>
+            <div><label className={voucherLabelClass}>المورد</label>
+              <select title="تصفية المدفوعات بالمورد" value={paymentSupplierFilter} onChange={e => setPaymentSupplierFilter(e.target.value)} className={voucherInputClass}>
+                <option value="">كل الموردين</option>{suppliers.map(sup => <option key={sup.id} value={sup.id}>{sup.name}</option>)}
+              </select></div>
+            <div><label className={voucherLabelClass}>طريقة الدفع</label>
+              <select title="تصفية المدفوعات بطريقة الدفع" value={paymentMethodFilter} onChange={e => setPaymentMethodFilter(e.target.value)} className={voucherInputClass}>
+                <option value="">الكل</option><option value="transfer">تحويل بنكي</option><option value="cash">نقدًا</option><option value="check">شيك</option>
+              </select></div>
+            <div><label className={voucherLabelClass}>من تاريخ</label><input title="مدفوعات من تاريخ" type="date" value={paymentDateFrom} onChange={e => setPaymentDateFrom(e.target.value)} className={voucherInputClass} /></div>
+            <div><label className={voucherLabelClass}>إلى تاريخ</label><input title="مدفوعات إلى تاريخ" type="date" value={paymentDateTo} onChange={e => setPaymentDateTo(e.target.value)} className={voucherInputClass} /></div>
+            <button onClick={() => { setPaymentSearch(''); setPaymentSupplierFilter(''); setPaymentMethodFilter(''); setPaymentDateFrom(''); setPaymentDateTo(''); }} className={voucherBtnClass}>تصفية</button>
+          </div>
+        </div>
+        <div className="overflow-hidden rounded-md border border-slate-300 bg-white">
+          <div className="overflow-x-auto"><table className="w-full min-w-[860px] border-collapse">
+            <thead><tr>{['سند الصرف', 'المورد', 'التاريخ', 'المبلغ', 'طريقة الدفع', 'فاتورة الشراء', 'المرجع / ملاحظات', 'إجراءات'].map(h => <th key={h} className={voucherThClass}>{h}</th>)}</tr></thead>
+            <tbody>
+              {filtered.map(pay => {
+                const linked = pay.invoiceId ? invoices.find(inv => inv.id === pay.invoiceId) : undefined;
+                return <tr key={pay.id} className="hover:bg-[#f4f8f8]">
+                  <td className={voucherTdClass}><VoucherBadge tone="in">PV-{pay.id.slice(-6)}</VoucherBadge></td>
+                  <td className={`${voucherTdClass} font-bold`}>{getSupplierName(pay.supplierId)}</td>
+                  <td dir="ltr" className={`${voucherTdClass} text-right tabular-nums`}>{pay.date}</td>
+                  <td dir="ltr" className={`${voucherTdClass} text-right font-black tabular-nums text-red-700`}>{money(pay.amount)}</td>
+                  <td className={voucherTdClass}>{methodLabel(pay.method)}</td>
+                  <td dir="ltr" className={`${voucherTdClass} text-right tabular-nums`}>{linked?.number || 'دفعة عامة'}</td>
+                  <td className={voucherTdClass}>{pay.referenceNumber || pay.notes || '—'}</td>
+                  <td className={voucherTdClass}><button title="طباعة سند الصرف" onClick={() => setPrintingPayment(pay)} className={voucherIconBtnClass}><Printer size={15} /></button></td>
+                </tr>;
+              })}
+              {filtered.length === 0 && <tr><td colSpan={8} className="p-8 text-center font-bold text-slate-400">لا توجد دفعات مطابقة</td></tr>}
+            </tbody>
+          </table></div>
+        </div>
       </div>
-      <div className="overflow-hidden rounded-md border border-slate-300 bg-white">
-        <table className="w-full text-sm text-right">
-          <thead className="bg-gray-50 text-gray-500 font-medium">
-            <tr>
-              <th className="p-4">رقم السند</th>
-              <th className="p-4">المورد</th>
-              <th className="p-4">التاريخ</th>
-              <th className="p-4">المبلغ</th>
-              <th className="p-4">طريقة الدفع</th>
-              <th className="p-4 text-center">طباعة</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-gray-100">
-            {payments.map(pay => (
-              <tr key={pay.id} className="hover:bg-gray-50">
-                <td className="p-4 font-mono font-bold text-gray-800">PV-{pay.id.slice(-6)}</td>
-                <td className="p-4 font-bold text-gray-600">{getSupplierName(pay.supplierId)}</td>
-                <td className="p-4 font-mono text-xs font-bold">{pay.date}</td>
-                <td className="p-4 font-black text-red-600">{pay.amount.toLocaleString()}</td>
-                <td className="p-4 text-xs font-bold">
-                  {pay.method === 'cash' ? 'نقد' : pay.method === 'check' ? 'شيك' : 'تحويل'}
-                </td>
-                <td className="p-4 text-center">
-                  <button title="Print Payment" onClick={() => setPrintingPayment(pay)} className="text-jilco-600 hover:bg-jilco-50 p-2 rounded-full transition-colors">
-                    <Printer size={16} />
-                  </button>
-                </td>
-              </tr>
-            ))}
-            {payments.length === 0 && <tr><td colSpan={6} className="p-8 text-center text-gray-400 font-bold">لا توجد دفعات مسجلة</td></tr>}
-          </tbody>
-        </table>
-      </div>
-    </div>
-  );
+    );
+  };
 
   const renderPurchaseReport = () => {
     const periodInvoices = invoices.filter(i => i.status !== 'draft' && i.date >= reportStartDate && i.date <= reportEndDate);
     const periodPayments = payments.filter(p => p.date >= reportStartDate && p.date <= reportEndDate);
-    const totalPurchases = periodInvoices.reduce((s, i) => s + (Number(i.grandTotal) || 0), 0);
-    const totalPaid = periodPayments.reduce((s, p) => s + (Number(p.amount) || 0), 0);
+    const totalPurchases = periodInvoices.reduce((sum, i) => sum + (Number(i.grandTotal) || 0), 0);
+    const totalTax = periodInvoices.reduce((sum, i) => sum + (Number(i.taxAmount) || 0), 0);
+    const totalPaid = periodPayments.reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
     const supplierRows = suppliers.map(supplier => {
       const supplierInvoices = periodInvoices.filter(i => i.supplierId === supplier.id);
       const supplierPayments = periodPayments.filter(p => p.supplierId === supplier.id);
-      const invoiced = supplierInvoices.reduce((s, i) => s + (Number(i.grandTotal) || 0), 0);
-      const paid = supplierPayments.reduce((s, p) => s + (Number(p.amount) || 0), 0);
+      const invoiced = supplierInvoices.reduce((sum, i) => sum + (Number(i.grandTotal) || 0), 0);
+      const paid = supplierPayments.reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
       return { supplier, invoices: supplierInvoices.length, invoiced, paid, balance: invoiced - paid };
     }).filter(row => row.invoices > 0 || row.paid > 0).sort((a, b) => b.invoiced - a.invoiced);
 
     return (
-      <div className="space-y-5 text-right">
-        <div className="bg-white p-4 rounded-xl border border-gray-200 shadow-sm flex flex-wrap items-end gap-4 print:hidden">
-          <div><label className={voucherLabelClass}>من تاريخ</label><input type="date" title="بداية التقرير" value={reportStartDate} onChange={e => setReportStartDate(e.target.value)} className="p-2 border rounded-lg font-bold" /></div>
-          <div><label className={voucherLabelClass}>إلى تاريخ</label><input type="date" title="نهاية التقرير" value={reportEndDate} onChange={e => setReportEndDate(e.target.value)} className="p-2 border rounded-lg font-bold" /></div>
-          <button onClick={() => window.print()} className="bg-jilco-900 text-white px-5 py-2 rounded-lg font-bold flex items-center gap-2"><Printer size={18} /> طباعة التقرير</button>
+      <div className="grid min-w-0 gap-3 [&>*]:min-w-0">
+        <div className={`${voucherSectionClass} print:hidden`}>
+          <div className="grid grid-cols-2 items-end gap-2 lg:grid-cols-[1fr_1fr_auto]">
+            <div><label className={voucherLabelClass}>من تاريخ</label><input type="date" title="بداية التقرير" value={reportStartDate} onChange={e => setReportStartDate(e.target.value)} className={voucherInputClass} /></div>
+            <div><label className={voucherLabelClass}>إلى تاريخ</label><input type="date" title="نهاية التقرير" value={reportEndDate} onChange={e => setReportEndDate(e.target.value)} className={voucherInputClass} /></div>
+            <button onClick={() => window.print()} className={`${voucherBtnPrimaryClass} col-span-2 lg:col-span-1`}><Printer size={15} /> طباعة التقرير</button>
+          </div>
         </div>
-        <div className="print-document bg-white border border-gray-200 rounded-xl shadow-sm overflow-hidden print:border-0 print:shadow-none">
-          <div className="px-8 py-5 border-b-2 border-jilco-900 flex justify-between items-center">
-            <div><h1 className="text-xl font-black text-jilco-900">{config.headerTitle}</h1><p className="text-xs text-gray-500 font-bold">{config.headerSubtitle || 'Jilco Elevators Co.'}</p></div>
-            <div className="text-center"><h2 className="text-2xl font-black text-jilco-900 border-2 border-jilco-900 px-5 py-1 rounded-lg">تقرير المشتريات</h2><p className="text-[10px] text-gray-400 mt-1">PURCHASES MANAGEMENT REPORT</p></div>
-            <div className="text-left text-xs font-bold text-gray-500">{reportStartDate}<br />{reportEndDate}</div>
+        <div className="print-document overflow-hidden rounded-md border border-slate-300 bg-white print:border-0">
+          <header className="flex flex-wrap items-center justify-between gap-3 border-b-[3px] border-[#087474] bg-[#1b2b5b] px-3.5 py-2.5 text-white">
+            <div className="flex items-center gap-3">
+              {config.logo && <img src={config.logo} alt="جيلكو للمصاعد" className="h-11 max-w-[40mm] rounded bg-white object-contain p-1" />}
+              <div><b className="text-[17px] font-black">{config.headerTitle || 'جيلكو للمصاعد'}</b>
+              <div className="text-[11px] font-bold text-[#b9c6e4]">JEELCO Elevators — جيلكو المالية | JEELCO Finance</div></div>
+            </div>
+            <div className="text-left text-[11px] font-bold text-[#b9c6e4]">الفترة<br /><b dir="ltr" className="text-[13px] tabular-nums text-white">{reportStartDate} — {reportEndDate}</b></div>
+          </header>
+          <div className="p-3.5">
+            <h2 className="m-0 text-center text-[22px] font-black text-[#1b2b5b]">تقرير المشتريات</h2>
+            <div className="mt-3"><VoucherStats items={[
+              { label: 'إجمالي المشتريات شامل الضريبة', value: money(totalPurchases), tone: 'teal' },
+              { label: 'ضريبة مشتريات الفترة 15%', value: money(totalTax) },
+              { label: 'المدفوع خلال الفترة', value: money(totalPaid) },
+              { label: 'صافي حركة الفترة', value: money(Math.abs(totalPurchases - totalPaid)), tone: totalPurchases - totalPaid > 0 ? 'red' : 'teal' },
+            ]} /></div>
+            <div className="mt-3 overflow-x-auto"><table className="w-full min-w-[720px] border-collapse">
+              <thead><tr>{['#', 'المورد', 'عدد الفواتير', 'المشتريات شامل الضريبة', 'المدفوع', 'الرصيد'].map(h => <th key={h} className={voucherThClass}>{h}</th>)}</tr></thead>
+              <tbody>
+                {supplierRows.map((row, idx) => <tr key={row.supplier.id} className="hover:bg-[#f4f8f8]">
+                  <td dir="ltr" className={`${voucherTdClass} text-right tabular-nums`}>{idx + 1}</td>
+                  <td className={`${voucherTdClass} font-bold`}>{row.supplier.name}</td>
+                  <td dir="ltr" className={`${voucherTdClass} text-right tabular-nums`}>{row.invoices}</td>
+                  <td dir="ltr" className={`${voucherTdClass} text-right font-black tabular-nums`}>{money(row.invoiced)}</td>
+                  <td dir="ltr" className={`${voucherTdClass} text-right tabular-nums text-[#065f5b]`}>{money(row.paid)}</td>
+                  <td dir="ltr" className={`${voucherTdClass} text-right font-black tabular-nums ${row.balance > 0 ? 'text-red-700' : 'text-[#065f5b]'}`}>{money(Math.abs(row.balance))}</td>
+                </tr>)}
+                {supplierRows.length === 0 && <tr><td colSpan={6} className="p-8 text-center font-bold text-slate-400">لا توجد حركات مشتريات في الفترة</td></tr>}
+              </tbody>
+              <tfoot><tr className="bg-slate-100 font-black">
+                <td colSpan={3} className={voucherTdClass}>الإجمالي</td>
+                <td dir="ltr" className={`${voucherTdClass} text-right tabular-nums`}>{money(totalPurchases)}</td>
+                <td dir="ltr" className={`${voucherTdClass} text-right tabular-nums`}>{money(totalPaid)}</td>
+                <td dir="ltr" className={`${voucherTdClass} text-right tabular-nums`}>{money(Math.abs(totalPurchases - totalPaid))}</td>
+              </tr></tfoot>
+            </table></div>
+            <div className="mt-9 grid grid-cols-3 gap-4 text-center font-extrabold text-slate-600">
+              {['إعداد المحاسب', 'اعتماد المدير المالي', 'اعتماد المدير العام'].map(x => <div key={x} className="border-t border-slate-400 pt-1.5">{x}</div>)}
+            </div>
           </div>
-          <div className="grid grid-cols-3 gap-4 p-6 bg-gray-50 border-b">
-            <div className="bg-white border rounded-xl p-4 text-center"><p className="text-xs text-gray-500 font-bold">إجمالي المشتريات</p><p className="text-2xl font-black text-jilco-900">{totalPurchases.toLocaleString()}</p></div>
-            <div className="bg-white border rounded-xl p-4 text-center"><p className="text-xs text-gray-500 font-bold">المدفوع خلال الفترة</p><p className="text-2xl font-black text-green-700">{totalPaid.toLocaleString()}</p></div>
-            <div className="bg-white border rounded-xl p-4 text-center"><p className="text-xs text-gray-500 font-bold">صافي حركة الفترة</p><p className={`text-2xl font-black ${totalPurchases - totalPaid > 0 ? 'text-red-600' : 'text-green-700'}`}>{Math.abs(totalPurchases - totalPaid).toLocaleString()}</p></div>
-          </div>
-          <div className="p-6">
-            <table className="w-full text-xs text-right border-collapse">
-              <thead><tr className="bg-jilco-900 text-white"><th className="p-3 border">#</th><th className="p-3 border">المورد</th><th className="p-3 border text-center">عدد الفواتير</th><th className="p-3 border text-center">المشتريات</th><th className="p-3 border text-center">المدفوع</th><th className="p-3 border text-center">الرصيد</th></tr></thead>
-              <tbody>{supplierRows.map((row, idx) => <tr key={row.supplier.id} className="border-b"><td className="p-3 border text-center">{idx + 1}</td><td className="p-3 border font-bold">{row.supplier.name}</td><td className="p-3 border text-center">{row.invoices}</td><td className="p-3 border text-center font-mono font-bold">{row.invoiced.toLocaleString()}</td><td className="p-3 border text-center font-mono text-green-700 font-bold">{row.paid.toLocaleString()}</td><td className={`p-3 border text-center font-mono font-black ${row.balance > 0 ? 'text-red-600' : 'text-green-700'}`}>{Math.abs(row.balance).toLocaleString()}</td></tr>)}</tbody>
-              <tfoot><tr className="bg-gray-100 font-black"><td colSpan={3} className="p-3 border">الإجمالي</td><td className="p-3 border text-center">{totalPurchases.toLocaleString()}</td><td className="p-3 border text-center">{totalPaid.toLocaleString()}</td><td className="p-3 border text-center">{Math.abs(totalPurchases - totalPaid).toLocaleString()}</td></tr></tfoot>
-            </table>
-          </div>
-          <div className="px-8 py-6 border-t flex justify-between text-center text-xs font-bold"><div>إعداد المحاسب<br /><span className="inline-block w-32 border-b mt-8" /></div><div>اعتماد المدير المالي<br /><span className="inline-block w-32 border-b mt-8" /></div><div>اعتماد المدير العام<br /><span className="inline-block w-32 border-b mt-8" /></div></div>
         </div>
       </div>
     );
   };
 
   const renderStatement = () => {
-    const supplier = suppliers.find(s => s.id === statementSupplierId);
-    const supplierInvoices = invoices.filter(i => i.supplierId === statementSupplierId && i.status !== 'draft');
-    const supplierPayments = payments.filter(p => p.supplierId === statementSupplierId);
-    const totalInvoices = supplierInvoices.reduce((s, i) => s + i.grandTotal, 0);
-    const totalPaid = supplierPayments.reduce((s, p) => s + p.amount, 0);
+    const supplier = suppliers.find(sup => sup.id === statementSupplierId);
+    const supplierInvoices = invoices.filter(inv => inv.supplierId === statementSupplierId && inv.status !== 'draft');
+    const supplierPayments = payments.filter(pay => pay.supplierId === statementSupplierId);
+    const totalInvoices = supplierInvoices.reduce((sum, inv) => sum + inv.grandTotal, 0);
+    const totalPaid = supplierPayments.reduce((sum, pay) => sum + pay.amount, 0);
     const balance = totalInvoices - totalPaid;
-
-    // Merge all transactions sorted by date
     const allTransactions = [
       ...supplierInvoices.map(inv => ({
         date: inv.date, ref: inv.number, desc: `فاتورة شراء${inv.projectName ? ' - ' + inv.projectName : ''}`,
@@ -853,8 +907,6 @@ setCurrentInvoice(prev => ({ ...prev, attachments: (prev.attachments || []).filt
         debit: 0, credit: pay.amount, type: 'payment' as const
       }))
     ].sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
-
-    // Running balance
     let running = 0;
     const txWithBalance = allTransactions.map(tx => {
       running += tx.debit - tx.credit;
@@ -862,175 +914,82 @@ setCurrentInvoice(prev => ({ ...prev, attachments: (prev.attachments || []).filt
     });
 
     return (
-      <div className="space-y-4 print:space-y-0 print:p-0 print:m-0 print:bg-white text-right">
-        {/* Controls Bar */}
-        <div className="bg-white p-4 rounded-xl border border-gray-200 shadow-sm flex items-center gap-4 print:hidden">
-          <label className="font-bold text-gray-700 shrink-0">اختر المورد:</label>
-          <select
-            title="اختر المورد لعرض كشف حسابه"
-            value={statementSupplierId}
-            onChange={e => setStatementSupplierId(e.target.value)}
-            className="flex-1 max-w-md p-2 border border-gray-400 rounded-lg font-bold bg-white text-black"
-          >
-            <option value="">-- اختر مورداً --</option>
-            {suppliers.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
-          </select>
-
-          {statementSupplierId && supplier && (
-            <button
-              onClick={() => window.print()}
-              className="bg-jilco-900 text-white px-4 py-2 rounded-lg font-bold flex items-center gap-2 hover:bg-jilco-800 shadow-sm"
-            >
-              <Printer size={18} /> طباعة الكشف
-            </button>
-          )}
+      <div className="grid min-w-0 gap-3 [&>*]:min-w-0">
+        <div className={`${voucherSectionClass} print:hidden`}>
+          <div className="grid items-end gap-2 sm:grid-cols-[1fr_auto]">
+            <div><label className={voucherLabelClass}>المورد</label>
+              <select title="اختر المورد لعرض كشف حسابه" value={statementSupplierId} onChange={e => setStatementSupplierId(e.target.value)} className={voucherInputClass}>
+                <option value="">-- اختر مورداً --</option>
+                {suppliers.map(sup => <option key={sup.id} value={sup.id}>{sup.name}</option>)}
+              </select></div>
+            {statementSupplierId && supplier && (
+              <button onClick={() => window.print()} className={voucherBtnPrimaryClass}><Printer size={15} /> طباعة الكشف</button>
+            )}
+          </div>
         </div>
 
-        {statementSupplierId && supplier && (
+        {statementSupplierId && supplier ? (
           <>
-            {/* Summary Cards — screen only */}
-            <div className="grid grid-cols-3 gap-4 print:hidden">
-              <div className="bg-white p-4 rounded-xl border border-gray-200 shadow-sm text-center">
-                <p className="text-xs font-bold text-gray-500 mb-1">إجمالي المشتريات</p>
-                <p className="text-2xl font-black text-jilco-900">{totalInvoices.toLocaleString()}</p>
-                <p className="text-xs text-gray-400">ريال</p>
-              </div>
-              <div className="bg-white p-4 rounded-xl border border-gray-200 shadow-sm text-center">
-                <p className="text-xs font-bold text-gray-500 mb-1">إجمالي المدفوعات</p>
-                <p className="text-2xl font-black text-green-600">{totalPaid.toLocaleString()}</p>
-                <p className="text-xs text-gray-400">ريال</p>
-              </div>
-              <div className={`p-4 rounded-xl border shadow-sm text-center ${balance > 0 ? 'bg-red-50 border-red-200' : 'bg-green-50 border-green-200'}`}>
-                <p className="text-xs font-bold text-gray-500 mb-1">الرصيد المستحق</p>
-                <p className={`text-2xl font-black ${balance > 0 ? 'text-red-600' : 'text-green-600'}`}>{Math.abs(balance).toLocaleString()}</p>
-                <p className="text-xs text-gray-400">{balance > 0 ? 'مستحق للمورد' : 'دفع زائد'}</p>
-              </div>
-            </div>
-
-            {/* ===== PRINTABLE A4 STATEMENT ===== */}
-            <div id="supplier-statement-print" className="print-document bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden print:shadow-none print:border-0 print:rounded-none">
-
-              {/* Header */}
-              <div className="px-8 py-5 border-b-2 border-jilco-900 flex justify-between items-center">
-                <div className="text-right">
-                  <h1 className="text-xl font-black text-jilco-900">{config.headerTitle}</h1>
-                  <p className="text-xs font-bold text-gray-500">{config.headerSubtitle || 'Jilco Elevators Co.'}</p>
+            <div className="print:hidden"><VoucherStats items={[
+              { label: 'إجمالي المشتريات شامل الضريبة', value: money(totalInvoices), tone: 'teal' },
+              { label: 'إجمالي المدفوعات', value: money(totalPaid) },
+              { label: balance > 0 ? 'الرصيد المستحق للمورد' : 'دفع زائد', value: money(Math.abs(balance)), tone: balance > 0 ? 'red' : 'teal' },
+              { label: 'عدد الحركات', value: String(txWithBalance.length) },
+            ]} /></div>
+            <div id="supplier-statement-print" className="print-document overflow-hidden rounded-md border border-slate-300 bg-white print:border-0">
+              <header className="flex flex-wrap items-center justify-between gap-3 border-b-[3px] border-[#087474] bg-[#1b2b5b] px-3.5 py-2.5 text-white">
+                <div className="flex items-center gap-3">
+                  {config.logo && <img src={config.logo} alt="جيلكو للمصاعد" className="h-11 max-w-[40mm] rounded bg-white object-contain p-1" />}
+                  <div><b className="text-[17px] font-black">{config.headerTitle || 'جيلكو للمصاعد'}</b>
+                  <div className="text-[11px] font-bold text-[#b9c6e4]">JEELCO Elevators — جيلكو المالية | JEELCO Finance</div></div>
                 </div>
-                <div className="text-center">
-                  <h2 className="text-2xl font-black text-jilco-900 border-2 border-jilco-900 px-4 py-1 inline-block rounded-lg">كشف حساب مورد</h2>
-                </div>
-                <div className="text-left">
-                  <p className="text-xs font-bold text-gray-500">تاريخ الطباعة</p>
-                  <p className="font-mono text-sm">{new Date().toLocaleDateString('en-GB')}</p>
-                </div>
-              </div>
-
-              {/* Supplier Info */}
-              <div className="px-8 py-4 bg-gray-50 border-b border-gray-200 flex justify-between items-center">
-                <div>
-                  <p className="text-xs text-gray-500 font-bold mb-1">المورد</p>
-                  <h3 className="text-lg font-black text-jilco-900">{supplier.name}</h3>
-                  {supplier.phone && <p className="text-xs text-gray-600 font-bold">هاتف: {supplier.phone}</p>}
-                  {supplier.vatNumber && <p className="text-xs text-gray-600 font-bold">رقم ضريبي: {supplier.vatNumber}</p>}
-                </div>
-                <div className="text-left grid grid-cols-3 gap-6">
-                  <div className="text-center">
-                    <p className="text-xs text-gray-500 font-bold mb-1">إجمالي المشتريات</p>
-                    <p className="text-lg font-black text-jilco-900 font-mono">{totalInvoices.toLocaleString()}</p>
-                  </div>
-                  <div className="text-center">
-                    <p className="text-xs text-gray-500 font-bold mb-1">إجمالي المدفوعات</p>
-                    <p className="text-lg font-black text-green-600 font-mono">{totalPaid.toLocaleString()}</p>
-                  </div>
-                  <div className="text-center">
-                    <p className="text-xs text-gray-500 font-bold mb-1">الرصيد المستحق</p>
-                    <p className={`text-lg font-black font-mono ${balance > 0 ? 'text-red-600' : 'text-green-600'}`}>{Math.abs(balance).toLocaleString()}</p>
-                  </div>
-                </div>
-              </div>
-
-              {/* Transactions Table */}
-              <div className="px-8 py-4">
-                <table className="w-full text-xs text-right border-collapse">
-                  <thead>
-                    <tr className="bg-jilco-900 text-white">
-                      <th className="p-2 border border-jilco-900 w-8 text-center">#</th>
-                      <th className="p-2 border border-jilco-900 w-24">التاريخ</th>
-                      <th className="p-2 border border-jilco-900 w-28">المرجع</th>
-                      <th className="p-2 border border-jilco-900">البيان</th>
-                      <th className="p-2 border border-jilco-900 w-24 text-center">مدين (عليه)</th>
-                      <th className="p-2 border border-jilco-900 w-24 text-center">دائن (له)</th>
-                      <th className="p-2 border border-jilco-900 w-24 text-center">الرصيد</th>
-                    </tr>
-                  </thead>
+                <div className="text-left text-[11px] font-bold text-[#b9c6e4]">تاريخ الطباعة<br /><b dir="ltr" className="text-[13px] tabular-nums text-white">{new Date().toLocaleDateString('en-GB')}</b></div>
+              </header>
+              <div className="p-3.5">
+                <h2 className="m-0 text-center text-[22px] font-black text-[#1b2b5b]">كشف حساب مورد</h2>
+                <dl className="m-0 mb-3 mt-3 overflow-hidden rounded border border-slate-300">
+                  {[['المورد', supplier.name],
+                    ...(supplier.phone ? [['الهاتف', supplier.phone] as [string, string]] : []),
+                    ...(supplier.vatNumber ? [['الرقم الضريبي', supplier.vatNumber] as [string, string]] : []),
+                  ].map(([label, value]) => (
+                    <div key={label} className="grid grid-cols-[118px_1fr] border-b border-slate-200 last:border-b-0 sm:grid-cols-[170px_1fr]">
+                      <dt className="bg-slate-100 px-3 py-2 font-black text-slate-600">{label}</dt><dd className="m-0 px-3 py-2 font-bold">{value}</dd>
+                    </div>))}
+                </dl>
+                <div className="overflow-x-auto"><table className="w-full min-w-[720px] border-collapse">
+                  <thead><tr>{['#', 'التاريخ', 'المرجع', 'البيان', 'مدين (عليه)', 'دائن (له)', 'الرصيد'].map(h => <th key={h} className={voucherThClass}>{h}</th>)}</tr></thead>
                   <tbody>
-                    {txWithBalance.length === 0 && (
-                      <tr><td colSpan={7} className="p-6 text-center text-gray-400">لا توجد حركات مسجلة</td></tr>
-                    )}
                     {txWithBalance.map((tx, idx) => (
-                      <tr key={idx} className={`border-b border-gray-200 ${tx.type === 'invoice' ? 'bg-red-50/30' : 'bg-green-50/30'}`}>
-                        <td className="p-2 border border-gray-200 text-center">{idx + 1}</td>
-                        <td className="p-2 border border-gray-200 font-mono">{tx.date}</td>
-                        <td className="p-2 border border-gray-200 font-mono font-bold">{tx.ref}</td>
-                        <td className="p-2 border border-gray-200">{tx.desc}</td>
-                        <td className="p-2 border border-gray-200 text-center font-mono font-bold text-red-700">
-                          {tx.debit > 0 ? tx.debit.toLocaleString() : '-'}
-                        </td>
-                        <td className="p-2 border border-gray-200 text-center font-mono font-bold text-green-700">
-                          {tx.credit > 0 ? tx.credit.toLocaleString() : '-'}
-                        </td>
-                        <td className={`p-2 border border-gray-200 text-center font-mono font-bold ${tx.balance > 0 ? 'text-red-600' : 'text-green-600'}`}>
-                          {Math.abs(tx.balance).toLocaleString()}
-                        </td>
+                      <tr key={idx} className="hover:bg-[#f4f8f8]">
+                        <td dir="ltr" className={`${voucherTdClass} text-right tabular-nums`}>{idx + 1}</td>
+                        <td dir="ltr" className={`${voucherTdClass} text-right tabular-nums`}>{tx.date}</td>
+                        <td className={voucherTdClass}><VoucherBadge tone={tx.type === 'invoice' ? 'draft' : 'in'}>{tx.ref}</VoucherBadge></td>
+                        <td className={`${voucherTdClass} whitespace-normal`}>{tx.desc}</td>
+                        <td dir="ltr" className={`${voucherTdClass} text-right font-black tabular-nums text-red-700`}>{tx.debit > 0 ? money(tx.debit) : '—'}</td>
+                        <td dir="ltr" className={`${voucherTdClass} text-right font-black tabular-nums text-[#065f5b]`}>{tx.credit > 0 ? money(tx.credit) : '—'}</td>
+                        <td dir="ltr" className={`${voucherTdClass} text-right font-black tabular-nums ${tx.balance > 0 ? 'text-red-700' : 'text-[#065f5b]'}`}>{money(Math.abs(tx.balance))}</td>
                       </tr>
                     ))}
+                    {txWithBalance.length === 0 && <tr><td colSpan={7} className="p-8 text-center font-bold text-slate-400">لا توجد حركات مسجلة</td></tr>}
                   </tbody>
-                  <tfoot>
-                    <tr className="bg-jilco-900 text-white font-black">
-                      <td colSpan={4} className="p-2 border border-jilco-900">الإجمالي</td>
-                      <td className="p-2 border border-jilco-900 text-center font-mono">{totalInvoices.toLocaleString()}</td>
-                      <td className="p-2 border border-jilco-900 text-center font-mono">{totalPaid.toLocaleString()}</td>
-                      <td className={`p-2 border border-jilco-900 text-center font-mono ${balance > 0 ? 'text-red-300' : 'text-green-300'}`}>
-                        {Math.abs(balance).toLocaleString()} {balance > 0 ? '(مستحق)' : '(زائد)'}
-                      </td>
-                    </tr>
-                  </tfoot>
-                </table>
-              </div>
-
-              {/* Signatures */}
-              <div className="px-8 py-6 flex justify-between items-end border-t border-gray-200">
-                <div className="text-center">
-                  <p className="text-xs font-bold text-gray-400 mb-6 uppercase tracking-wider">المحاسب</p>
-                  <div className="w-32 border-b-2 border-gray-300"></div>
+                  <tfoot><tr className="bg-slate-100 font-black">
+                    <td colSpan={4} className={voucherTdClass}>الإجمالي</td>
+                    <td dir="ltr" className={`${voucherTdClass} text-right tabular-nums`}>{money(totalInvoices)}</td>
+                    <td dir="ltr" className={`${voucherTdClass} text-right tabular-nums`}>{money(totalPaid)}</td>
+                    <td dir="ltr" className={`${voucherTdClass} text-right tabular-nums ${balance > 0 ? 'text-red-700' : 'text-[#065f5b]'}`}>{money(Math.abs(balance))} {balance > 0 ? '(مستحق)' : '(زائد)'}</td>
+                  </tr></tfoot>
+                </table></div>
+                <div className="mt-9 grid grid-cols-3 gap-4 text-center font-extrabold text-slate-600">
+                  {['المحاسب', 'المدير المالي', 'المدير العام'].map(x => <div key={x} className="border-t border-slate-400 pt-1.5">{x}</div>)}
                 </div>
-                <div className="text-center">
-                  <p className="text-xs font-bold text-gray-400 mb-6 uppercase tracking-wider">المدير المالي</p>
-                  <div className="w-32 border-b-2 border-gray-300"></div>
+                <div className="mt-4 flex justify-end print:hidden">
+                  <button onClick={() => window.print()} className={voucherBtnPrimaryClass}><Printer size={15} /> طباعة كشف الحساب</button>
                 </div>
-                <div className="text-center">
-                  <p className="text-xs font-bold text-gray-400 mb-6 uppercase tracking-wider">المدير العام</p>
-                  <div className="w-32 border-b-2 border-gray-300"></div>
-                </div>
-              </div>
-
-              {/* Print Button (bottom, screen only) */}
-              <div className="px-8 py-4 bg-gray-50 border-t border-gray-200 flex justify-end print:hidden">
-                <button
-                  onClick={() => window.print()}
-                  className="bg-jilco-900 text-white px-6 py-2.5 rounded-lg font-bold flex items-center gap-2 hover:bg-jilco-800"
-                >
-                  <Printer size={18} /> طباعة كشف الحساب
-                </button>
               </div>
             </div>
           </>
-        )}
-
-        {!statementSupplierId && (
-          <div className="text-center text-gray-400 p-12 bg-white rounded-xl border border-gray-200">
-            اختر مورداً من القائمة أعلاه لعرض كشف حسابه
-          </div>
+        ) : (
+          <div className="rounded-md border border-slate-300 bg-white p-12 text-center font-bold text-slate-400">اختر مورداً من القائمة أعلاه لعرض كشف حسابه</div>
         )}
       </div>
     );
@@ -1043,7 +1002,7 @@ setCurrentInvoice(prev => ({ ...prev, attachments: (prev.attachments || []).filt
     { id: 'statement', label: 'كشف مورد' }, { id: 'reports', label: 'التقارير' },
   ];
   return (
-    <div dir="rtl" style={voucherFontStyle} className="flex-1 overflow-auto bg-[#eef1f3] text-[13px] text-[#14202e] print:overflow-visible print:bg-white">
+    <div dir="rtl" style={voucherFontStyle} className="min-w-0 flex-1 overflow-x-hidden overflow-y-auto bg-[#eef1f3] text-[13px] text-[#14202e] print:overflow-visible print:bg-white">
       <header className="no-print sticky top-0 z-20 flex items-center gap-2.5 border-b border-slate-300 bg-white px-3 py-2">
         <h1 className="m-0 text-[15px] font-black text-[#1b2b5b]">{showInvoiceEditor ? (currentInvoice.id ? 'تعديل فاتورة شراء' : 'فاتورة شراء جديدة') : detailsInvoice ? 'تفاصيل فاتورة شراء' : 'المشتريات'}</h1>
         <div className="hidden max-w-[420px] flex-1 sm:block">
@@ -1054,9 +1013,9 @@ setCurrentInvoice(prev => ({ ...prev, attachments: (prev.attachments || []).filt
           <span className="hidden sm:inline">Mohammed</span>
         </div>
       </header>
-      <div className="mx-auto grid max-w-[1400px] gap-3 p-3 pb-20 sm:pb-3">
+      <div className="mx-auto grid w-full min-w-0 max-w-[1400px] gap-3 p-3 pb-20 [&>*]:min-w-0 sm:pb-3">
         {!reportOnly && !showInvoiceEditor && !detailsInvoice && (
-          <div className="no-print flex flex-wrap gap-1.5">
+          <div className="no-print hidden flex-wrap gap-1.5 sm:flex">
             {purchaseTabs.map(tab => (
               <button key={tab.id} onClick={() => setActiveTab(tab.id)} className={`min-h-10 rounded border px-3.5 py-1.5 font-extrabold transition sm:min-h-8 ${activeTab === tab.id ? 'border-[#1b2b5b] bg-[#1b2b5b] text-white' : 'border-slate-300 bg-white text-slate-600 hover:bg-slate-50'}`}>{tab.label}</button>
             ))}
@@ -1073,11 +1032,18 @@ setCurrentInvoice(prev => ({ ...prev, attachments: (prev.attachments || []).filt
           {activeTab === 'reports' && renderPurchaseReport()}
         </>}
       </div>
+      {!reportOnly && showMoreTabs && (
+        <div className="no-print fixed inset-x-0 bottom-12 z-30 grid grid-cols-2 border-t border-slate-300 bg-white sm:hidden">
+          {purchaseTabs.slice(4).map(tab => (
+            <button key={tab.id} onClick={() => { setShowInvoiceEditor(false); setDetailsInvoice(null); setActiveTab(tab.id); setShowMoreTabs(false); }} className={`min-h-11 px-2 py-3 text-[13px] font-extrabold ${activeTab === tab.id && !showInvoiceEditor && !detailsInvoice ? 'bg-[#e0f2f1] text-[#065f5b]' : 'text-[#1b2b5b]'}`}>{tab.label}</button>
+          ))}
+        </div>
+      )}
       {!reportOnly && <nav aria-label="تنقل المشتريات" className="no-print fixed inset-x-0 bottom-0 z-30 flex bg-[#1b2b5b] sm:hidden">
         {purchaseTabs.slice(0, 4).map(tab => (
-          <button key={tab.id} onClick={() => { setShowInvoiceEditor(false); setDetailsInvoice(null); setActiveTab(tab.id); }} className={`flex-1 px-1 py-3 text-xs font-extrabold ${activeTab === tab.id && !showInvoiceEditor && !detailsInvoice ? 'bg-[#087474]/40 text-white' : 'text-[#d7e0f2]'}`}>{tab.label}</button>
+          <button key={tab.id} onClick={() => { setShowInvoiceEditor(false); setDetailsInvoice(null); setActiveTab(tab.id); setShowMoreTabs(false); }} className={`min-h-12 flex-1 px-1 py-3 text-xs font-extrabold ${activeTab === tab.id && !showInvoiceEditor && !detailsInvoice ? 'bg-[#087474]/40 text-white' : 'text-[#d7e0f2]'}`}>{tab.label}</button>
         ))}
-        <button onClick={() => { setShowInvoiceEditor(false); setDetailsInvoice(null); setActiveTab('reports'); }} className="flex-1 px-1 py-3 text-xs font-extrabold text-[#d7e0f2]">المزيد</button>
+        <button aria-expanded={showMoreTabs} onClick={() => setShowMoreTabs(v => !v)} className={`min-h-12 flex-1 px-1 py-3 text-xs font-extrabold ${(activeTab === 'statement' || activeTab === 'reports') && !showInvoiceEditor && !detailsInvoice ? 'bg-[#087474]/40 text-white' : 'text-[#d7e0f2]'}`}>المزيد</button>
       </nav>}
 
       {/* Modals */}

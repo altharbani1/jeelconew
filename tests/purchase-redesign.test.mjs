@@ -30,3 +30,14 @@ test('purchase print and share stay disabled until saved; drafts do not stock', 
   assert.match(purchase, /stockApplied: alreadyStocked \|\| shouldStock/);
   assert.match(purchase, /المسودة لا تدخل المخزون أو المستحقات/);
 });
+
+test('purchase inner pages use the approved design with mobile bottom nav', async () => {
+  const purchase = await read('components/PurchaseModule.tsx');
+  for (const label of ['مدفوعات هذا الشهر', 'بحث المدفوعات', 'بحث المنتجات', 'عدد الموردين', 'كشف حساب مورد', 'تقرير المشتريات', 'المزيد']) {
+    assert.match(purchase, new RegExp(label));
+  }
+  assert.doesNotMatch(purchase, /rounded-xl|font-mono|opacity-0 group-hover|bg-jilco/);
+  assert.match(purchase, /showMoreTabs/);
+  assert.match(purchase, /purchaseTabs\.slice\(4\)/);
+  assert.match(purchase, /order-first w-full sm:order-none/);
+});
