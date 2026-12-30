@@ -13,6 +13,8 @@ interface ShareButtonProps {
     recipientName?: string;    // اسم المستلم للرسالة
     documentType?: 'quote' | 'invoice' | 'receipt' | 'contract' | 'ticket';
     className?: string;
+    disabled?: boolean;
+    disabledTitle?: string;
 }
 
 const DOC_LABELS: Record<string, string> = {
@@ -45,6 +47,8 @@ export const ShareButton: React.FC<ShareButtonProps> = ({
     recipientName = '',
     documentType = 'invoice',
     className = '',
+    disabled = false,
+    disabledTitle,
 }) => {
     const copy = (ar: string, en: string) => language === "en" ? en : ar;
     const [isOpen, setIsOpen] = useState(false);
@@ -91,6 +95,8 @@ export const ShareButton: React.FC<ShareButtonProps> = ({
         });
         return () => { active = false; };
     }, [isOpen, elementId, fileName, sourceDocument]);
+
+    useEffect(() => { if (disabled) setIsOpen(false); }, [disabled]);
 
     useEffect(() => {
         const handler = (e: MouseEvent) => {
@@ -191,14 +197,14 @@ export const ShareButton: React.FC<ShareButtonProps> = ({
 
             {/* زر الإرسال الرئيسي */}
             <button
-                onClick={() => !isLoading && setIsOpen(o => !o)}
-                disabled={isLoading}
+                onClick={() => !disabled && !isLoading && setIsOpen(o => !o)}
+                disabled={disabled || isLoading}
                 aria-expanded={isOpen}
-                title={copy("مشاركة المستند", "Share document")}
+                title={disabled ? (disabledTitle || copy("احفظ أولًا", "Save first")) : copy("مشاركة المستند", "Share document")}
                 className={`
           flex items-center gap-2 px-4 py-2.5 rounded-xl font-black text-sm shadow-lg transition-all duration-200
-          ${isLoading
-                        ? 'bg-gray-400 text-white cursor-not-allowed'
+          ${disabled || isLoading
+                        ? 'bg-gray-300 text-white cursor-not-allowed shadow-none'
                         : status === 'success'
                             ? 'bg-green-600 text-white'
                             : status === 'error'

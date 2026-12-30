@@ -5,13 +5,17 @@ import { Expense, ExpenseCategory, Attachment, CompanyConfig, Project, SupplierP
 import { useProject } from '../contexts/ProjectContext.tsx';
 import { usePurchase } from '../contexts/PurchaseContext.tsx';
 import { useHR } from '../contexts/HRContext.tsx';
+import { useData } from '../contexts/DataContext.tsx';
+import { amountInArabicWords } from '../lib/invoiceCalculations.mjs';
+import { VoucherPrint, VoucherSaveNotice, voucherInputClass, voucherLabelClass, voucherSectionClass } from './VoucherPrint.tsx';
+import { ShareButton } from './ShareButton.tsx';
 
 const INITIAL_CONFIG: CompanyConfig = {
   taxNumber: '',
     logo: null,
     stamp: null,
     headerTitle: 'جيلكو للمصاعد',
-    headerSubtitle: 'Jilco Elevators Co.',
+    headerSubtitle: 'JEELCO Elevators',
     footerText: '',
     contactPhone: '',
     contactEmail: '',
@@ -28,26 +32,6 @@ const EXPENSE_BANKS = [
     "STC Pay",
     "أخرى"
 ];
-
-// --- Helper: Tafqit ---
-const tafqit = (number: number): string => {
-    if (number === 0) return "صفر";
-    const units = ["", "واحد", "اثنان", "ثلاثة", "أربعة", "خمسة", "ستة", "سبعة", "ثمانية", "تسعة"];
-    const thousands = ["", "ألف", "ألفان", "ثلاثة آلاف", "أربعة آلاف", "خمسة آلاف", "ستة آلاف", "سبعة آلاف", "ثمانية آلاف", "تسعة آلاف"];
-    if (number >= 1000000) return `${number} ريال سعودي`;
-    const k = Math.floor(number / 1000);
-    const remainder = number % 1000;
-    let text = "";
-    if (k > 0) {
-        if (k === 1) text += "ألف";
-        else if (k === 2) text += "ألفان";
-        else if (k >= 3 && k <= 10) text += thousands[k];
-        else text += `${k} ألف`;
-        if (remainder > 0) text += " و ";
-    }
-    if (remainder > 0 || text === "") text += `${remainder}`;
-    return text + " ريال سعودي فقط لا غير";
-};
 
 const DEFAULT_CATEGORIES: ExpenseCategory[] = [
     { id: 'rent', name: 'إيجارات' },
@@ -72,11 +56,14 @@ export const ExpenseModule: React.FC<{ initialView?: 'list' | 'editor' | 'report
         saveProjectRecord, deleteProjectRecord
     } = useProject();
     const { hrEmployeePayments } = useHR();
+    const { config: companyConfig } = useData();
 
     const [viewMode, setViewMode] = useState<'list' | 'editor' | 'report'>(initialView);
     const [expenses, setExpenses] = useState<Expense[]>([]);
     const [categories, setCategories] = useState<ExpenseCategory[]>(DEFAULT_CATEGORIES);
     const [config, setConfig] = useState<CompanyConfig>(INITIAL_CONFIG);
+    const [savedSnapshot, setSavedSnapshot] = useState<string | null>(null);
+    const [saving, setSaving] = useState(false);
 
     // Search & Filter State
     const [searchTerm, setSearchTerm] = useState('');
@@ -100,6 +87,9 @@ export const ExpenseModule: React.FC<{ initialView?: 'list' | 'editor' | 'report
         bankName: '',
         attachments: []
     });
+
+    const isGenerated = /^(SP|HR|SUB)-/.test(currentExpense.id);
+    const isDirty = !isGenerated && (savedSnapshot === null || JSON.stringify(currentExpense) !== savedSnapshot);
 
     // Load Data
     useEffect(() => {
@@ -143,12 +133,13 @@ export const ExpenseModule: React.FC<{ initialView?: 'list' | 'editor' | 'report
 
         setExpenses([...rawExpenses, ...convertedPayments, ...convertedHR]);
 
+        if (companyConfig) setConfig({ ...INITIAL_CONFIG, ...companyConfig });
         const savedConfig = localStorage.getItem('jilco_quote_data');
         if (savedConfig) try {
             const parsed = JSON.parse(savedConfig);
-            if (parsed.config) setConfig(parsed.config);
+            if (parsed.config) setConfig(prev => ({ ...prev, ...parsed.config }));
         } catch (e) { }
-    }, [rawExpenses, supplierPayments, suppliers, hrEmployeePayments]);
+    }, [rawExpenses, supplierPayments, suppliers, hrEmployeePayments, companyConfig]);
 
     // Actions
     const handleCreateNew = () => {
@@ -165,6 +156,7 @@ export const ExpenseModule: React.FC<{ initialView?: 'list' | 'editor' | 'report
             bankName: '',
             attachments: []
         });
+        setSavedSnapshot(null);
         setViewMode('editor');
     };
 
@@ -174,6 +166,7 @@ export const ExpenseModule: React.FC<{ initialView?: 'list' | 'editor' | 'report
             return;
         }
         setCurrentExpense(expense);
+        setSavedSnapshot(JSON.stringify(expense));
         setViewMode('editor');
     };
 
@@ -201,9 +194,12 @@ export const ExpenseModule: React.FC<{ initialView?: 'list' | 'editor' | 'report
             projectName: proj ? proj.name : undefined
         };
 
-        await saveProjectRecord('jilco_expenses_archive', expenseToSave.id, expenseToSave);
-
-        setViewMode('list');
+        setSaving(true);
+        const saved = await saveProjectRecord('jilco_expenses_archive', expenseToSave.id, expenseToSave);
+        setSaving(false);
+        if (!saved) return alert('تعذر حفظ سند الصرف في السحابة. لم تُعتمد العملية؛ تحقق من الاتصال ثم أعد المحاولة.');
+        setCurrentExpense(expenseToSave);
+        setSavedSnapshot(JSON.stringify(expenseToSave));
     };
 
     // Attachments Handling
@@ -297,9 +293,9 @@ export const ExpenseModule: React.FC<{ initialView?: 'list' | 'editor' | 'report
         <div className="flex-1 bg-gray-200 p-8 overflow-auto flex justify-center items-start print:p-0 print:m-0 print:bg-white print:w-full print:h-full print:absolute print:top-0 print:left-0 print:z-[200]">
             <div className="print-document bg-white shadow-2xl w-[210mm] min-h-[297mm] p-0 relative flex flex-col print:shadow-none print:w-full">
                 {/* Header */}
-                <div className="px-10 py-6 border-b-2 border-jilco-900 flex justify-between items-center">
+                <div className="px-10 py-6 border-b-2 border-[#1b2b5b] flex justify-between items-center">
                     <div className="w-1/3 text-right">
-                        <h1 className="text-xl font-black text-jilco-900">{config.headerTitle}</h1>
+                        <h1 className="text-xl font-black text-[#1b2b5b]">{config.headerTitle}</h1>
                         <p className="text-xs font-bold text-gray-500">{config.headerSubtitle}</p>
                     </div>
                     <div className="w-1/3 text-center">
@@ -315,13 +311,13 @@ export const ExpenseModule: React.FC<{ initialView?: 'list' | 'editor' | 'report
                 <div className="px-10 py-6 flex-1">
                     <table className="w-full text-xs text-right border-collapse">
                         <thead>
-                            <tr className="bg-jilco-900 text-white">
-                                <th className="p-2 border border-jilco-900 w-10">#</th>
-                                <th className="p-2 border border-jilco-900 w-24">التاريخ</th>
-                                <th className="p-2 border border-jilco-900">المستفيد / البيان</th>
-                                <th className="p-2 border border-jilco-900 w-32">المشروع</th>
-                                <th className="p-2 border border-jilco-900 w-32">التصنيف</th>
-                                <th className="p-2 border border-jilco-900 w-24 text-center">المبلغ</th>
+                            <tr className="bg-[#1b2b5b] text-white">
+                                <th className="p-2 border border-[#1b2b5b] w-10">#</th>
+                                <th className="p-2 border border-[#1b2b5b] w-24">التاريخ</th>
+                                <th className="p-2 border border-[#1b2b5b]">المستفيد / البيان</th>
+                                <th className="p-2 border border-[#1b2b5b] w-32">المشروع</th>
+                                <th className="p-2 border border-[#1b2b5b] w-32">التصنيف</th>
+                                <th className="p-2 border border-[#1b2b5b] w-24 text-center">المبلغ</th>
                             </tr>
                         </thead>
                         <tbody>
@@ -344,7 +340,7 @@ export const ExpenseModule: React.FC<{ initialView?: 'list' | 'editor' | 'report
             </div>
 
             <div className="fixed bottom-8 left-1/2 -translate-x-1/2 flex gap-4 print:hidden">
-                <button onClick={() => window.print()} className="bg-jilco-900 text-white px-6 py-3 rounded-full font-bold shadow-lg hover:bg-black flex items-center gap-2">
+                <button onClick={() => window.print()} className="bg-[#1b2b5b] text-white px-6 py-3 rounded-full font-bold shadow-lg hover:bg-black flex items-center gap-2">
                     <Printer size={18} /> طباعة التقرير
                 </button>
                 <button onClick={() => setViewMode('list')} className="bg-white text-gray-700 px-6 py-3 rounded-full font-bold shadow-lg hover:bg-gray-50 flex items-center gap-2">
@@ -357,16 +353,16 @@ export const ExpenseModule: React.FC<{ initialView?: 'list' | 'editor' | 'report
     // --- LIST VIEW ---
     if (viewMode === 'list') {
         return (
-            <div className="flex-1 bg-gray-100 p-8 overflow-auto h-full animate-fade-in relative">
+            <div className="flex-1 bg-slate-100 p-4 sm:p-8 overflow-auto h-full animate-fade-in relative">
                 <div className="max-w-6xl mx-auto">
                     <div className="flex justify-between items-end mb-8">
                         <div>
-                            <h1 className="text-2xl font-bold text-jilco-900 flex items-center gap-2">
-                                <Wallet className="text-red-500" /> المصروفات وسندات الصرف
+                            <h1 className="text-2xl font-bold text-[#1b2b5b] flex items-center gap-2">
+                                <Wallet className="text-[#087474]" /> المصروفات وسندات الصرف
                             </h1>
                             <p className="text-gray-500 text-sm mt-1">إدارة نفقات المؤسسة وأرشيف الفواتير</p>
                         </div>
-                        <button onClick={handleCreateNew} className="bg-jilco-900 text-white px-6 py-2.5 rounded-lg font-bold flex items-center gap-2 hover:bg-jilco-800 shadow-md">
+                        <button onClick={handleCreateNew} className="bg-[#1b2b5b] text-white px-6 py-2.5 rounded-lg font-bold flex items-center gap-2 hover:bg-[#142146] shadow-md">
                             <Plus size={20} /> سند صرف جديد
                         </button>
                     </div>
@@ -379,7 +375,7 @@ export const ExpenseModule: React.FC<{ initialView?: 'list' | 'editor' | 'report
                                 <Search className="absolute right-3 top-2.5 text-gray-400" size={16} />
                                 <input
                                     type="text" placeholder="رقم السند، المستفيد..." value={searchTerm} onChange={e => setSearchTerm(e.target.value)}
-                                    className="w-full pr-9 pl-3 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-red-500 outline-none text-black bg-white font-bold"
+                                    className="w-full pr-9 pl-3 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-[#087474]/30 outline-none text-black bg-white font-bold"
                                 />
                             </div>
                         </div>
@@ -405,14 +401,14 @@ export const ExpenseModule: React.FC<{ initialView?: 'list' | 'editor' | 'report
                         <div className="bg-white p-4 rounded-xl border border-gray-200 shadow-sm flex justify-between items-center">
                             <div>
                                 <p className="text-xs text-gray-500 font-bold">إجمالي الفترة</p>
-                                <p className="text-xl font-black text-jilco-900">{stats.total.toLocaleString()}</p>
+                                <p className="text-xl font-black text-[#1b2b5b]">{stats.total.toLocaleString()}</p>
                             </div>
                             <div className="p-2 bg-gray-100 rounded-lg"><Banknote size={20} className="text-gray-600" /></div>
                         </div>
                         <div className="bg-white p-4 rounded-xl border border-gray-200 shadow-sm flex justify-between items-center">
                             <div>
                                 <p className="text-xs text-gray-500 font-bold">عدد السندات</p>
-                                <p className="text-xl font-black text-jilco-900">{filteredExpenses.length}</p>
+                                <p className="text-xl font-black text-[#1b2b5b]">{filteredExpenses.length}</p>
                             </div>
                             <div className="p-2 bg-gray-100 rounded-lg"><FileText size={20} className="text-gray-600" /></div>
                         </div>
@@ -436,13 +432,13 @@ export const ExpenseModule: React.FC<{ initialView?: 'list' | 'editor' | 'report
                                     <tr key={exp.id} className={`hover:bg-gray-50 ${exp.id.startsWith('SP-') ? 'bg-blue-50/30' : exp.id.startsWith('HR-') ? 'bg-green-50/30' : ''}`}>
                                         <td className="p-4 font-mono font-bold text-gray-800">{exp.number}</td>
                                         <td className="p-4 font-mono text-gray-500 text-xs font-bold">{exp.date}</td>
-                                        <td className="p-4 font-bold text-jilco-900">
+                                        <td className="p-4 font-bold text-[#1b2b5b]">
                                             {exp.paidTo}
                                             <p className="text-[10px] text-gray-400 font-bold truncate max-w-[150px]">{exp.description}</p>
                                             {exp.projectName && <p className="text-[10px] text-blue-500 mt-1 flex items-center gap-1 font-bold"><Briefcase size={10} /> {exp.projectName}</p>}
                                         </td>
                                         <td className="p-4"><span className="bg-gray-100 text-gray-700 px-2 py-1 rounded text-xs font-bold">{exp.categoryName}</span></td>
-                                        <td className="p-4 font-bold text-red-600 font-mono">{exp.amount.toLocaleString()}</td>
+                                        <td className="p-4 font-bold text-[#087474] font-mono">{exp.amount.toLocaleString()}</td>
                                         <td className="p-4 text-center">
                                             {exp.attachments.length > 0 ? (
                                                 <button
@@ -457,10 +453,10 @@ export const ExpenseModule: React.FC<{ initialView?: 'list' | 'editor' | 'report
                                             {(!exp.id.startsWith('SP-') && !exp.id.startsWith('HR-') && !exp.id.startsWith('SUB-')) && (
                                               <>
                                                 <button title="تعديل" onClick={() => handleEdit(exp)} className="p-2 text-blue-600 hover:bg-blue-50 rounded-full"><Edit size={16} /></button>
-                                                <button title="حذف" onClick={() => handleDelete(exp.id)} className="p-2 text-red-500 hover:bg-red-50 rounded-full"><Trash2 size={16} /></button>
+                                                <button title="حذف" onClick={() => handleDelete(exp.id)} className="p-2 text-[#087474] hover:bg-red-50 rounded-full"><Trash2 size={16} /></button>
                                               </>
                                             )}
-                                            <button title="طباعة" onClick={() => { setCurrentExpense(exp); setViewMode('editor'); setTimeout(() => window.print(), 500); }} className="p-2 text-gray-600 hover:bg-gray-50 rounded-full"><Printer size={16} /></button>
+                                            <button title="طباعة" onClick={() => { setCurrentExpense(exp); setSavedSnapshot(JSON.stringify(exp)); setViewMode('editor'); setTimeout(() => window.print(), 500); }} className="p-2 text-gray-600 hover:bg-gray-50 rounded-full"><Printer size={16} /></button>
                                         </td>
                                     </tr>
                                 ))}
@@ -478,258 +474,100 @@ export const ExpenseModule: React.FC<{ initialView?: 'list' | 'editor' | 'report
 
     // --- EDITOR VIEW ---
     return (
-        <div className="flex flex-col lg:flex-row h-full w-full overflow-hidden animate-fade-in print:h-auto print:overflow-visible print:block">
-
-            {/* Editor Sidebar */}
-            <div className="w-full lg:w-1/3 bg-white border-l border-gray-200 h-full overflow-y-auto p-6 no-print shadow-lg z-10 sidebar-container">
-                <div className="flex justify-between items-center mb-6 border-b border-gray-100 pb-4">
-                    <h2 className="text-xl font-bold text-jilco-900 flex items-center gap-2">
-                        <Wallet className="text-red-500" /> سند صرف (Payment)
-                    </h2>
-                    <button title="رجوع" onClick={() => setViewMode('list')} className="p-2 hover:bg-gray-100 rounded-full text-gray-600"><ArrowLeft size={20} /></button>
+        <div className="flex h-full w-full flex-col overflow-hidden bg-slate-100 animate-fade-in print:block print:h-auto print:overflow-visible lg:flex-row">
+            <div className="sidebar-container no-print z-10 w-full shrink-0 overflow-y-auto border-l border-slate-200 bg-slate-50 p-4 shadow-lg lg:h-full lg:w-[390px] lg:p-5">
+                <div className="mb-4 flex items-center justify-between border-b border-slate-200 pb-4">
+                    <div className="flex items-center gap-3 text-[#1b2b5b]">
+                        <div className="rounded-lg bg-[#087474]/10 p-2 text-[#087474]"><Wallet size={24} /></div>
+                        <div><h2 className="text-xl font-black">سند صرف</h2><p className="text-xs font-bold text-slate-500" dir="ltr">{currentExpense.number}</p></div>
+                    </div>
+                    <button title="رجوع" onClick={() => setViewMode('list')} className="min-h-11 min-w-11 rounded-full p-2 text-slate-600 hover:bg-slate-200"><ArrowLeft size={20} /></button>
                 </div>
 
-                <div className="space-y-5">
-                    <div className="grid grid-cols-2 gap-2">
-                        <button onClick={handleSave} className="bg-green-600 text-white py-2 rounded-lg font-bold flex items-center justify-center gap-2 hover:bg-green-700">
-                            <Save size={18} /> حفظ السند
-                        </button>
-                        <button onClick={() => window.print()} className="bg-jilco-900 text-white py-2 rounded-lg font-bold flex items-center justify-center gap-2 hover:bg-jilco-800">
-                            <Printer size={18} /> طباعة
-                        </button>
+                <div className="sticky top-0 z-20 -mx-1 mb-4 space-y-2 bg-slate-50/95 px-1 py-2 backdrop-blur">
+                    <div className="grid grid-cols-3 gap-2">
+                        <button onClick={handleSave} disabled={saving || isGenerated} title={isGenerated ? 'سند مولّد تلقائيًا' : 'حفظ السند'} className="flex min-h-11 items-center justify-center gap-2 rounded-md bg-[#087474] px-2 py-2 text-sm font-black text-white hover:bg-[#065f5f] disabled:cursor-not-allowed disabled:bg-slate-300"><Save size={16} /> {saving ? 'جارٍ الحفظ…' : 'حفظ'}</button>
+                        <button onClick={() => window.print()} disabled={isDirty || saving} title={isDirty ? 'احفظ السند أولًا' : 'طباعة السند'} className="flex min-h-11 items-center justify-center gap-2 rounded-md bg-[#1b2b5b] px-2 py-2 text-sm font-black text-white hover:bg-[#142146] disabled:cursor-not-allowed disabled:bg-slate-300"><Printer size={16} /> طباعة</button>
+                        <ShareButton disabled={isDirty || saving} disabledTitle="احفظ السند أولًا" elementId="printable-area" fileName={`سند_صرف_${currentExpense.number}`} documentTitle={`سند صرف رقم ${currentExpense.number}`} recipientName={currentExpense.paidTo || ''} documentType="receipt" className="[&>button]:min-h-11 [&>button]:w-full [&>button]:justify-center [&>button]:rounded-md" />
                     </div>
+                    <VoucherSaveNotice dirty={isDirty} saving={saving} readOnly={isGenerated} />
+                </div>
 
-                    <div className="bg-red-50 p-4 rounded-lg border border-red-400 space-y-3">
+                <fieldset disabled={isGenerated} className="space-y-4 disabled:opacity-80">
+                    <section className={voucherSectionClass}>
+                        <h3 className="mb-3 text-sm font-black text-[#1b2b5b]">بيانات السند</h3>
                         <div className="grid grid-cols-2 gap-3">
-                            <div>
-                                <label className="block text-xs font-bold text-gray-700 mb-1">رقم السند</label>
-                                <input title="رقم السند" placeholder="رقم السند" type="text" value={currentExpense.number} onChange={e => setCurrentExpense({ ...currentExpense, number: e.target.value })} className="w-full p-2 border border-gray-400 rounded text-sm bg-white text-black font-bold" />
-                            </div>
-                            <div>
-                                <label className="block text-xs font-bold text-gray-700 mb-1">التاريخ</label>
-                                <input title="التاريخ" type="date" value={currentExpense.date} onChange={e => setCurrentExpense({ ...currentExpense, date: e.target.value })} className="w-full p-2 border border-gray-400 rounded text-sm bg-white text-black font-bold" />
-                            </div>
+                            <div><label className={voucherLabelClass}>رقم السند</label><input title="رقم السند" placeholder="رقم السند" type="text" value={currentExpense.number} onChange={e => setCurrentExpense({ ...currentExpense, number: e.target.value })} className={voucherInputClass} dir="ltr" /></div>
+                            <div><label className={voucherLabelClass}>التاريخ</label><input title="التاريخ" type="date" value={currentExpense.date} onChange={e => setCurrentExpense({ ...currentExpense, date: e.target.value })} className={voucherInputClass} /></div>
                         </div>
-
-                        <div>
-                            <label className="block text-xs font-bold text-gray-700 mb-1">المبلغ (ر.س)</label>
-                            <input title="المبلغ" placeholder="المبلغ" type="number" value={currentExpense.amount} onChange={e => setCurrentExpense({ ...currentExpense, amount: parseFloat(e.target.value) })} className="w-full p-2 border border-gray-400 rounded text-sm font-black text-red-600 bg-white" />
-                            <p className="text-[10px] text-gray-500 mt-1 font-bold">{tafqit(currentExpense.amount)}</p>
-                        </div>
-                    </div>
-
-                    <div className="bg-gray-100 p-4 rounded-lg border border-gray-400 space-y-3">
-                        <div>
-                            <label className="block text-xs font-bold text-gray-700 mb-1">يصرف إلى السيد / السادة</label>
-                            <input type="text" placeholder="اسم المستفيد" value={currentExpense.paidTo} onChange={e => setCurrentExpense({ ...currentExpense, paidTo: e.target.value })} className="w-full p-2 border border-gray-400 rounded text-sm bg-white text-black font-bold" />
-                        </div>
-
-                        {/* Project Linking */}
-                        <div className="bg-white border border-blue-200 rounded p-2">
-                            <label className="text-[10px] font-bold text-blue-700 block mb-1 flex items-center gap-1"><Briefcase size={10} /> ربط بمشروع (اختياري)</label>
-                            <select title="المشروع"
-                                value={currentExpense.projectId || ''}
-                                onChange={e => setCurrentExpense({ ...currentExpense, projectId: e.target.value })}
-                                className="w-full p-1.5 border border-gray-400 rounded text-xs bg-white text-black font-bold"
-                            >
+                        <div className="mt-3"><label className={voucherLabelClass}>يصرف إلى السيد / السادة</label><input type="text" placeholder="اسم المستفيد" value={currentExpense.paidTo} onChange={e => setCurrentExpense({ ...currentExpense, paidTo: e.target.value })} className={voucherInputClass} /></div>
+                        <div className="mt-3"><label className={voucherLabelClass}>تصنيف المصروف</label><select title="تصنيف المصروف" value={currentExpense.categoryId} onChange={e => setCurrentExpense({ ...currentExpense, categoryId: e.target.value })} className={voucherInputClass}><option value="">-- اختر تصنيفًا --</option>{categories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></div>
+                        <div className="mt-3">
+                            <label className={`${voucherLabelClass} flex items-center gap-1`}><Briefcase size={13} className="text-[#087474]" /> ربط بمشروع (اختياري)</label>
+                            <select title="المشروع" value={currentExpense.projectId || ''} onChange={e => setCurrentExpense({ ...currentExpense, projectId: e.target.value })} className={voucherInputClass}>
                                 <option value="">-- عام (بدون مشروع) --</option>
-                                {projects.map(p => <option key={p.id} value={p.id}>{p.name} - {p.clientName}</option>)}
+                                {projects.map(project => <option key={project.id} value={project.id}>{project.name} - {project.clientName}</option>)}
                             </select>
                         </div>
+                    </section>
 
-                        <div>
-                            <label className="block text-xs font-bold text-gray-700 mb-1">وذلك مقابل (البيان)</label>
-                            <textarea placeholder="شرح المصروف" value={currentExpense.description} onChange={e => setCurrentExpense({ ...currentExpense, description: e.target.value })} className="w-full p-2 border border-gray-400 rounded text-sm h-20 bg-white text-black font-bold" />
+                    <section className={voucherSectionClass}>
+                        <h3 className="mb-3 text-sm font-black text-[#1b2b5b]">المبلغ والدفع</h3>
+                        <div><label className={voucherLabelClass}>المبلغ (ر.س)</label><input title="المبلغ" placeholder="0.00" type="number" min="0" step="0.01" value={Number.isFinite(currentExpense.amount) ? currentExpense.amount : ''} onChange={e => setCurrentExpense({ ...currentExpense, amount: parseFloat(e.target.value) })} className={`${voucherInputClass} text-lg font-black text-[#087474]`} dir="ltr" />
+                        <p className="mt-1 text-xs font-bold leading-6 text-slate-500">{amountInArabicWords(Number.isFinite(currentExpense.amount) ? currentExpense.amount : 0)}</p></div>
+                        <div className="mt-3"><label className={voucherLabelClass}>وذلك مقابل (البيان)</label><textarea placeholder="شرح المصروف" value={currentExpense.description} onChange={e => setCurrentExpense({ ...currentExpense, description: e.target.value })} className={`${voucherInputClass} h-24 resize-y leading-7`} /></div>
+                        <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2">
+                            <div><label className={voucherLabelClass}>طريقة الدفع</label><select title="طريقة الدفع" value={currentExpense.paymentMethod} onChange={e => setCurrentExpense({ ...currentExpense, paymentMethod: e.target.value as Expense['paymentMethod'] })} className={voucherInputClass}><option value="cash">نقدًا</option><option value="transfer">تحويل بنكي</option><option value="check">شيك</option></select></div>
+                            {currentExpense.paymentMethod !== 'cash' && <div><label className={voucherLabelClass}>اسم البنك</label><select title="اسم البنك" value={currentExpense.bankName || ''} onChange={e => setCurrentExpense({ ...currentExpense, bankName: e.target.value })} className={voucherInputClass}><option value="">-- اختر البنك --</option>{EXPENSE_BANKS.map(bank => <option key={bank} value={bank}>{bank}</option>)}</select></div>}
                         </div>
-                        <div>
-                            <label className="block text-xs font-bold text-gray-700 mb-1">تصنيف المصروف</label>
-                            <select title="تصنيف المصروف" value={currentExpense.categoryId} onChange={e => setCurrentExpense({ ...currentExpense, categoryId: e.target.value })} className="w-full p-2 border border-gray-400 rounded text-sm bg-white text-black font-bold">
-                                <option value="">-- اختر تصنيف --</option>
-                                {categories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-                            </select>
-                        </div>
-                    </div>
+                        {currentExpense.paymentMethod !== 'cash' && <div className="mt-3"><label className={voucherLabelClass}>{currentExpense.paymentMethod === 'check' ? 'رقم الشيك' : 'رقم مرجع التحويل'}</label><input title="رقم المرجع" placeholder="رقم المرجع" type="text" value={currentExpense.referenceNumber || ''} onChange={e => setCurrentExpense({ ...currentExpense, referenceNumber: e.target.value })} className={voucherInputClass} dir="ltr" /></div>}
+                    </section>
 
-                    <div className="bg-gray-100 p-4 rounded-lg border border-gray-400 space-y-3">
-                        <div className="grid grid-cols-2 gap-2">
-                            <div>
-                                <label className="block text-xs font-bold text-gray-700 mb-1">طريقة الدفع</label>
-                                <select title="طريقة الدفع" value={currentExpense.paymentMethod} onChange={e => setCurrentExpense({ ...currentExpense, paymentMethod: e.target.value as any })} className="w-full p-2 border border-gray-400 rounded text-sm bg-white text-black font-bold">
-                                    <option value="cash">نقداً</option>
-                                    <option value="transfer">تحويل بنكي</option>
-                                    <option value="check">شيك</option>
-                                </select>
-                            </div>
-                            {currentExpense.paymentMethod !== 'cash' && (
-                                <div>
-                                    <label className="block text-xs font-bold text-gray-700 mb-1">اسم البنك</label>
-                                    <select title="اسم البنك"
-                                        value={currentExpense.bankName || ''}
-                                        onChange={e => setCurrentExpense({ ...currentExpense, bankName: e.target.value })}
-                                        className="w-full p-2 border border-gray-400 rounded text-sm bg-white text-black font-bold"
-                                    >
-                                        <option value="">-- اختر البنك --</option>
-                                        {EXPENSE_BANKS.map(bank => <option key={bank} value={bank}>{bank}</option>)}
-                                    </select>
-                                </div>
-                            )}
-                        </div>
-                        {currentExpense.paymentMethod !== 'cash' && (
-                            <div>
-                                <label className="block text-xs font-bold text-gray-700 mb-1">رقم المرجع / الشيك</label>
-                                <input title="رقم المرجع" placeholder="رقم المرجع" type="text" value={currentExpense.referenceNumber || ''} onChange={e => setCurrentExpense({ ...currentExpense, referenceNumber: e.target.value })} className="w-full p-2 border border-gray-400 rounded text-sm bg-white text-black font-bold" />
-                            </div>
-                        )}
-                    </div>
-
-                    <div className="bg-blue-50 p-4 rounded-lg border border-blue-200">
-                        <label className="flex items-center justify-center w-full p-4 border-2 border-dashed border-blue-300 rounded-lg cursor-pointer hover:bg-blue-100 transition-colors">
-                            <div className="text-center">
-                                <Upload size={24} className="mx-auto text-blue-500 mb-1" />
-                                <span className="text-xs font-bold text-blue-700">إرفاق فاتورة / مستند</span>
-                            </div>
+                    <section className={voucherSectionClass}>
+                        <h3 className="mb-3 text-sm font-black text-[#1b2b5b]">المرفقات</h3>
+                        <label className="flex min-h-11 w-full cursor-pointer items-center justify-center rounded-md border-2 border-dashed border-[#087474]/40 bg-[#087474]/5 p-4 transition hover:bg-[#087474]/10">
+                            <span className="flex items-center gap-2 text-xs font-black text-[#087474]"><Upload size={20} /> إرفاق فاتورة / مستند</span>
                             <input type="file" className="hidden" accept="image/*,.pdf" onChange={handleFileUpload} />
                         </label>
-
                         {currentExpense.attachments.length > 0 && (
                             <div className="mt-3 space-y-2">
                                 {currentExpense.attachments.map(att => (
-                                    <div key={att.id} className="flex items-center justify-between bg-white p-2 rounded border border-blue-200 text-xs text-black font-bold">
-                                        <div className="flex items-center gap-2 overflow-hidden flex-1">
-                                            {att.type === 'image' ? <ImageIcon size={14} className="text-purple-500 shrink-0" /> : <FileText size={14} className="text-red-500 shrink-0" />}
-                                            <span className="truncate max-w-[150px]">{att.name}</span>
+                                    <div key={att.id} className="flex items-center justify-between rounded-md border border-slate-200 bg-slate-50 p-2 text-xs font-bold text-slate-800">
+                                        <div className="flex min-w-0 flex-1 items-center gap-2">
+                                            {att.type === 'image' ? <ImageIcon size={14} className="shrink-0 text-[#087474]" /> : <FileText size={14} className="shrink-0 text-[#087474]" />}
+                                            <span className="truncate">{att.name}</span>
                                         </div>
-                                        <button title="إزالة المرفق" onClick={() => removeAttachment(att.id)} className="text-red-400 hover:text-red-600 p-1 rounded"><X size={14} /></button>
+                                        <button title="إزالة المرفق" onClick={() => removeAttachment(att.id)} className="min-h-11 min-w-11 p-2 text-[#087474] hover:text-red-700"><X size={14} /></button>
                                     </div>
                                 ))}
                             </div>
                         )}
-                    </div>
-                </div>
+                    </section>
+                </fieldset>
             </div>
 
-            {/* Preview Area (A4 Payment Voucher) */}
-            <div className="flex-1 bg-gray-200 p-8 overflow-auto flex justify-center items-start print:p-0 print:bg-white print:overflow-visible print:block print:w-full print:h-full print:absolute print:top-0 print:left-0 print:z-200">
-
-                {/* Printable Area with Royal Frame Style */}
-                <div id="printable-area" className="bg-white shadow-2xl w-[210mm] min-h-[148mm] relative flex flex-col p-0 print:shadow-none print:w-full print:h-[148mm] print:m-0 mx-auto print:break-inside-avoid">
-
-                    {/* Decorative Borders */}
-                    <div className="absolute inset-3 border-[6px] border-jilco-900 pointer-events-none z-0"></div>
-                    <div className="absolute inset-[18px] border border-gold-500 pointer-events-none z-0"></div>
-                    <div className="absolute inset-[24px] border border-gray-100 pointer-events-none z-0"></div>
-
-                    <div className="relative z-10 flex flex-col flex-1 m-[28px] bg-white">
-                        {/* Header */}
-                        <div className="flex justify-between items-center mb-8 border-b-2 border-jilco-100 pb-4 px-8 pt-6">
-                            <div className="text-right">
-                                <h1 className="text-2xl font-black text-jilco-900">{config.headerTitle}</h1>
-                                <p className="text-xs font-bold text-gray-500">{config.headerSubtitle}</p>
-                            </div>
-                            <div>
-                                {config.logo ? <img src={config.logo} alt="Logo" className="h-20 object-contain" /> : <div className="text-gray-300 font-bold border p-2 rounded">LOGO</div>}
-                            </div>
-                            <div className="text-left">
-                                <h2 className="text-xl font-black text-red-700 uppercase tracking-widest bg-red-50 px-4 py-1 rounded border border-red-100">Payment Voucher</h2>
-                                <p className="text-sm font-bold text-gray-600 mt-1 text-center">سند صرف</p>
-                            </div>
-                        </div>
-
-                        {/* Watermark */}
-                        <div className="absolute inset-0 flex items-center justify-center opacity-[0.03] pointer-events-none select-none z-0 overflow-hidden">
-                            <h1 className="text-[100px] font-bold rotate-[-15deg] whitespace-nowrap text-red-900">PAYMENT</h1>
-                        </div>
-
-                        {/* Content */}
-                        <div className="flex-1 space-y-6 px-8 relative z-10">
-
-                            <div className="flex justify-between items-center">
-                                <div className="flex items-center gap-2 bg-gray-50 px-4 py-2 rounded border border-gray-200">
-                                    <span className="font-bold text-gray-500 text-sm">رقم السند:</span>
-                                    <span className="font-mono font-black text-lg text-red-600">{currentExpense.number}</span>
-                                </div>
-                                <div className="flex items-center gap-2">
-                                    <span className="font-bold text-gray-500 text-sm">التاريخ:</span>
-                                    <span className="font-mono font-bold text-black border-b border-gray-300 px-4">{currentExpense.date}</span>
-                                </div>
-                            </div>
-
-                            <div className="flex items-center gap-4 bg-red-50 p-4 rounded-lg border border-red-100 shadow-sm">
-                                <span className="font-bold text-red-900 text-sm w-24">المبلغ:</span>
-                                <div className="flex-1 flex justify-between items-center">
-                                    <span className="font-mono font-black text-3xl text-red-700">{currentExpense.amount.toLocaleString()}</span>
-                                    <span className="text-xs font-bold bg-white px-2 py-1 rounded text-red-800 border border-red-200">ريال سعودي SAR</span>
-                                </div>
-                            </div>
-
-                            <div className="space-y-5 text-sm">
-                                <div className="flex items-end gap-2">
-                                    <span className="font-bold text-gray-600 w-24 shrink-0">يصرف إلى:</span>
-                                    <span className="flex-1 border-b border-dotted border-gray-400 pb-1 font-bold text-gray-900 px-2 text-lg">{currentExpense.paidTo}</span>
-                                </div>
-
-                                <div className="flex items-end gap-2">
-                                    <span className="font-bold text-gray-600 w-24 shrink-0">مبلغ وقدره:</span>
-                                    <span className="flex-1 border-b border-dotted border-gray-400 pb-1 font-medium text-gray-800 px-2 italic font-bold">{tafqit(currentExpense.amount)}</span>
-                                </div>
-
-                                <div className="flex items-end gap-2">
-                                    <span className="font-bold text-gray-600 w-24 shrink-0">وذلك مقابل:</span>
-                                    <span className="flex-1 border-b border-dotted border-gray-400 pb-1 font-bold text-gray-900 px-2 leading-loose">{currentExpense.description}</span>
-                                </div>
-
-                                <div className="flex gap-8 pt-4">
-                                    <div className="flex items-center gap-2">
-                                        <div className={`w-4 h-4 border-2 border-gray-400 rounded-sm flex items-center justify-center ${currentExpense.paymentMethod === 'cash' ? 'bg-black border-black' : ''}`}>
-                                            {currentExpense.paymentMethod === 'cash' && <div className="w-2.5 h-2.5 bg-white rounded-full"></div>}
-                                        </div>
-                                        <span className="font-bold text-gray-700">نقداً</span>
-                                    </div>
-                                    <div className="flex items-center gap-2">
-                                        <div className={`w-4 h-4 border-2 border-gray-400 rounded-sm flex items-center justify-center ${currentExpense.paymentMethod === 'check' ? 'bg-black border-black' : ''}`}>
-                                            {currentExpense.paymentMethod === 'check' && <div className="w-2.5 h-2.5 bg-white rounded-full"></div>}
-                                        </div>
-                                        <span className="font-bold text-gray-700">شيك</span>
-                                    </div>
-                                    <div className="flex items-center gap-2">
-                                        <div className={`w-4 h-4 border-2 border-gray-400 rounded-sm flex items-center justify-center ${currentExpense.paymentMethod === 'transfer' ? 'bg-black border-black' : ''}`}>
-                                            {currentExpense.paymentMethod === 'transfer' && <div className="w-2.5 h-2.5 bg-white rounded-full"></div>}
-                                        </div>
-                                        <span className="font-bold text-gray-700">تحويل بنكي</span>
-                                    </div>
-                                </div>
-                                {/* Display Bank Name and Reference if applicable */}
-                                {currentExpense.paymentMethod !== 'cash' && (
-                                    <div className="flex gap-8 text-xs pt-1">
-                                        {currentExpense.bankName && <span className="text-gray-600 font-bold">البنك: <span className="text-black">{currentExpense.bankName}</span></span>}
-                                        <span className="text-gray-600 font-bold">الرقم المرجعي: <span className="font-mono text-black">{currentExpense.referenceNumber || '.........'}</span></span>
-                                    </div>
-                                )}
-                            </div>
-                        </div>
-
-                        {/* Signatures */}
-                        <div className="mt-12 flex justify-between items-end px-8 pb-6">
-                            <div className="text-center">
-                                <p className="text-xs font-bold text-gray-400 mb-6 uppercase tracking-wider">المحاسب</p>
-                                <div className="w-32 border-b-2 border-gray-300"></div>
-                            </div>
-                            <div className="text-center relative">
-                                {config.stamp && <img src={config.stamp} className="absolute bottom-4 left-1/2 -translate-x-1/2 w-24 opacity-80 mix-blend-multiply" alt="stamp" />}
-                                <p className="text-xs font-bold text-gray-400 mb-6 uppercase tracking-wider">الاعتماد (المدير العام)</p>
-                                <div className="w-32 border-b-2 border-gray-300"></div>
-                            </div>
-                            <div className="text-center">
-                                <p className="text-xs font-bold text-gray-400 mb-6 uppercase tracking-wider">المستلم</p>
-                                <div className="w-32 border-b-2 border-gray-300"></div>
-                            </div>
-                        </div>
-                    </div>
-
-                    <div className="bg-jilco-900 text-white text-center py-2 text-[10px] w-full mt-auto relative z-20">
-                        {config.footerText || 'Jilco Elevators System'} | {config.contactPhone}
-                    </div>
-                </div>
+            <div className="min-w-0 flex-1 overflow-auto bg-slate-200 p-3 sm:p-8 print:overflow-visible print:bg-white print:p-0">
+                <VoucherPrint
+                    config={config}
+                    kind="payment"
+                    number={currentExpense.number}
+                    date={currentExpense.date}
+                    party={currentExpense.paidTo}
+                    amount={Number.isFinite(currentExpense.amount) ? currentExpense.amount : 0}
+                    amountInWords={amountInArabicWords(Number.isFinite(currentExpense.amount) ? currentExpense.amount : 0)}
+                    reason={currentExpense.description}
+                    paymentMethod={currentExpense.paymentMethod}
+                    bankName={currentExpense.bankName}
+                    reference={currentExpense.referenceNumber}
+                    referenceLabel={currentExpense.paymentMethod === 'check' ? 'رقم الشيك' : 'رقم مرجع التحويل'}
+                    details={[
+                        { label: 'تصنيف المصروف', value: categories.find(category => category.id === currentExpense.categoryId)?.name || currentExpense.categoryName },
+                        { label: 'المشروع', value: projects.find(project => project.id === currentExpense.projectId)?.name || currentExpense.projectName },
+                    ]}
+                    signatures={['المحاسب', 'الاعتماد (المدير العام)', 'المستلم']}
+                    showStamp={!isDirty}
+                    draft={isDirty}
+                />
             </div>
         </div>
     );
