@@ -39,8 +39,8 @@ export const LoginScreen: React.FC = () => {
                 {/* Header */}
                 <div className="bg-jilco-900 p-8 text-center relative overflow-hidden">
                     <div className="relative z-10">
-                        <h1 className="text-3xl font-black text-white mb-2 tracking-tighter">JILCO</h1>
-                        <p className="text-blue-100 text-xs font-bold uppercase tracking-[0.3em]">Elevators System</p>
+                        <h1 className="text-3xl font-black text-white mb-2 tracking-tighter">JEELCO Finance</h1>
+                        <p className="text-blue-100 text-xs font-bold uppercase tracking-[0.3em]">جيلكو المالية</p>
                     </div>
                     <div className="absolute top-0 left-0 w-full h-2 bg-gradient-to-r from-gold-400 via-gold-500 to-gold-400"></div>
                 </div>
@@ -107,7 +107,7 @@ export const LoginScreen: React.FC = () => {
                 </div>
 
                 <div className="bg-gray-50 p-4 text-center border-t border-gray-100">
-                    <p className="text-[10px] text-gray-400 font-bold uppercase">جميع الحقوق محفوظة © {new Date().getFullYear()} جيلكو للمصاعد</p>
+                    <p className="text-[10px] text-gray-400 font-bold uppercase">جميع الحقوق محفوظة © {new Date().getFullYear()} جيلكو المالية | JEELCO Finance</p>
                 </div>
             </div>
         </div>

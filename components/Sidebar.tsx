@@ -235,7 +235,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         <div className="w-full lg:w-1/3 bg-white border-l border-gray-200 h-full overflow-y-auto no-print shadow-2xl z-20 flex flex-col">
             <div className="p-6 bg-jilco-900 text-white flex justify-between items-center shrink-0">
                 <div>
-                    <h2 className="text-xl font-bold">جيلكو | التحكم</h2>
+                    <h2 className="text-xl font-bold">جيلكو المالية | JEELCO Finance</h2>
                     <p className="text-[10px] opacity-60">نظام عروض الأسعار الذكي</p>
                 </div>
                 <div className="flex gap-2 items-center">

@@ -130,7 +130,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ setView }) => {
     <div className="flex-1 bg-gray-100 p-8 overflow-auto h-screen animate-fade-in">
       <header className="mb-8 flex justify-between items-start">
         <div>
-          <h1 className="text-2xl font-bold text-gray-800">نظام جيلكو للإدارة المتكاملة</h1>
+          <h1 className="text-2xl font-bold text-gray-800">جيلكو المالية | JEELCO Finance</h1>
           <p className="text-gray-500 text-sm">مرحباً بك، إليك ملخص أداء المؤسسة اليوم</p>
         </div>
         <div className="flex gap-4">
