@@ -243,7 +243,8 @@ export interface PurchaseInvoice {
   taxAmount: number;
   grandTotal: number;
   paidAmount?: number; // مجموع المبالغ المدفوعة على هذه الفاتورة
-  status: 'paid' | 'pending' | 'partial';
+  status: 'draft' | 'approved' | 'paid' | 'pending' | 'partial';
+  stockApplied?: boolean; // true once quantities were added to inventory (drafts stay false)
   paymentType?: PurchasePaymentType;
   notes?: string;
   attachment?: string;
