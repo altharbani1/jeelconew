@@ -4,3 +4,6 @@
 
 [build.environment]
   VITE_SUPABASE_PUBLISHABLE_KEY = "sb_publishable_mQyQAuYLYFal7k-cObdDFQ_8UtXo3b-"
+
+[functions]
+  directory = "netlify/functions"

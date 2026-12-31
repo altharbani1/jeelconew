@@ -861,6 +861,7 @@ export interface User {
   status: 'active' | 'inactive';
   lastLogin?: string;
   customPermissions?: Permission[]; // New field for granular control
+  phone?: string; // WhatsApp OTP login phone (admin-managed)
 }
 
 export enum AIRequestType {

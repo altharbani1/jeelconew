@@ -4,7 +4,8 @@ import React, { useState, useEffect, useMemo } from 'react'; // UserManagementMo
 import { useLanguage } from '../contexts/LanguageContext';
 import { useAuth } from '../contexts/AuthContext.tsx';
 import { User, UserRole, ROLE_PERMISSIONS, Permission, ALL_PERMISSIONS } from '../types';
-import { Plus, Edit, Trash2, ShieldCheck, Check, X, Key, Eye, EyeOff, Save, Search } from 'lucide-react';
+import { Plus, Edit, Trash2, ShieldCheck, Check, X, Key, Eye, EyeOff, Save, Search, Smartphone } from 'lucide-react';
+import { supabase } from '../services/supabaseClient';
 import {
     voucherFontStyle, voucherInputClass, voucherLabelClass, voucherSectionClass,
     voucherSectionTitleClass, voucherBtnClass, voucherBtnPrimaryClass,
@@ -53,6 +54,28 @@ export const UserManagementModule: React.FC<{ onTechnicianClose?: (created: bool
     const [selectedPermissions, setSelectedPermissions] = useState<Permission[]>([]);
     const [saving, setSaving] = useState(false);
     const [password, setPassword] = useState('');
+    const [loginPhones, setLoginPhones] = useState<Record<string, string>>({});
+    const otpAdminCall = async (body: Record<string, unknown>) => {
+        const { data: sessionData } = await supabase.auth.getSession();
+        const token = sessionData.session?.access_token;
+        if (!token) throw new Error('انتهت الجلسة. سجل الدخول مجددًا.');
+        const res = await fetch('/.netlify/functions/auth-otp', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+            body: JSON.stringify(body),
+        });
+        const data = await res.json().catch(() => null);
+        if (!res.ok || !data?.ok) throw new Error(data?.error || 'تعذر إدارة رقم الدخول.');
+        return data;
+    };
+    useEffect(() => {
+        if (onTechnicianClose || currentUser?.role !== 'admin') return;
+        let disposed = false;
+        otpAdminCall({ action: 'listPhones' })
+            .then(data => { if (!disposed) setLoginPhones(Object.fromEntries((data.phones || []).map((r: any) => [r.userId, r.phone]))); })
+            .catch(() => { /* OTP may not be configured yet; email login remains available. */ });
+        return () => { disposed = true; };
+    }, [onTechnicianClose, currentUser?.id, currentUser?.role]);
 
     // When opening form or changing role, load initial permissions
     useEffect(() => {
@@ -102,6 +125,10 @@ export const UserManagementModule: React.FC<{ onTechnicianClose?: (created: bool
         try {
         if (editingUser.id) {
             await updateUser(userToSave, password.trim() || undefined);
+            if (!onTechnicianClose) {
+                const saved = await otpAdminCall({ action: 'setPhone', userId: editingUser.id, phone: editingUser.phone || '' });
+                setLoginPhones(prev => ({ ...prev, [editingUser.id as string]: saved.phone || '' }));
+            }
         } else {
             if (password.trim().length < 8) {
                 setSaveError(t('يجب أن تتكون كلمة المرور المؤقتة من 8 أحرف على الأقل', 'Use at least 8 characters', 'کم از کم 8 حروف درج کریں'));
@@ -113,6 +140,10 @@ export const UserManagementModule: React.FC<{ onTechnicianClose?: (created: bool
                 status: editingUser.status || 'active'
             };
             const accountId = await addUser(newUser, password.trim(), onTechnicianClose ? technicianEmployee : undefined);
+            if (!onTechnicianClose && editingUser.phone?.trim()) {
+                const saved = await otpAdminCall({ action: 'setPhone', userId: accountId, phone: editingUser.phone });
+                setLoginPhones(prev => ({ ...prev, [accountId]: saved.phone || '' }));
+            }
             closeForm(true, accountId);
             setEditingUser({});
             return;
@@ -189,6 +220,7 @@ export const UserManagementModule: React.FC<{ onTechnicianClose?: (created: bool
                         <div className="min-w-0">
                             <h3 className="m-0 break-words font-black text-slate-900">{user.name}{user.id === currentUser?.id && <span className="text-xs font-extrabold text-[#087474]"> (أنت)</span>}</h3>
                             <p className="m-0 break-all font-bold tabular-nums text-slate-500" dir="ltr">{user.username}</p>
+                            {!onTechnicianClose && <p className="m-0 mt-0.5 flex items-center gap-1 font-bold tabular-nums text-slate-500"><Smartphone size={13} className="text-[#087474]" /> {loginPhones[user.id] ? <span dir="ltr">{loginPhones[user.id]}</span> : 'لا رقم دخول واتساب'}</p>}
                         </div>
                     </div>
                     <VoucherBadge tone={user.status === 'active' ? 'ok' : 'out'}>{user.status === 'active' ? 'نشط' : 'متوقف'}</VoucherBadge>
@@ -227,7 +259,7 @@ export const UserManagementModule: React.FC<{ onTechnicianClose?: (created: bool
                 </div>
 
                 <div className="flex gap-2 border-t border-slate-200 bg-slate-50 p-2">
-                    <button title="تعديل المستخدم" onClick={() => { setEditingUser(user); setPassword(''); setShowPassword(false); setShowForm(true); }} className={`${voucherBtnClass} flex-1`}>
+                    <button title="تعديل المستخدم" onClick={() => { setEditingUser({ ...user, phone: loginPhones[user.id] || '' }); setPassword(''); setShowPassword(false); setShowForm(true); }} className={`${voucherBtnClass} flex-1`}>
                         <Edit size={14} /> تعديل
                     </button>
                     <button title={blocked || 'حذف المستخدم'} disabled={Boolean(blocked)} onClick={() => handleDelete(user)}
@@ -353,6 +385,15 @@ export const UserManagementModule: React.FC<{ onTechnicianClose?: (created: bool
                                             <label className={voucherLabelClass} htmlFor="user-email">{t('البريد الإلكتروني للمستخدم', 'Email', 'ای میل')}</label>
                                             <input id="user-email" title="البريد الإلكتروني للمستخدم" type="email" inputMode="email" autoComplete="email" placeholder="name@company.com" value={editingUser.username || ''} onChange={e => setEditingUser({ ...editingUser, username: e.target.value })} className={`${voucherInputClass} tabular-nums`} dir="ltr" />
                                         </div>
+                                        {!onTechnicianClose && (
+                                        <div>
+                                            <label className={voucherLabelClass} htmlFor="user-login-phone">رقم الجوال لدخول واتساب OTP</label>
+                                            <input id="user-login-phone" title="رقم الجوال لدخول واتساب" type="tel" inputMode="tel" autoComplete="tel" placeholder="05xxxxxxxx"
+                                                value={editingUser.phone || ''} onChange={e => setEditingUser({ ...editingUser, phone: e.target.value })}
+                                                className={`${voucherInputClass} tabular-nums`} dir="ltr" />
+                                            <p className="mb-0 mt-1 font-bold text-slate-500">اختياري. اتركه فارغًا لإلغاء دخول الجوال، ويبقى البريد متاحًا دائمًا.</p>
+                                        </div>
+                                        )}
                                         <div>
                                             <label className={voucherLabelClass} htmlFor="user-password">{t('كلمة المرور', 'Password', 'پاس ورڈ')}</label>
                                             <div className="flex gap-1">
