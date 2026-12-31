@@ -1,29 +1,76 @@
-import React, { useState } from 'react';
+
+import React, { useMemo, useState } from 'react';
 import { useInventory } from '../contexts/InventoryContext.tsx';
-import { Package, Search, ArrowUpRight, ArrowDownRight, AlertTriangle, Plus, Minus, History } from 'lucide-react';
+import { useAuth } from '../contexts/AuthContext.tsx';
+import { Package, Search, Plus, Minus, History, Printer, ArrowLeft, X, Save } from 'lucide-react';
 import { InventoryTransaction, SupplierProduct } from '../types.ts';
+import { ShareButton } from './ShareButton';
+import {
+    voucherFontStyle, voucherInputClass, voucherLabelClass, voucherSectionClass,
+    voucherSectionTitleClass, voucherBtnClass, voucherBtnPrimaryClass, voucherBtnNavyClass,
+    voucherIconBtnClass, voucherThClass, voucherTdClass, VoucherStats, VoucherBadge,
+} from './VoucherPrint.tsx';
+
+const LOW_STOCK_LIMIT = 5;
+const money = (value: number) => `${value.toLocaleString(undefined, { maximumFractionDigits: 2 })} ر.س`;
+const sourceLabel = (source: InventoryTransaction['referenceSource']) =>
+    source === 'purchase' ? 'فاتورة مشتريات' : source === 'project' ? 'صرف لمشروع' : 'تعديل يدوي';
 
 export const InventoryModule: React.FC = () => {
-    const { supplierProducts, inventoryTransactions, saveInventoryRecord, deleteInventoryRecord } = useInventory();
+    const { supplierProducts, inventoryTransactions, saveInventoryRecord } = useInventory();
+    const { currentUser } = useAuth();
     const [searchTerm, setSearchTerm] = useState('');
     const [activeTab, setActiveTab] = useState<'stock' | 'transactions'>('stock');
+    const [stockFilter, setStockFilter] = useState<'all' | 'ok' | 'low' | 'out'>('all');
+    const [typeFilter, setTypeFilter] = useState<'all' | 'in' | 'out'>('all');
+    const [sourceFilter, setSourceFilter] = useState<'all' | InventoryTransaction['referenceSource']>('all');
+    const [printView, setPrintView] = useState(false);
 
-    // Filter products
-    const filteredProducts = supplierProducts.filter(p => p.name.includes(searchTerm) || (p.partNumber && p.partNumber.includes(searchTerm)));
+    const qty = (p: SupplierProduct) => p.currentQuantity || 0;
+    const filteredProducts = useMemo(() => supplierProducts.filter(p =>
+        (p.name.includes(searchTerm) || (p.partNumber || '').includes(searchTerm))
+        && (stockFilter === 'all'
+            || (stockFilter === 'out' && qty(p) === 0)
+            || (stockFilter === 'low' && qty(p) > 0 && qty(p) <= LOW_STOCK_LIMIT)
+            || (stockFilter === 'ok' && qty(p) > LOW_STOCK_LIMIT))
+    ), [supplierProducts, searchTerm, stockFilter]);
 
-    // Calculate low stock metrics
-    const lowStockItems = supplierProducts.filter(p => (p.currentQuantity || 0) <= 5);
+    const filteredTransactions = useMemo(() => [...(inventoryTransactions || [])]
+        .sort((a, b) => new Date(b.date || 0).getTime() - new Date(a.date || 0).getTime())
+        .filter(t => (t.productName || '').includes(searchTerm)
+            && (typeFilter === 'all' || t.type === typeFilter)
+            && (sourceFilter === 'all' || t.referenceSource === sourceFilter)),
+    [inventoryTransactions, searchTerm, typeFilter, sourceFilter]);
 
-    // Manual Stock Adjustment UI State
+    const lowStockItems = supplierProducts.filter(p => qty(p) > 0 && qty(p) <= LOW_STOCK_LIMIT);
+    const outOfStockItems = supplierProducts.filter(p => qty(p) === 0);
+    const stockValue = supplierProducts.reduce((sum, p) => sum + qty(p) * (p.purchasePrice || 0), 0);
+    const monthPrefix = new Date().toISOString().slice(0, 7);
+    const monthMoves = inventoryTransactions.filter(t => (t.date || '').startsWith(monthPrefix)).length;
+
+    // Manual stock adjustment
     const [isAdjusting, setIsAdjusting] = useState(false);
     const [adjustProduct, setAdjustProduct] = useState<SupplierProduct | null>(null);
     const [adjustType, setAdjustType] = useState<'in' | 'out'>('in');
     const [adjustQuantity, setAdjustQuantity] = useState<number>(0);
     const [adjustNotes, setAdjustNotes] = useState('');
+    const [adjustSaving, setAdjustSaving] = useState(false);
+    const [adjustError, setAdjustError] = useState('');
+
+    const openAdjust = (product: SupplierProduct, type: 'in' | 'out') => {
+        setAdjustProduct(product); setAdjustType(type); setAdjustQuantity(0); setAdjustNotes(''); setAdjustError(''); setIsAdjusting(true);
+    };
+    const closeAdjust = () => { if (!adjustSaving) { setIsAdjusting(false); setAdjustProduct(null); } };
+
+    const adjustInvalid = !adjustProduct || adjustQuantity <= 0
+        || (adjustType === 'out' && adjustQuantity > qty(adjustProduct));
 
     const handleAdjustStock = async () => {
-        if (!adjustProduct || adjustQuantity <= 0) return;
-
+        if (!adjustProduct || adjustSaving) return;
+        if (adjustQuantity <= 0) return setAdjustError('أدخل كمية موجبة.');
+        if (adjustType === 'out' && adjustQuantity > qty(adjustProduct)) {
+            return setAdjustError(`لا يمكن صرف ${adjustQuantity} والرصيد الحالي ${qty(adjustProduct)} فقط.`);
+        }
         const transaction: InventoryTransaction = {
             id: `INV-TRX-${Date.now()}`,
             productId: adjustProduct.id,
@@ -32,219 +79,298 @@ export const InventoryModule: React.FC = () => {
             type: adjustType,
             quantity: adjustQuantity,
             referenceSource: 'manual',
-            notes: adjustNotes || 'تعديل يدوي للمخزون'
+            notes: adjustNotes || 'تعديل يدوي للمخزون',
         };
-
-        // Update Product Quantity
-        const newQuantity = adjustType === 'in'
-            ? (adjustProduct.currentQuantity || 0) + adjustQuantity
-            : Math.max(0, (adjustProduct.currentQuantity || 0) - adjustQuantity);
-
-        const updatedProduct = { ...adjustProduct, currentQuantity: newQuantity };
-
-        // Save
-        await saveInventoryRecord('jilco_inventory_transactions', transaction.id, transaction);
-        await saveInventoryRecord('jilco_supplier_products', updatedProduct.id, updatedProduct);
-
-        setIsAdjusting(false);
-        setAdjustProduct(null);
-        setAdjustQuantity(0);
-        setAdjustNotes('');
+        const newQuantity = adjustType === 'in' ? qty(adjustProduct) + adjustQuantity : qty(adjustProduct) - adjustQuantity;
+        setAdjustSaving(true);
+        setAdjustError('');
+        try {
+            const savedTrx = await saveInventoryRecord('jilco_inventory_transactions', transaction.id, transaction);
+            const savedProduct = savedTrx && await saveInventoryRecord('jilco_supplier_products', adjustProduct.id, { ...adjustProduct, currentQuantity: newQuantity });
+            if (!savedTrx || !savedProduct) {
+                setAdjustError('تعذر حفظ التسوية. تحقق من الاتصال ثم أعد المحاولة.');
+                return;
+            }
+            setIsAdjusting(false); setAdjustProduct(null); setAdjustQuantity(0); setAdjustNotes('');
+        } finally {
+            setAdjustSaving(false);
+        }
     };
 
-    return (
-        <div className="flex-1 bg-gray-100 p-8 overflow-auto h-full animate-fade-in relative z-0 pl-32">
-            <div className="max-w-6xl mx-auto">
-                <div className="flex justify-between items-end mb-8">
-                    <div>
-                        <h1 className="text-3xl font-black text-jilco-900 flex items-center gap-3">
-                            <Package className="text-jilco-600" size={32} />
-                            إدارة المخزون
-                        </h1>
-                        <p className="text-gray-500 font-medium mt-1">تتبع مستويات المخزون، صرف المواد للمشاريع، وتنظيم المستودع.</p>
+    const stockBadge = (p: SupplierProduct) => qty(p) === 0
+        ? <VoucherBadge tone="out">نافد</VoucherBadge>
+        : qty(p) <= LOW_STOCK_LIMIT
+            ? <VoucherBadge tone="draft">منخفض</VoucherBadge>
+            : <VoucherBadge tone="ok">متوفر</VoucherBadge>;
+
+    const stockTable = (rows: SupplierProduct[], withActions: boolean) => (
+        <div className="overflow-x-auto">
+            <table className="w-full min-w-[820px] border-collapse text-right">
+                <thead>
+                    <tr>
+                        <th className={voucherThClass}>الصنف</th>
+                        <th className={voucherThClass}>رقم القطعة (P/N)</th>
+                        <th className={voucherThClass}>الوحدة</th>
+                        <th className={voucherThClass}>سعر الشراء</th>
+                        <th className={voucherThClass}>الرصيد الحالي</th>
+                        <th className={voucherThClass}>قيمة الرصيد</th>
+                        <th className={voucherThClass}>الحالة</th>
+                        {withActions && <th className={voucherThClass}>تسوية يدوية</th>}
+                    </tr>
+                </thead>
+                <tbody>
+                    {rows.map(product => (
+                        <tr key={product.id} className="hover:bg-[#f4f8f8]">
+                            <td className={`${voucherTdClass} whitespace-normal break-words font-black text-slate-900`}>{product.name}</td>
+                            <td className={`${voucherTdClass} tabular-nums text-slate-500`} dir="ltr">{product.partNumber || '—'}</td>
+                            <td className={voucherTdClass}>{product.unit || 'حبة'}</td>
+                            <td className={`${voucherTdClass} tabular-nums`} dir="ltr">{money(product.purchasePrice || 0)}</td>
+                            <td className={`${voucherTdClass} font-black tabular-nums ${qty(product) <= LOW_STOCK_LIMIT ? 'text-red-700' : 'text-[#065f5b]'}`} dir="ltr">{qty(product)}</td>
+                            <td className={`${voucherTdClass} font-black tabular-nums text-[#1b2b5b]`} dir="ltr">{money(qty(product) * (product.purchasePrice || 0))}</td>
+                            <td className={voucherTdClass}>{stockBadge(product)}</td>
+                            {withActions && (
+                                <td className={voucherTdClass}>
+                                    <div className="flex gap-1">
+                                        <button title="إضافة رصيد (تسوية)" onClick={() => openAdjust(product, 'in')} className={`${voucherIconBtnClass} text-[#065f5b]`}><Plus size={15} /></button>
+                                        <button title="سحب رصيد (تسوية)" onClick={() => openAdjust(product, 'out')} disabled={qty(product) === 0} className={`${voucherIconBtnClass} text-red-700 disabled:cursor-not-allowed disabled:opacity-45`}><Minus size={15} /></button>
+                                    </div>
+                                </td>
+                            )}
+                        </tr>
+                    ))}
+                    {rows.length === 0 && (
+                        <tr><td colSpan={withActions ? 8 : 7} className="p-10 text-center font-bold text-slate-400">لا توجد أصناف تطابق البحث والفلاتر. تُضاف الأصناف من شاشة المشتريات (المنتجات).</td></tr>
+                    )}
+                </tbody>
+                {rows.length > 0 && (
+                    <tfoot>
+                        <tr className="bg-slate-50">
+                            <td colSpan={5} className={`${voucherTdClass} text-left font-black text-[#1b2b5b]`}>إجمالي قيمة الأصناف المعروضة</td>
+                            <td className={`${voucherTdClass} font-black tabular-nums text-[#1b2b5b]`} dir="ltr">{money(rows.reduce((s, p) => s + qty(p) * (p.purchasePrice || 0), 0))}</td>
+                            <td colSpan={withActions ? 2 : 1} className={voucherTdClass} />
+                        </tr>
+                    </tfoot>
+                )}
+            </table>
+        </div>
+    );
+
+    const shell = (title: string, children: React.ReactNode) => (
+        <div dir="rtl" style={voucherFontStyle} className="flex-1 overflow-auto bg-[#eef1f3] text-[13px] text-[#14202e] print:overflow-visible print:bg-white">
+            <header className="no-print sticky top-0 z-20 flex items-center gap-2.5 border-b border-slate-300 bg-white px-3 py-2">
+                <h1 className="m-0 flex items-center gap-2 text-[15px] font-black text-[#1b2b5b]"><Package size={17} className="text-[#087474]" /> {title}</h1>
+                <div className="hidden max-w-[420px] flex-1 sm:block">
+                    <input title="بحث المخزون" type="text" placeholder="بحث بالصنف أو رقم القطعة…" value={searchTerm} onChange={e => setSearchTerm(e.target.value)} className={voucherInputClass} />
+                </div>
+                {currentUser?.name && (
+                    <div className="ms-auto flex items-center gap-2 font-extrabold text-slate-700">
+                        <span className="grid h-[30px] w-[30px] place-items-center rounded-full bg-[#087474] font-black text-white">{currentUser.name.trim().charAt(0) || 'م'}</span>
+                        <span className="hidden sm:inline">{currentUser.name}</span>
+                    </div>
+                )}
+            </header>
+            <div className="mx-auto grid max-w-[1400px] gap-3 p-3 pb-20 sm:pb-3">{children}</div>
+            <nav aria-label="تنقل المخزون" className="no-print fixed inset-x-0 bottom-0 z-30 flex bg-[#1b2b5b] sm:hidden">
+                <button onClick={() => { setActiveTab('stock'); setPrintView(false); }} className={`min-h-12 flex-1 px-1 py-3 text-xs font-extrabold ${activeTab === 'stock' && !printView ? 'bg-[#087474]/40 text-white' : 'text-[#d7e0f2]'}`}>المستودع (الأرصدة)</button>
+                <button onClick={() => { setActiveTab('transactions'); setPrintView(false); }} className={`min-h-12 flex-1 px-1 py-3 text-xs font-extrabold ${activeTab === 'transactions' && !printView ? 'bg-[#087474]/40 text-white' : 'text-[#d7e0f2]'}`}>سجل الحركات</button>
+            </nav>
+        </div>
+    );
+
+    if (printView) {
+        return shell('طباعة تقرير المخزون', (
+            <>
+                <div className="no-print flex flex-wrap items-center gap-2">
+                    <button title="رجوع للمخزون" onClick={() => setPrintView(false)} className={voucherBtnClass}><ArrowLeft size={15} /> رجوع للمخزون</button>
+                    <span className="flex-1" />
+                    <button title="طباعة تقرير المخزون" onClick={() => window.print()} disabled={filteredProducts.length === 0} className={voucherBtnClass}><Printer size={15} /> طباعة</button>
+                    <ShareButton disabled={filteredProducts.length === 0} disabledTitle="لا توجد أصناف للطباعة" elementId="printable-area" fileName="تقرير_المخزون" documentTitle="تقرير المخزون" className="[&>button]:min-h-10 sm:[&>button]:min-h-8 [&>button]:justify-center [&>button]:rounded" />
+                </div>
+                <div id="printable-area" lang="ar" dir="rtl" style={voucherFontStyle} className="jf-print-doc relative mx-auto w-full max-w-[980px] rounded-md border border-slate-400 bg-white p-3.5 text-[#14202e] print:max-w-none print:border-0 print:p-0">
+                    <header className="flex items-center justify-between gap-4 rounded border-b-[3px] border-[#087474] bg-[#1b2b5b] px-3.5 py-2.5 text-white">
+                        <div>
+                            <b className="text-[17px] font-black">جيلكو للمصاعد</b>
+                            <div className="text-[11px] font-bold text-[#b9c6e4]">JEELCO Elevators — جيلكو المالية | JEELCO Finance</div>
+                        </div>
+                        <div className="text-left text-[11px] font-bold text-[#b9c6e4]">التاريخ<br /><b dir="ltr" className="text-[13px] text-white">{new Date().toISOString().slice(0, 10)}</b></div>
+                    </header>
+                    <div className="mt-4 text-center"><h2 className="m-0 text-[22px] font-black text-[#1b2b5b]">تقرير المخزون</h2></div>
+                    <p className="mb-3 text-center font-extrabold text-slate-600">
+                        الأصناف المعروضة: {filteredProducts.length} · منخفضة الرصيد (حتى {LOW_STOCK_LIMIT}): {lowStockItems.length} · نافدة: {outOfStockItems.length}
+                    </p>
+                    {stockTable(filteredProducts, false)}
+                    <div className="jf-keep mt-9 grid grid-cols-3 gap-4 text-center font-extrabold text-slate-600">
+                        {['أمين المستودع', 'مراجعة', 'اعتماد'].map(s => <div key={s} className="border-t border-slate-400 pt-1.5">{s}</div>)}
                     </div>
                 </div>
+            </>
+        ));
+    }
 
-                <div className="grid grid-cols-1 md:grid-cols-4 gap-6 mb-8">
-                    <div className="bg-white p-6 rounded-2xl border border-gray-100 shadow-sm flex items-center justify-between">
-                        <div>
-                            <p className="text-sm font-bold text-gray-500 mb-1">إجمالي الأصناف</p>
-                            <h3 className="text-3xl font-black text-jilco-900">{supplierProducts.length}</h3>
-                        </div>
-                        <div className="bg-blue-50 text-blue-600 p-4 rounded-xl">
-                            <Package size={24} />
-                        </div>
-                    </div>
-                    <div className="bg-white p-6 rounded-2xl border border-gray-100 shadow-sm flex items-center justify-between">
-                        <div>
-                            <p className="text-sm font-bold text-gray-500 mb-1">إجمالي الحركات (إدخال وإخراج)</p>
-                            <h3 className="text-3xl font-black text-jilco-900">{inventoryTransactions.length}</h3>
-                        </div>
-                        <div className="bg-purple-50 text-purple-600 p-4 rounded-xl">
-                            <History size={24} />
-                        </div>
-                    </div>
-                    <div className="bg-red-50 p-6 rounded-2xl border border-red-100 shadow-sm flex items-center justify-between md:col-span-2">
-                        <div>
-                            <p className="text-sm font-bold text-red-700 mb-1">أصناف قاربت على النفاذ (أقل من 5)</p>
-                            <div className="flex items-center gap-2">
-                                <h3 className="text-3xl font-black text-red-900">{lowStockItems.length}</h3>
-                                <span className="text-xs font-bold bg-white text-red-600 px-2 py-1 rounded">صنف يحتاج لإعادة طلب</span>
-                            </div>
-                        </div>
-                        <div className="bg-red-100 text-red-600 p-4 rounded-xl">
-                            <AlertTriangle size={24} />
-                        </div>
-                    </div>
+    const tabBtn = (tab: 'stock' | 'transactions', label: string, icon: React.ReactNode) => (
+        <button aria-pressed={activeTab === tab} onClick={() => setActiveTab(tab)}
+            className={`inline-flex min-h-10 items-center gap-1.5 rounded border px-3.5 py-1.5 font-extrabold transition sm:min-h-8 ${activeTab === tab ? 'border-[#1b2b5b] bg-[#1b2b5b] text-white' : 'border-slate-300 bg-white text-slate-600 hover:bg-slate-50'}`}>
+            {icon} {label}
+        </button>
+    );
+
+    return shell('إدارة المخزون', (
+        <>
+            <div className="flex flex-wrap items-center gap-2">
+                <div className="flex flex-wrap gap-1.5">
+                    {tabBtn('stock', 'المستودع (الأرصدة)', <Package size={15} />)}
+                    {tabBtn('transactions', 'سجل الحركات', <History size={15} />)}
                 </div>
-
-                <div className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden flex flex-col min-h-[500px]">
-                    <div className="border-b border-gray-100 flex items-center p-2 bg-gray-50/50">
-                        <button onClick={() => setActiveTab('stock')} className={`flex items-center gap-2 px-6 py-3 rounded-xl font-bold text-sm transition-colors ${activeTab === 'stock' ? 'bg-white text-jilco-900 shadow-sm' : 'text-gray-500 hover:text-jilco-700'}`}>
-                            <Package size={18} /> المستودع (الأرصدة)
-                        </button>
-                        <button onClick={() => setActiveTab('transactions')} className={`flex items-center gap-2 px-6 py-3 rounded-xl font-bold text-sm transition-colors ${activeTab === 'transactions' ? 'bg-white text-jilco-900 shadow-sm' : 'text-gray-500 hover:text-jilco-700'}`}>
-                            <History size={18} /> سجل الحركات
-                        </button>
-                    </div>
-
-                    <div className="p-4 border-b border-gray-100 bg-white">
-                        <div className="relative max-w-md">
-                            <Search className="absolute right-3 top-2.5 text-gray-400" size={18} />
-                            <input type="text" placeholder="ابحث عن صنف بالاسم أو رقم القطعة..." className="w-full pl-4 pr-10 py-2.5 bg-gray-50 border-gray-200 rounded-xl text-sm focus:ring-2 focus:ring-jilco-500 outline-none font-bold" value={searchTerm} onChange={e => setSearchTerm(e.target.value)} />
-                        </div>
-                    </div>
-
-                    <div className="flex-1 overflow-auto bg-gray-50/20">
-                        {activeTab === 'stock' ? (
-                            <table className="w-full text-right text-sm">
-                                <thead className="bg-gray-50 text-gray-500 text-xs uppercase sticky top-0 z-10">
-                                    <tr>
-                                        <th className="p-4 font-black">الصنف</th>
-                                        <th className="p-4 font-black">رقم القطعة (P/N)</th>
-                                        <th className="p-4 font-black text-center">الوحدة</th>
-                                        <th className="p-4 font-black text-center">الرصيد الحالي</th>
-                                        <th className="p-4 font-black text-center">تعديل يدوي</th>
-                                    </tr>
-                                </thead>
-                                <tbody className="divide-y divide-gray-100 bg-white">
-                                    {filteredProducts.map(product => (
-                                        <tr key={product.id} className="hover:bg-blue-50/30 transition-colors">
-                                            <td className="p-4 font-bold text-jilco-900">{product.name}</td>
-                                            <td className="p-4 font-mono text-gray-500">{product.partNumber || '-'}</td>
-                                            <td className="p-4 text-center text-gray-400 font-bold">{product.unit || 'حبة'}</td>
-                                            <td className="p-4 text-center">
-                                                <span className={`inline-flex items-center justify-center px-3 py-1 rounded-lg font-black text-sm ${(product.currentQuantity || 0) <= 5 ? 'bg-red-100 text-red-700' : 'bg-green-100 text-green-700'}`}>
-                                                    {product.currentQuantity || 0}
-                                                </span>
-                                            </td>
-                                            <td className="p-4 flex justify-center gap-2">
-                                                <button onClick={() => { setIsAdjusting(true); setAdjustType('in'); setAdjustProduct(product); }} title="إضافة رصيد (تسوية)" className="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center hover:bg-emerald-100 transition-colors"><Plus size={16} /></button>
-                                                <button onClick={() => { setIsAdjusting(true); setAdjustType('out'); setAdjustProduct(product); }} title="سحب رصيد (تسوية)" className="w-8 h-8 rounded-lg bg-rose-50 text-rose-600 flex items-center justify-center hover:bg-rose-100 transition-colors"><Minus size={16} /></button>
-                                            </td>
-                                        </tr>
-                                    ))}
-                                    {filteredProducts.length === 0 && (
-                                        <tr>
-                                            <td colSpan={5} className="p-8 text-center text-gray-400 font-bold">لا توجد أصناف تطابق البحث. قم بإضافة أصناف من شاشة (المشتريات إلى المنتجات).</td>
-                                        </tr>
-                                    )}
-                                </tbody>
-                            </table>
-                        ) : (
-                            <table className="w-full text-right text-sm">
-                                <thead className="bg-gray-50 text-gray-500 text-xs uppercase sticky top-0 z-10">
-                                    <tr>
-                                        <th className="p-4 font-black">الصنف</th>
-                                        <th className="p-4 font-black">التاريخ</th>
-                                        <th className="p-4 font-black">الحركة</th>
-                                        <th className="p-4 font-black text-center">الكمية</th>
-                                        <th className="p-4 font-black">المصدر / الملاحظات</th>
-                                    </tr>
-                                </thead>
-                                <tbody className="divide-y divide-gray-100 bg-white">
-                                    {[...(inventoryTransactions || [])].sort((a, b) => new Date(b.date || 0).getTime() - new Date(a.date || 0).getTime()).filter(t => (t.productName || '').includes(searchTerm)).map(trx => (
-                                        <tr key={trx.id} className="hover:bg-gray-50 transition-colors">
-                                            <td className="p-4 font-bold text-jilco-900">{trx.productName}</td>
-                                            <td className="p-4 font-mono text-gray-500 text-xs">{trx.date}</td>
-                                            <td className="p-4">
-                                                {trx.type === 'in' ? (
-                                                    <span className="flex items-center gap-1 text-emerald-600 bg-emerald-50 px-2 py-1 rounded w-fit text-xs font-black">
-                                                        <ArrowDownRight size={14} /> إدخال (مشتريات/تسوية)
-                                                    </span>
-                                                ) : (
-                                                    <span className="flex items-center gap-1 text-rose-600 bg-rose-50 px-2 py-1 rounded w-fit text-xs font-black">
-                                                        <ArrowUpRight size={14} /> صرف (استهلاك/مشروع)
-                                                    </span>
-                                                )}
-                                            </td>
-                                            <td className="p-4 text-center font-black font-mono">
-                                                {trx.type === 'in' ? '+' : '-'}{trx.quantity}
-                                            </td>
-                                            <td className="p-4">
-                                                <p className="font-bold text-gray-800">{trx.referenceSource === 'purchase' ? 'فاتورة مشتريات' : trx.referenceSource === 'project' ? 'صرف لمشروع' : 'تعديل يدوي'}</p>
-                                                <p className="text-[10px] text-gray-400">{trx.referenceName || trx.referenceId || trx.notes}</p>
-                                            </td>
-                                        </tr>
-                                    ))}
-                                    {inventoryTransactions.length === 0 && (
-                                        <tr>
-                                            <td colSpan={5} className="p-8 text-center text-gray-400 font-bold">لا توجد حركات مخزنية مسجلة.</td>
-                                        </tr>
-                                    )}
-                                </tbody>
-                            </table>
-                        )}
-                    </div>
-                </div>
+                <span className="flex-1" />
+                <button title={filteredProducts.length ? 'طباعة تقرير المخزون' : 'لا توجد أصناف للطباعة'} onClick={() => setPrintView(true)} disabled={filteredProducts.length === 0} className={voucherBtnNavyClass}>
+                    <Printer size={15} /> طباعة / PDF
+                </button>
             </div>
+            <p className="m-0 font-bold text-slate-600">تتبع مستويات المخزون وصرف المواد وتنظيم المستودع. الرصيد المنخفض: من 1 إلى {LOW_STOCK_LIMIT}.</p>
 
-            {/* Adjust Stock Modal */}
+            <VoucherStats items={[
+                { label: 'إجمالي الأصناف', value: String(supplierProducts.length) },
+                { label: 'قيمة المخزون بسعر الشراء', value: money(stockValue), tone: 'teal' },
+                { label: `أصناف منخفضة (1–${LOW_STOCK_LIMIT})`, value: String(lowStockItems.length), tone: 'red' },
+                { label: 'أصناف نافدة / حركات هذا الشهر', value: `${outOfStockItems.length} / ${monthMoves}` },
+            ]} />
+
+            <section className={voucherSectionClass}>
+                <h2 className={voucherSectionTitleClass}>الفلاتر</h2>
+                <div className="grid grid-cols-2 items-end gap-2 lg:grid-cols-[2fr_1fr_1fr_1fr]">
+                    <div className="col-span-2 lg:col-span-1">
+                        <label className={voucherLabelClass} htmlFor="inventory-search">بحث</label>
+                        <div className="relative">
+                            <Search className="absolute right-2 top-2.5 text-slate-400" size={16} />
+                            <input id="inventory-search" title="بحث المخزون" type="text" placeholder="الصنف أو رقم القطعة…" value={searchTerm} onChange={e => setSearchTerm(e.target.value)} className={`${voucherInputClass} pr-8`} />
+                        </div>
+                    </div>
+                    {activeTab === 'stock' ? (
+                        <div>
+                            <label className={voucherLabelClass} htmlFor="inventory-stock-filter">حالة الرصيد</label>
+                            <select id="inventory-stock-filter" title="تصفية بحالة الرصيد" value={stockFilter} onChange={e => setStockFilter(e.target.value as typeof stockFilter)} className={voucherInputClass}>
+                                <option value="all">الكل</option>
+                                <option value="ok">متوفر (أكثر من {LOW_STOCK_LIMIT})</option>
+                                <option value="low">منخفض (1–{LOW_STOCK_LIMIT})</option>
+                                <option value="out">نافد (0)</option>
+                            </select>
+                        </div>
+                    ) : (
+                        <>
+                            <div>
+                                <label className={voucherLabelClass} htmlFor="inventory-type-filter">نوع الحركة</label>
+                                <select id="inventory-type-filter" title="تصفية بنوع الحركة" value={typeFilter} onChange={e => setTypeFilter(e.target.value as typeof typeFilter)} className={voucherInputClass}>
+                                    <option value="all">الكل</option>
+                                    <option value="in">إدخال</option>
+                                    <option value="out">صرف</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label className={voucherLabelClass} htmlFor="inventory-source-filter">المصدر</label>
+                                <select id="inventory-source-filter" title="تصفية بالمصدر" value={sourceFilter} onChange={e => setSourceFilter(e.target.value as typeof sourceFilter)} className={voucherInputClass}>
+                                    <option value="all">الكل</option>
+                                    <option value="purchase">فاتورة مشتريات</option>
+                                    <option value="project">صرف لمشروع</option>
+                                    <option value="manual">تعديل يدوي</option>
+                                </select>
+                            </div>
+                        </>
+                    )}
+                </div>
+                <p role="status" className="mb-0 mt-2 font-bold text-slate-500">
+                    {activeTab === 'stock' ? `الأصناف المعروضة: ${filteredProducts.length} من ${supplierProducts.length}` : `الحركات المعروضة: ${filteredTransactions.length} من ${inventoryTransactions.length}`}
+                </p>
+            </section>
+
+            <section className="overflow-hidden rounded-md border border-slate-300 bg-white">
+                {activeTab === 'stock' ? stockTable(filteredProducts, true) : (
+                    <div className="overflow-x-auto">
+                        <table className="w-full min-w-[820px] border-collapse text-right">
+                            <thead>
+                                <tr>
+                                    <th className={voucherThClass}>الصنف</th>
+                                    <th className={voucherThClass}>التاريخ</th>
+                                    <th className={voucherThClass}>الحركة</th>
+                                    <th className={voucherThClass}>الكمية</th>
+                                    <th className={voucherThClass}>المصدر</th>
+                                    <th className={voucherThClass}>المرجع / الملاحظات</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {filteredTransactions.map(trx => (
+                                    <tr key={trx.id} className="hover:bg-[#f4f8f8]">
+                                        <td className={`${voucherTdClass} whitespace-normal break-words font-black text-slate-900`}>{trx.productName}</td>
+                                        <td className={`${voucherTdClass} tabular-nums text-slate-500`} dir="ltr">{trx.date}</td>
+                                        <td className={voucherTdClass}>
+                                            {trx.type === 'in' ? <VoucherBadge tone="in">إدخال</VoucherBadge> : <VoucherBadge tone="out">صرف</VoucherBadge>}
+                                        </td>
+                                        <td className={`${voucherTdClass} font-black tabular-nums ${trx.type === 'in' ? 'text-[#065f5b]' : 'text-red-700'}`} dir="ltr">{trx.type === 'in' ? '+' : '-'}{trx.quantity}</td>
+                                        <td className={voucherTdClass}>{sourceLabel(trx.referenceSource)}</td>
+                                        <td className={`${voucherTdClass} whitespace-normal break-words font-bold text-slate-600`}>{trx.referenceName || trx.referenceId || trx.notes || '—'}</td>
+                                    </tr>
+                                ))}
+                                {filteredTransactions.length === 0 && (
+                                    <tr><td colSpan={6} className="p-10 text-center font-bold text-slate-400">لا توجد حركات مخزنية تطابق البحث والفلاتر.</td></tr>
+                                )}
+                            </tbody>
+                        </table>
+                    </div>
+                )}
+            </section>
+
             {isAdjusting && adjustProduct && (
-                <div className="fixed inset-0 bg-black/50 z-[100] flex items-center justify-center animate-fade-in p-4 backdrop-blur-sm">
-                    <div className="bg-white rounded-3xl w-full max-w-md shadow-2xl overflow-hidden border border-gray-100 transform transition-all">
-                        <div className={`p-6 text-white ${adjustType === 'in' ? 'bg-emerald-600' : 'bg-rose-600'}`}>
-                            <h2 className="text-xl font-black flex items-center gap-2">
-                                {adjustType === 'in' ? <Plus size={24} /> : <Minus size={24} />}
+                <div className="fixed inset-0 z-[100] flex items-end justify-center bg-black/50 p-0 sm:items-center sm:p-4" role="dialog" aria-modal="true" aria-labelledby="inventory-adjust-title">
+                    <div style={voucherFontStyle} className="flex max-h-[95dvh] w-full max-w-md flex-col overflow-hidden rounded-t-md border border-slate-300 bg-white text-[13px] sm:rounded-md">
+                        <div className="flex flex-wrap items-center gap-2 border-b border-slate-300 bg-white px-3 py-2">
+                            <h2 id="inventory-adjust-title" className="m-0 flex items-center gap-1.5 text-[15px] font-black text-[#1b2b5b]">
+                                {adjustType === 'in' ? <Plus size={16} className="text-[#087474]" /> : <Minus size={16} className="text-red-700" />}
                                 {adjustType === 'in' ? 'إضافة رصيد (إدخال تسوية)' : 'سحب رصيد (صرف تسوية)'}
                             </h2>
-                            <p className="text-sm font-medium mt-1 opacity-80">الصنف: {adjustProduct.name}</p>
+                            <span className="flex-1" />
+                            <button title="حفظ التسوية" onClick={handleAdjustStock} disabled={adjustSaving || adjustInvalid} className={voucherBtnPrimaryClass}>
+                                <Save size={15} /> {adjustSaving ? 'جارٍ الحفظ…' : 'حفظ التسوية'}
+                            </button>
+                            <button title="إغلاق النافذة" onClick={closeAdjust} disabled={adjustSaving} className={voucherIconBtnClass}><X size={16} /></button>
                         </div>
-                        <div className="p-6 space-y-4">
-                            <div className="bg-gray-50 p-4 rounded-xl flex justify-between items-center border border-gray-100">
-                                <span className="text-sm font-bold text-gray-500">الرصيد الحالي:</span>
-                                <span className="font-black text-xl text-jilco-900">{adjustProduct.currentQuantity || 0}</span>
+                        <div className="grid gap-3 overflow-y-auto p-3">
+                            <p className="m-0 font-bold text-slate-600">الصنف: <b className="text-slate-900">{adjustProduct.name}</b></p>
+                            <div className="flex items-center justify-between rounded border border-slate-300 bg-slate-50 px-3 py-2">
+                                <span className="font-extrabold text-slate-600">الرصيد الحالي</span>
+                                <b className="text-xl font-black tabular-nums text-[#1b2b5b]" dir="ltr">{qty(adjustProduct)}</b>
                             </div>
-
+                            {adjustError && <p role="alert" className="m-0 rounded border border-red-200 bg-red-50 px-2.5 py-1.5 font-bold text-red-800">{adjustError}</p>}
                             <div>
-                                <label className="block text-sm font-bold text-gray-700 mb-2">الكمية المراد {adjustType === 'in' ? 'إضافتها' : 'سحبها'}</label>
-                                <input type="number" min="1" value={adjustQuantity || ''} onChange={e => setAdjustQuantity(parseFloat(e.target.value) || 0)} className="w-full p-4 bg-gray-50 border-gray-200 rounded-xl font-black text-xl text-center focus:ring-2 focus:ring-jilco-500 outline-none" autoFocus />
+                                <label className={voucherLabelClass} htmlFor="inventory-adjust-qty">الكمية المراد {adjustType === 'in' ? 'إضافتها' : 'سحبها'}</label>
+                                <input id="inventory-adjust-qty" title="كمية التسوية" type="number" min="0" step="any" autoFocus
+                                    max={adjustType === 'out' ? qty(adjustProduct) : undefined}
+                                    value={adjustQuantity || ''} onChange={e => { setAdjustQuantity(parseFloat(e.target.value) || 0); setAdjustError(''); }}
+                                    className={`${voucherInputClass} text-center text-lg`} />
+                                {adjustType === 'out' && adjustQuantity > qty(adjustProduct) && (
+                                    <p role="alert" className="mb-0 mt-1 font-bold text-red-700">الكمية أكبر من الرصيد الحالي ({qty(adjustProduct)}).</p>
+                                )}
                             </div>
-
                             <div>
-                                <label className="block text-sm font-bold text-gray-700 mb-2">السبب / الملاحظات (اختياري)</label>
-                                <input type="text" placeholder="مثال: تلف، جرد، تسوية..." value={adjustNotes} onChange={e => setAdjustNotes(e.target.value)} className="w-full p-3 bg-gray-50 border-gray-200 rounded-xl text-sm focus:ring-2 focus:ring-jilco-500 outline-none" />
+                                <label className={voucherLabelClass} htmlFor="inventory-adjust-notes">السبب / الملاحظات (اختياري)</label>
+                                <input id="inventory-adjust-notes" title="سبب التسوية" type="text" placeholder="مثال: تلف، جرد، تسوية…" value={adjustNotes} onChange={e => setAdjustNotes(e.target.value)} className={voucherInputClass} />
                             </div>
-
-                            {adjustQuantity > 0 && (
-                                <div className="text-center pt-2">
-                                    <p className="text-xs font-bold text-gray-500">الرصيد بعد العملية سيكون:</p>
-                                    <p className={`font-black text-2xl ${adjustType === 'in' ? 'text-emerald-600' : 'text-rose-600'}`}>
-                                        {adjustType === 'in' ? (adjustProduct.currentQuantity || 0) + adjustQuantity : Math.max(0, (adjustProduct.currentQuantity || 0) - adjustQuantity)}
-                                    </p>
-                                </div>
+                            {adjustQuantity > 0 && !adjustInvalid && (
+                                <p className="m-0 text-center font-bold text-slate-600">
+                                    الرصيد بعد العملية:{' '}
+                                    <b className={`text-xl font-black tabular-nums ${adjustType === 'in' ? 'text-[#065f5b]' : 'text-red-700'}`} dir="ltr">
+                                        {adjustType === 'in' ? qty(adjustProduct) + adjustQuantity : qty(adjustProduct) - adjustQuantity}
+                                    </b>
+                                </p>
                             )}
-
-                            <div className="flex gap-3 pt-4 border-t border-gray-100">
-                                <button onClick={() => setIsAdjusting(false)} className="flex-1 px-4 py-3 bg-gray-100 text-gray-700 font-bold rounded-xl hover:bg-gray-200 transition-colors">إلغاء</button>
-                                <button onClick={handleAdjustStock} className={`flex-1 px-4 py-3 text-white font-black rounded-xl transition-colors ${adjustType === 'in' ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-rose-600 hover:bg-rose-700'}`}>
-                                    تأكيد العملية
-                                </button>
-                            </div>
+                        </div>
+                        <div className="flex flex-wrap justify-end gap-2 border-t border-slate-300 bg-slate-50 px-3 py-2">
+                            <button title="إلغاء التسوية" onClick={closeAdjust} disabled={adjustSaving} className={voucherBtnClass}>إلغاء</button>
+                            <button title="حفظ التسوية" onClick={handleAdjustStock} disabled={adjustSaving || adjustInvalid} className={voucherBtnPrimaryClass}>
+                                <Save size={15} /> {adjustSaving ? 'جارٍ الحفظ…' : 'تأكيد العملية'}
+                            </button>
                         </div>
                     </div>
                 </div>
             )}
-        </div>
-    );
+        </>
+    ));
 };

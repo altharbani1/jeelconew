@@ -1,346 +1,466 @@
-import React, { useState, useMemo } from 'react';
-import { TrendingUp, TrendingDown, DollarSign, Printer, ChevronDown, ChevronUp, BarChart3, RefreshCw, ShoppingBag, Users, Wallet, Banknote, CreditCard } from 'lucide-react';
-import { useSales } from '../contexts/SalesContext';
-import { usePurchase } from '../contexts/PurchaseContext';
-import { useProject } from '../contexts/ProjectContext';
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  Banknote, BarChart3, ChevronDown, ChevronUp, CreditCard, Printer,
+  ShoppingBag, Users, Wallet,
+} from 'lucide-react';
+import { useData } from '../contexts/DataContext';
 import { useHR } from '../contexts/HRContext';
+import { useProject } from '../contexts/ProjectContext';
+import { usePurchase } from '../contexts/PurchaseContext';
+import { useSales } from '../contexts/SalesContext';
 import { getPaidPayrollAmount, getPaidPayrollsInRange, sumPaidPayroll } from '../lib/hrIntegration';
 import { getSalesInvoiceTotal } from '../lib/financialCalculations';
+import { formatInvoiceMoney } from '../lib/invoiceCalculations.mjs';
 import { adjustedInvoiceAmounts, taxNotesPeriodEffect } from '../lib/taxNotes.mjs';
-import { PurchaseModule } from './PurchaseModule';
 import { CustomerModule } from './CustomerModule';
-import { ReceiptModule } from './ReceiptModule';
 import { ExpenseModule } from './ExpenseModule';
+import { PurchaseModule } from './PurchaseModule';
+import { ReceiptModule } from './ReceiptModule';
+import {
+  VoucherStats, voucherBtnClass, voucherBtnNavyClass, voucherFontStyle,
+  voucherInputClass, voucherLabelClass, voucherSectionClass, voucherSectionTitleClass,
+  voucherTdClass, voucherThClass,
+} from './VoucherPrint.tsx';
 
 type Period = 'this_month' | 'last_month' | 'this_quarter' | 'this_year' | 'custom';
 type ReportSection = 'summary' | 'purchases' | 'suppliers' | 'customers' | 'receipts' | 'expenses';
+type DetailSection = 'revenue' | 'purchases' | 'expenses' | 'salaries';
 
-const fmt = (n: number) => n.toLocaleString('ar-SA', { minimumFractionDigits: 0, maximumFractionDigits: 0 });
-
-const StatCard: React.FC<{ label: string; value: number; sub?: string; color: string; icon: React.ReactNode; trend?: number }> = ({ label, value, sub, color, icon, trend }) => (
-    <div className={`bg-white p-5 rounded-2xl border shadow-sm border-l-4 ${color}`}>
-        <div className="flex justify-between items-start mb-3">
-            <div className="p-2 rounded-xl bg-gray-50">{icon}</div>
-            {trend !== undefined && (
-                <span className={`text-xs font-bold px-2 py-1 rounded-full ${trend >= 0 ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'}`}>
-                    {trend >= 0 ? '▲' : '▼'} {Math.abs(trend).toFixed(1)}%
-                </span>
-            )}
-        </div>
-        <p className="text-xs font-bold text-gray-500 mb-1">{label}</p>
-        <p className="text-2xl font-black text-gray-900">{fmt(value)}</p>
-        {sub && <p className="text-xs text-gray-400 mt-1">{sub}</p>}
-    </div>
-);
+const fmt = (value: number) => formatInvoiceMoney(value);
+const signed = (value: number) => value < 0 ? `(${fmt(Math.abs(value))})` : fmt(value);
+const percent = (part: number, whole: number) => whole > 0 ? `${((part / whole) * 100).toFixed(1)}%` : '—';
+const localKey = (date: Date) =>
+  `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 
 export const FinancialReportModule: React.FC = () => {
-    const { invoices: salesInvoices, receipts: salesReceipts, taxNotes } = useSales();
-    const { purchaseInvoices, supplierPayments } = usePurchase();
-    const { expenses } = useProject();
-    const { hrPayrolls: payrolls } = useHR();
+  const { config } = useData();
+  const { invoices: salesInvoices, receipts: salesReceipts, taxNotes } = useSales();
+  const { purchaseInvoices, suppliers } = usePurchase();
+  const { expenses } = useProject();
+  const { hrPayrolls: payrolls } = useHR();
 
-    const [period, setPeriod] = useState<Period>('this_month');
-    const [customStart, setCustomStart] = useState('');
-    const [customEnd, setCustomEnd] = useState('');
-    const [expandedSection, setExpandedSection] = useState<string | null>(null);
-    const [reportSection, setReportSection] = useState<ReportSection>('summary');
+  const [period, setPeriod] = useState<Period>('this_month');
+  const [customStart, setCustomStart] = useState('');
+  const [customEnd, setCustomEnd] = useState('');
+  const [expanded, setExpanded] = useState<Record<DetailSection, boolean>>({
+    revenue: true, purchases: false, expenses: false, salaries: false,
+  });
+  const [showAllDetails, setShowAllDetails] = useState(false);
+  const [detailSearch, setDetailSearch] = useState('');
+  const [reportSection, setReportSection] = useState<ReportSection>('summary');
+  const [printWhenReady, setPrintWhenReady] = useState(false);
 
-    // حساب نطاق التاريخ
-    const { startDate, endDate } = useMemo(() => {
-        const now = new Date();
-        const y = now.getFullYear();
-        const m = now.getMonth();
+  const customInvalid = period === 'custom' && (!customStart || !customEnd || customStart > customEnd);
 
-        switch (period) {
-            case 'this_month':
-                return { startDate: new Date(y, m, 1), endDate: new Date(y, m + 1, 0) };
-            case 'last_month':
-                return { startDate: new Date(y, m - 1, 1), endDate: new Date(y, m, 0) };
-            case 'this_quarter': {
-                const q = Math.floor(m / 3);
-                return { startDate: new Date(y, q * 3, 1), endDate: new Date(y, q * 3 + 3, 0) };
-            }
-            case 'this_year':
-                return { startDate: new Date(y, 0, 1), endDate: new Date(y, 11, 31) };
-            case 'custom':
-                return {
-                    startDate: customStart ? new Date(customStart) : new Date(y, 0, 1),
-                    endDate: customEnd ? new Date(customEnd) : now,
-                };
-            default:
-                return { startDate: new Date(y, m, 1), endDate: new Date(y, m + 1, 0) };
-        }
-    }, [period, customStart, customEnd]);
-
-    // Compare calendar dates (not UTC timestamps) so transactions on the
-    // selected end date are included in Saudi/local time zones.
-    const inRange = (dateStr: string) => {
-        if (!dateStr) return false;
-        const key = String(dateStr).slice(0, 10);
-        const localKey = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-        const startKey = localKey(startDate);
-        const endKey = localKey(endDate);
-        return key >= startKey && key <= endKey;
-    };
-
-    // 1. الإيرادات — فواتير العملاء المدفوعة أو المستحقة في الفترة
-    const revenueInvoices = salesInvoices.filter((inv: any) => inv.status !== 'cancelled' && inRange(inv.date));
-    const taxNoteEffect = taxNotesPeriodEffect(taxNotes || [], inRange);
-    const totalRevenue = revenueInvoices.reduce((s: number, inv: any) => s + getSalesInvoiceTotal(inv), 0)
-        + taxNoteEffect.grandTotal;
-    const outputVat = revenueInvoices.reduce(
-        (s: number, inv: any) => s + adjustedInvoiceAmounts(inv, []).original.taxAmount, 0)
-        + taxNoteEffect.taxAmount;
-    // النقد المحصل فعلياً يعتمد على سندات القبض، بينما الإيراد المفوتر
-    // يعتمد على الفواتير؛ إبقاؤهما منفصلين يمنع تضخيم الربح النقدي.
-    const receiptsInPeriod = salesReceipts.filter((r: any) => inRange(r.date));
-    const collectedRevenue = receiptsInPeriod.reduce((s: number, r: any) => s + (Number(r.amount) || 0), 0);
-    const outstandingRevenue = revenueInvoices.reduce((s: number, inv: any) => s + adjustedInvoiceAmounts(inv, taxNotes || []).amountDue, 0);
-
-    // 2. تكلفة المشتريات — فواتير الشراء في الفترة
-    const purchasesInPeriod = purchaseInvoices.filter((inv: any) => inRange(inv.date) && inv.status !== 'draft');
-    const totalPurchases = purchasesInPeriod.reduce((s: number, inv: any) => s + (inv.grandTotal || 0), 0);
-
-    // 3. مصروفات التشغيل — من وحدة المصروفات
-    const expensesInPeriod = expenses.filter((e: any) => inRange(e.date));
-    const totalExpenses = expensesInPeriod.reduce((s: number, e: any) => s + (e.amount || 0), 0);
-
-    // 4. الرواتب — المسيرات المدفوعة فعلياً في الفترة، بما فيها البدلات والعمولات والخصومات
-    const paidPayrolls = getPaidPayrollsInRange(payrolls, startDate, endDate);
-    const paidSalaries = sumPaidPayroll(paidPayrolls);
-
-    // المجاميع
-    const totalCosts = totalPurchases + totalExpenses + paidSalaries;
-    const grossProfit = totalRevenue - totalPurchases;
-    const operatingProfit = grossProfit - totalExpenses;
-    const netProfit = operatingProfit - paidSalaries;
-    const profitMargin = totalRevenue > 0 ? (netProfit / totalRevenue) * 100 : 0;
-
-    const periodLabels: Record<Period, string> = {
-        this_month: 'هذا الشهر',
-        last_month: 'الشهر الماضي',
-        this_quarter: 'هذا الربع',
-        this_year: 'هذه السنة',
-        custom: 'فترة مخصصة',
-    };
-
-    const toggle = (s: string) => setExpandedSection(prev => prev === s ? null : s);
-
-    const reportTabs: { id: ReportSection; label: string; icon: React.ReactNode }[] = [
-        { id: 'summary', label: 'الملخص المالي', icon: <BarChart3 size={16} /> },
-        { id: 'purchases', label: 'تقرير المشتريات', icon: <ShoppingBag size={16} /> },
-        { id: 'suppliers', label: 'كشف المورد', icon: <CreditCard size={16} /> },
-        { id: 'customers', label: 'كشف العميل', icon: <Users size={16} /> },
-        { id: 'receipts', label: 'سندات القبض', icon: <Banknote size={16} /> },
-        { id: 'expenses', label: 'المصاريف والصرف', icon: <Wallet size={16} /> },
-    ];
-    const reportNav = <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-2 mb-6 flex flex-wrap gap-2 print:hidden">{reportTabs.map(tab => <button key={tab.id} onClick={() => setReportSection(tab.id)} className={`px-4 py-2.5 rounded-lg text-sm font-bold flex items-center gap-2 transition-colors ${reportSection === tab.id ? 'bg-jilco-900 text-white shadow' : 'bg-gray-50 text-gray-600 hover:bg-gray-100'}`}>{tab.icon}{tab.label}</button>)}</div>;
-
-    if (reportSection !== 'summary') {
-        return <div className="flex-1 bg-gray-100 p-8 overflow-auto h-full animate-fade-in"><div className="max-w-7xl mx-auto"><div className="mb-6"><h1 className="text-2xl font-bold text-jilco-900 flex items-center gap-2"><BarChart3 className="text-gold-500" /> مركز التقارير المالية</h1><p className="text-gray-500 text-sm mt-1">تقارير المبيعات والمشتريات والعملاء والموردين والسندات</p></div>{reportNav}{reportSection === 'purchases' && <PurchaseModule initialTab="reports" reportOnly />}{reportSection === 'suppliers' && <PurchaseModule initialTab="statement" reportOnly />}{reportSection === 'customers' && <CustomerModule statementOnly />}{reportSection === 'receipts' && <ReceiptModule initialView="statement" />}{reportSection === 'expenses' && <ExpenseModule initialView="report" />}</div></div>;
+  const { startDate, endDate } = useMemo(() => {
+    const now = new Date();
+    const y = now.getFullYear();
+    const m = now.getMonth();
+    switch (period) {
+      case 'last_month': return { startDate: new Date(y, m - 1, 1), endDate: new Date(y, m, 0) };
+      case 'this_quarter': {
+        const q = Math.floor(m / 3);
+        return { startDate: new Date(y, q * 3, 1), endDate: new Date(y, q * 3 + 3, 0) };
+      }
+      case 'this_year': return { startDate: new Date(y, 0, 1), endDate: new Date(y, 11, 31) };
+      case 'custom': return {
+        startDate: customStart ? new Date(`${customStart}T00:00:00`) : new Date(y, 0, 1),
+        endDate: customEnd ? new Date(`${customEnd}T00:00:00`) : now,
+      };
+      default: return { startDate: new Date(y, m, 1), endDate: new Date(y, m + 1, 0) };
     }
+  }, [period, customStart, customEnd]);
 
-    return (
-        <div className="flex-1 bg-gray-100 p-8 overflow-auto h-full animate-fade-in print:bg-white print:p-0 print:overflow-visible print:h-auto print:block">
-            <div className="max-w-6xl mx-auto print:max-w-none print:w-full">
+  // Compare calendar dates (not UTC timestamps) so transactions on the
+  // selected end date are included in Saudi/local time zones.
+  const inRange = (dateStr: string) => {
+    if (!dateStr) return false;
+    const key = String(dateStr).slice(0, 10);
+    return key >= localKey(startDate) && key <= localKey(endDate);
+  };
 
-                {/* Header */}
-                <div className="flex flex-wrap gap-3 justify-between items-center mb-8 print:hidden">
-                    <div>
-                        <h1 className="text-2xl font-bold text-jilco-900 flex items-center gap-2">
-                            <BarChart3 className="text-gold-500" /> التقارير المالية
-                        </h1>
-                        <p className="text-gray-500 text-sm mt-1">تقرير الأرباح والخسائر — {periodLabels[period]}</p>
-                    </div>
-                    <button onClick={() => window.print()} className="bg-jilco-900 text-white px-4 py-2 rounded-lg font-bold flex items-center gap-2 hover:bg-jilco-800 shadow">
-                        <Printer size={18} /> طباعة
-                    </button>
-                </div>
+  // الإيرادات المفوترة من الفواتير والإشعارات؛ المحصل النقدي من سندات القبض منفصل.
+  const revenueInvoices = (salesInvoices || []).filter(
+    (inv: any) => inv.status !== 'cancelled' && inRange(inv.date),
+  );
+  const taxNoteEffect = taxNotesPeriodEffect(taxNotes || [], inRange);
+  const totalRevenue = revenueInvoices.reduce(
+    (sum: number, inv: any) => sum + getSalesInvoiceTotal(inv), 0,
+  ) + taxNoteEffect.grandTotal;
+  const outputVat = revenueInvoices.reduce(
+    (sum: number, inv: any) => sum + adjustedInvoiceAmounts(inv, []).original.taxAmount, 0,
+  ) + taxNoteEffect.taxAmount;
+  const receiptsInPeriod = (salesReceipts || []).filter((r: any) => inRange(r.date));
+  const collectedRevenue = receiptsInPeriod.reduce(
+    (sum: number, r: any) => sum + (Number(r.amount) || 0), 0,
+  );
+  const outstandingRevenue = revenueInvoices.reduce(
+    (sum: number, inv: any) => sum + adjustedInvoiceAmounts(inv, taxNotes || []).amountDue, 0,
+  );
 
-                {reportNav}
+  const purchasesInPeriod = (purchaseInvoices || []).filter(
+    (inv: any) => inRange(inv.date) && inv.status !== 'draft',
+  );
+  const totalPurchases = purchasesInPeriod.reduce(
+    (sum: number, inv: any) => sum + (Number(inv.grandTotal) || 0), 0,
+  );
+  const supplierName = (invoice: any) =>
+    (suppliers || []).find((s: any) => s.id === invoice.supplierId)?.name || invoice.supplierName || '—';
 
-                {/* Period Selector */}
-                <div className="bg-white rounded-xl border border-gray-200 p-4 mb-6 flex flex-wrap items-center gap-3 print:hidden shadow-sm">
-                    <span className="text-xs font-bold text-gray-500 shrink-0">الفترة الزمنية:</span>
-                    {(['this_month', 'last_month', 'this_quarter', 'this_year', 'custom'] as Period[]).map(p => (
-                        <button
-                            key={p}
-                            onClick={() => setPeriod(p)}
-                            className={`px-4 py-2 rounded-lg text-sm font-bold transition-all ${period === p ? 'bg-jilco-900 text-white shadow' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'}`}
-                        >
-                            {periodLabels[p]}
-                        </button>
-                    ))}
-                    {period === 'custom' && (
-                        <div className="flex items-center gap-2 mr-2">
-                            <input type="date" value={customStart} onChange={e => setCustomStart(e.target.value)} className="p-2 border rounded-lg text-xs font-bold" title="تاريخ البداية" />
-                            <span className="text-gray-400">—</span>
-                            <input type="date" value={customEnd} onChange={e => setCustomEnd(e.target.value)} className="p-2 border rounded-lg text-xs font-bold" title="تاريخ النهاية" />
-                        </div>
-                    )}
-                </div>
+  // سندات الصرف التشغيلية فقط؛ المشتريات والرواتب بندا تكلفة منفصلان لمنع الازدواج.
+  const expensesInPeriod = (expenses || []).filter((e: any) => inRange(e.date));
+  const totalExpenses = expensesInPeriod.reduce(
+    (sum: number, e: any) => sum + (Number(e.amount) || 0), 0,
+  );
+  const paidPayrolls = getPaidPayrollsInRange(payrolls, startDate, endDate);
+  const paidSalaries = sumPaidPayroll(paidPayrolls);
 
-                {/* ===== PRINTABLE REPORT ===== */}
-                <div id="pl-report" className="print-document space-y-6 print:space-y-0 print:block">
+  const totalCosts = totalPurchases + totalExpenses + paidSalaries;
+  const grossProfit = totalRevenue - totalPurchases;
+  const operatingProfit = grossProfit - totalExpenses;
+  const netProfit = operatingProfit - paidSalaries;
+  const profitMargin = totalRevenue > 0 ? (netProfit / totalRevenue) * 100 : 0;
 
-                    {/* Print Header */}
-                    <div className="hidden print:flex justify-between items-center pb-4 border-b-2 border-jilco-900 mb-4">
-                        <div>
-                            <h1 className="text-xl font-black text-jilco-900">تقرير الأرباح والخسائر</h1>
-                            <p className="text-xs text-gray-500">{periodLabels[period]} | طُبع: {new Date().toLocaleDateString('en-GB')}</p>
-                        </div>
-                        <div className="text-left">
-                            <p className="text-xs font-bold text-gray-400">من {startDate.toLocaleDateString('en-GB')} إلى {endDate.toLocaleDateString('en-GB')}</p>
-                        </div>
-                    </div>
+  const periodLabels: Record<Period, string> = {
+    this_month: 'هذا الشهر', last_month: 'الشهر الماضي', this_quarter: 'هذا الربع',
+    this_year: 'هذه السنة', custom: 'فترة مخصصة',
+  };
+  const rangeLabel = `${localKey(startDate)} ← ${localKey(endDate)}`;
 
-                    {/* KPI Cards */}
-                    <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 print:grid-cols-4">
-                        <StatCard label="إجمالي الإيرادات" value={totalRevenue} sub="ريال سعودي" color="border-l-blue-500" icon={<TrendingUp size={20} className="text-blue-500" />} />
-                        <StatCard label="إجمالي التكاليف" value={totalCosts} sub="ريال سعودي" color="border-l-red-500" icon={<TrendingDown size={20} className="text-red-500" />} />
-                        <StatCard label="صافي الربح" value={netProfit} sub={`هامش الربح ${profitMargin.toFixed(1)}%`} color={netProfit >= 0 ? 'border-l-green-500' : 'border-l-red-600'} icon={<DollarSign size={20} className={netProfit >= 0 ? 'text-green-500' : 'text-red-600'} />} />
-                        <StatCard label="الإيرادات المفوترة" value={totalRevenue} sub={`${revenueInvoices.length} فاتورة`} color="border-l-gold-500" icon={<RefreshCw size={20} className="text-gold-500" />} />
-                        <StatCard label="المحصل فعلياً" value={collectedRevenue} sub={`${receiptsInPeriod.length} سند قبض`} color="border-l-emerald-500" icon={<TrendingUp size={20} className="text-emerald-500" />} />
-                        <StatCard label="المستحق على العملاء" value={outstandingRevenue} sub="مفوترة غير محصلة" color="border-l-amber-500" icon={<DollarSign size={20} className="text-amber-500" />} />
-                        <StatCard label="ضريبة المخرجات بعد الإشعارات" value={outputVat} sub={`${taxNoteEffect.notes.length} إشعار دائن/مدين في الفترة`} color="border-l-teal-500" icon={<TrendingUp size={20} className="text-teal-600" />} />
-                    </div>
+  useEffect(() => {
+    if (!printWhenReady || reportSection !== 'summary') return;
+    const timer = window.setTimeout(() => {
+      setPrintWhenReady(false);
+      window.print();
+    }, 60);
+    return () => window.clearTimeout(timer);
+  }, [printWhenReady, reportSection, expanded, showAllDetails]);
 
-                    {/* P&L Statement Table */}
-                    <div className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-x-auto print:overflow-visible print:shadow-none print:border print:rounded-none">
-                        <div className="px-6 py-4 bg-jilco-900 text-white flex justify-between items-center">
-                            <h2 className="font-black text-lg">قائمة الأرباح والخسائر</h2>
-                            <p className="text-xs text-gray-300">{startDate.toLocaleDateString('ar-SA')} — {endDate.toLocaleDateString('ar-SA')}</p>
-                        </div>
+  const handlePrint = () => {
+    if (customInvalid) return;
+    // A printed/PDF report must not silently omit collapsed or truncated rows.
+    setExpanded({ revenue: true, purchases: true, expenses: true, salaries: true });
+    setShowAllDetails(true);
+    setDetailSearch('');
+    setPrintWhenReady(true);
+  };
 
-                        <table className="w-full text-sm text-right">
-                            <tbody className="divide-y divide-gray-100">
+  const query = detailSearch.trim().toLowerCase();
+  const matches = (...values: unknown[]) => !query
+    || values.some(value => String(value || '').toLowerCase().includes(query));
+  type DetailRow = { key: string; label: string; amount: string; note: string };
+  const visible = (rows: DetailRow[]): DetailRow[] => showAllDetails || query ? rows : rows.slice(0, 10);
+  const hiddenCount = (total: number, shown: number) => Math.max(0, total - shown);
 
-                                {/* الإيرادات */}
-                                <tr className="bg-blue-50 cursor-pointer hover:bg-blue-100" onClick={() => toggle('revenue')}>
-                                    <td className="p-4 font-black text-blue-900 flex items-center gap-2">
-                                        {expandedSection === 'revenue' ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
-                                        الإيرادات
-                                    </td>
-                                    <td className="p-4 text-center font-black text-blue-900 font-mono">{fmt(totalRevenue)}</td>
-                                    <td className="p-4 text-center text-xs text-blue-700">{revenueInvoices.length} فاتورة · {taxNoteEffect.notes.length} إشعار</td>
-                                </tr>
-                                {expandedSection === 'revenue' && revenueInvoices.slice(0, 10).map((inv: any) => (
-                                    <tr key={inv.id} className="bg-blue-50/30 text-xs">
-                                        <td className="pr-12 py-2 text-gray-600">فاتورة {inv.number} — {inv.customerName}</td>
-                                        <td className="p-2 text-center font-mono text-gray-700">
-                                            {fmt(getSalesInvoiceTotal(inv))}
-                                        </td>
-                                        <td className="p-2 text-center text-gray-400">{inv.date}</td>
-                                    </tr>
-                                ))}
-                                {expandedSection === 'revenue' && taxNoteEffect.notes.slice(0, 10).map((note: any) => (
-                                    <tr key={note.id} className="bg-teal-50/40 text-xs">
-                                        <td className="pr-12 py-2 text-gray-600">{note.kind === 'credit' ? 'إشعار دائن' : 'إشعار مدين'} {note.number} — {note.customerName} — الفاتورة {note.originalInvoiceNumber}</td>
-                                        <td className="p-2 text-center font-mono text-gray-700">{note.kind === 'credit' ? '(' : ''}{fmt(Number(note.grandTotal) || 0)}{note.kind === 'credit' ? ')' : ''}</td>
-                                        <td className="p-2 text-center text-gray-400">{note.date}</td>
-                                    </tr>
-                                ))}
-                                {expandedSection === 'revenue' && revenueInvoices.length > 10 && (
-                                    <tr className="bg-blue-50/20"><td colSpan={3} className="pr-12 py-1 text-xs text-gray-400 italic">... و {revenueInvoices.length - 10} فاتورة أخرى</td></tr>
-                                )}
-
-                                {/* إجمالي مكسب */}
-                                <tr className="bg-green-50 font-bold">
-                                    <td className="p-4 text-green-900 pr-8">مجمل الربح (بعد خصم المشتريات)</td>
-                                    <td className="p-4 text-center text-green-900 font-mono font-black">{fmt(grossProfit)}</td>
-                                    <td className="p-4 text-center text-xs text-green-700">{totalRevenue > 0 ? ((grossProfit / totalRevenue) * 100).toFixed(1) : 0}%</td>
-                                </tr>
-
-                                {/* المشتريات */}
-                                <tr className="bg-orange-50/50 cursor-pointer hover:bg-orange-100/50" onClick={() => toggle('purchases')}>
-                                    <td className="p-4 font-bold text-orange-900 flex items-center gap-2">
-                                        {expandedSection === 'purchases' ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
-                                        تكلفة المشتريات
-                                    </td>
-                                    <td className="p-4 text-center font-bold text-orange-900 font-mono">({fmt(totalPurchases)})</td>
-                                    <td className="p-4 text-center text-xs text-orange-700">{purchasesInPeriod.length} فاتورة</td>
-                                </tr>
-                                {expandedSection === 'purchases' && purchasesInPeriod.slice(0, 10).map((inv: any) => (
-                                    <tr key={inv.id} className="bg-orange-50/20 text-xs">
-                                        <td className="pr-12 py-2 text-gray-600">فاتورة {inv.number}</td>
-                                        <td className="p-2 text-center font-mono text-gray-700">({fmt(inv.grandTotal)})</td>
-                                        <td className="p-2 text-center text-gray-400">{inv.date}</td>
-                                    </tr>
-                                ))}
-
-                                {/* المصروفات التشغيلية */}
-                                <tr className="bg-red-50/50 cursor-pointer hover:bg-red-100/50" onClick={() => toggle('expenses')}>
-                                    <td className="p-4 font-bold text-red-900 flex items-center gap-2">
-                                        {expandedSection === 'expenses' ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
-                                        المصروفات التشغيلية
-                                    </td>
-                                    <td className="p-4 text-center font-bold text-red-900 font-mono">({fmt(totalExpenses)})</td>
-                                    <td className="p-4 text-center text-xs text-red-700">{expensesInPeriod.length} مصروف</td>
-                                </tr>
-                                {expandedSection === 'expenses' && expensesInPeriod.slice(0, 10).map((e: any) => (
-                                    <tr key={e.id} className="bg-red-50/20 text-xs">
-                                        <td className="pr-12 py-2 text-gray-600">{e.categoryName} — {e.description}</td>
-                                        <td className="p-2 text-center font-mono text-gray-700">({fmt(e.amount)})</td>
-                                        <td className="p-2 text-center text-gray-400">{e.date}</td>
-                                    </tr>
-                                ))}
-
-                                {/* الرواتب */}
-                                <tr className="bg-purple-50/50 cursor-pointer hover:bg-purple-100/50" onClick={() => toggle('salaries')}>
-                                    <td className="p-4 font-bold text-purple-900 flex items-center gap-2">
-                                        {expandedSection === 'salaries' ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
-                                        الرواتب والأجور
-                                    </td>
-                                    <td className="p-4 text-center font-bold text-purple-900 font-mono">({fmt(paidSalaries)})</td>
-                                    <td className="p-4 text-center text-xs text-purple-700">{paidPayrolls.length} مسير له دفعات</td>
-                                </tr>
-                                {expandedSection === 'salaries' && paidPayrolls.map(payroll => (
-                                    <tr key={payroll.id} className="bg-purple-50/20 text-xs">
-                                        <td className="pr-12 py-2 text-gray-600">{payroll.employeeName} — {payroll.month}</td>
-                                        <td className="p-2 text-center font-mono text-gray-700">({fmt(getPaidPayrollAmount(payroll))})</td>
-                                        <td className="p-2 text-center text-gray-500">{payroll.status === 'partial' ? 'مصروف جزئيًا' : 'مصروف بالكامل'}</td>
-                                    </tr>
-                                ))}
-
-                                {/* ربح التشغيل */}
-                                <tr className="bg-teal-50 font-bold">
-                                    <td className="p-4 text-teal-900 pr-8">ربح التشغيل (EBIT)</td>
-                                    <td className={`p-4 text-center font-mono font-black ${operatingProfit >= 0 ? 'text-teal-900' : 'text-red-700'}`}>{operatingProfit < 0 ? '(' : ''}{fmt(Math.abs(operatingProfit))}{operatingProfit < 0 ? ')' : ''}</td>
-                                    <td className="p-4 text-center text-xs text-teal-700">{totalRevenue > 0 ? ((operatingProfit / totalRevenue) * 100).toFixed(1) : 0}%</td>
-                                </tr>
-
-                                {/* صافي الربح */}
-                                <tr className={`font-black text-base ${netProfit >= 0 ? 'bg-green-700' : 'bg-red-700'} text-white`}>
-                                    <td className="p-5">صافي الربح / الخسارة</td>
-                                    <td className="p-5 text-center font-mono text-xl">{netProfit < 0 ? '(' : ''}{fmt(Math.abs(netProfit))}{netProfit < 0 ? ')' : ''}</td>
-                                    <td className="p-5 text-center text-sm opacity-80">هامش {profitMargin.toFixed(1)}%</td>
-                                </tr>
-
-                            </tbody>
-                        </table>
-                    </div>
-
-                    {/* Summary bar */}
-                    {totalRevenue > 0 && (
-                        <div className="bg-white rounded-xl border border-gray-200 p-4 shadow-sm print:hidden">
-                            <p className="text-xs font-bold text-gray-500 mb-3">توزيع التكاليف من الإيرادات</p>
-                            <div className="flex rounded-full overflow-hidden h-6 text-xs font-bold w-full">
-                                <div className={`bg-orange-400 flex items-center justify-center text-white truncate px-1 shrink-0 ${totalPurchases > 0 ? `w-[${Math.round((totalPurchases / totalRevenue) * 100)}%]` : 'hidden'}`}>مشتريات</div>
-                                <div className={`bg-red-400 flex items-center justify-center text-white truncate px-1 shrink-0 ${totalExpenses > 0 ? `w-[${Math.round((totalExpenses / totalRevenue) * 100)}%]` : 'hidden'}`}>مصروفات</div>
-                                <div className={`bg-purple-400 flex items-center justify-center text-white truncate px-1 shrink-0 ${paidSalaries > 0 ? `w-[${Math.round((paidSalaries / totalRevenue) * 100)}%]` : 'hidden'}`}>رواتب</div>
-                                <div className={`flex items-center justify-center text-white truncate px-1 shrink-0 ${netProfit >= 0 ? 'bg-green-500' : 'bg-gray-300'} ${Math.max(0, netProfit) > 0 ? `w-[${Math.round(Math.max(0, (netProfit / totalRevenue) * 100))}%]` : 'hidden'}`}>ربح</div>
-                            </div>
-                            <div className="flex gap-4 mt-2 flex-wrap">
-                                <span className="text-xs text-gray-500 flex items-center gap-1"><span className="w-3 h-3 bg-orange-400 rounded-full inline-block"></span>مشتريات {fmt(totalPurchases)}</span>
-                                <span className="text-xs text-gray-500 flex items-center gap-1"><span className="w-3 h-3 bg-red-400 rounded-full inline-block"></span>مصروفات {fmt(totalExpenses)}</span>
-                                <span className="text-xs text-gray-500 flex items-center gap-1"><span className="w-3 h-3 bg-purple-400 rounded-full inline-block"></span>رواتب {fmt(paidSalaries)}</span>
-                                <span className={`text-xs flex items-center gap-1 font-bold ${netProfit >= 0 ? 'text-green-700' : 'text-red-700'}`}><span className={`w-3 h-3 rounded-full inline-block ${netProfit >= 0 ? 'bg-green-500' : 'bg-red-500'}`}></span>صافي ربح {fmt(netProfit)}</span>
-                            </div>
-                        </div>
-                    )}
-
-                </div>
-            </div>
+  const reportTabs: Array<{ id: ReportSection; label: string; icon: React.ReactNode }> = [
+    { id: 'summary', label: 'الملخص المالي', icon: <BarChart3 size={15} /> },
+    { id: 'purchases', label: 'تقرير المشتريات', icon: <ShoppingBag size={15} /> },
+    { id: 'suppliers', label: 'كشف المورد', icon: <CreditCard size={15} /> },
+    { id: 'customers', label: 'كشف العميل', icon: <Users size={15} /> },
+    { id: 'receipts', label: 'سندات القبض', icon: <Banknote size={15} /> },
+    { id: 'expenses', label: 'المصاريف والصرف', icon: <Wallet size={15} /> },
+  ];
+  const reportNav = (
+    <nav aria-label="أقسام التقارير المالية" className="no-print flex flex-wrap gap-1.5">
+      {reportTabs.map(tab => (
+        <button
+          key={tab.id}
+          type="button"
+          aria-pressed={reportSection === tab.id}
+          onClick={() => setReportSection(tab.id)}
+          className={`inline-flex min-h-10 items-center gap-1.5 rounded border px-3 py-1.5 text-[13px] font-extrabold transition sm:min-h-8 ${reportSection === tab.id ? 'border-[#1b2b5b] bg-[#1b2b5b] text-white' : 'border-slate-300 bg-white text-slate-600 hover:bg-slate-50'}`}
+        >
+          {tab.icon}{tab.label}
+        </button>
+      ))}
+    </nav>
+  );
+  const shell = (children: React.ReactNode) => (
+    <div dir="rtl" style={voucherFontStyle} className="min-h-0 flex-1 overflow-auto bg-[#eef1f3] text-[13px] text-[#14202e] print:overflow-visible print:bg-white">
+      <header className="no-print sticky top-0 z-20 flex flex-wrap items-center gap-2 border-b border-slate-300 bg-white px-3 py-2">
+        <div className="min-w-0">
+          <h1 className="m-0 flex items-center gap-1.5 text-[15px] font-black text-[#1b2b5b]">
+            <BarChart3 size={17} className="text-[#087474]" />مركز التقارير المالية
+          </h1>
+          <p className="m-0 text-xs font-bold text-slate-500">الأرباح والخسائر والمشتريات وكشوف العملاء والموردين والسندات</p>
         </div>
+        {reportSection === 'summary' && (
+          <button type="button" onClick={handlePrint} disabled={customInvalid} title={customInvalid ? 'صحح الفترة المخصصة أولًا' : 'طباعة التقرير كامل التفاصيل'} className={`${voucherBtnNavyClass} ms-auto`}>
+            <Printer size={15} />طباعة / PDF
+          </button>
+        )}
+      </header>
+      <div className="mx-auto grid max-w-[1400px] gap-3 p-3 [&>*]:min-w-0 print:p-0">
+        {reportNav}
+        {children}
+      </div>
+    </div>
+  );
+
+  if (reportSection !== 'summary') {
+    return shell(
+      <>
+        {reportSection === 'purchases' && <PurchaseModule initialTab="reports" reportOnly />}
+        {reportSection === 'suppliers' && <PurchaseModule initialTab="statement" reportOnly />}
+        {reportSection === 'customers' && <CustomerModule statementOnly />}
+        {reportSection === 'receipts' && <ReceiptModule initialView="statement" />}
+        {reportSection === 'expenses' && <ExpenseModule initialView="report" />}
+      </>,
     );
+  }
+
+  const sectionRow = (
+    section: DetailSection, label: string, amount: string, note: string, tone: string,
+  ) => (
+    <tr className={tone}>
+      <td className="border-b border-slate-200 px-2 py-2">
+        <button
+          type="button"
+          aria-expanded={expanded[section]}
+          onClick={() => setExpanded(prev => ({ ...prev, [section]: !prev[section] }))}
+          className="no-print-button flex w-full items-center gap-1.5 text-right font-black text-[#1b2b5b]"
+        >
+          <span className="no-print">{expanded[section] ? <ChevronUp size={15} /> : <ChevronDown size={15} />}</span>
+          {label}
+        </button>
+      </td>
+      <td dir="ltr" className="border-b border-slate-200 px-2 py-2 text-right font-black tabular-nums">{amount}</td>
+      <td className="border-b border-slate-200 px-2 py-2 text-xs font-bold text-slate-600">{note}</td>
+    </tr>
+  );
+  const detailRow = (key: string, label: string, amount: string, note: string) => (
+    <tr key={key} className="text-xs hover:bg-slate-50">
+      <td className={`${voucherTdClass} max-w-[420px] truncate ps-7`}>{label}</td>
+      <td dir="ltr" className={`${voucherTdClass} text-right font-bold tabular-nums`}>{amount}</td>
+      <td dir="ltr" className={`${voucherTdClass} text-right tabular-nums text-slate-500`}>{note}</td>
+    </tr>
+  );
+  const moreRow = (count: number, noun: string) => count > 0 && (
+    <tr><td colSpan={3} className="border-b border-slate-200 px-2 py-1.5 ps-7 text-xs font-bold text-slate-500">
+      … و{count} {noun} أخرى — فعّل «عرض كل التفاصيل» أو اطبع التقرير لعرضها كلها.
+    </td></tr>
+  );
+  const emptyDetail = (text: string) => (
+    <tr><td colSpan={3} className="border-b border-slate-200 px-2 py-4 text-center text-xs font-bold text-slate-500">{text}</td></tr>
+  );
+
+  const revenueRows = [
+    ...revenueInvoices
+      .filter((inv: any) => matches(inv.number, inv.customerName))
+      .map((inv: any) => ({
+        key: `inv-${inv.id || inv.number}`,
+        label: `فاتورة ${inv.number || '—'} — ${inv.customerName || '—'}`,
+        amount: fmt(getSalesInvoiceTotal(inv)), note: String(inv.date || '').slice(0, 10),
+      })),
+    ...taxNoteEffect.notes
+      .filter((note: any) => matches(note.number, note.customerName, note.originalInvoiceNumber))
+      .map((note: any) => ({
+        key: `note-${note.id}`,
+        label: `${note.kind === 'credit' ? 'إشعار دائن' : 'إشعار مدين'} ${note.number || '—'} — ${note.customerName || '—'} — الفاتورة ${note.originalInvoiceNumber || '—'}`,
+        amount: signed((note.kind === 'credit' ? -1 : 1) * (Number(note.grandTotal) || 0)),
+        note: String(note.date || '').slice(0, 10),
+      })),
+  ];
+  const purchaseRows = purchasesInPeriod
+    .filter((inv: any) => matches(inv.number, supplierName(inv)))
+    .map((inv: any) => ({
+      key: `pur-${inv.id || inv.number}`,
+      label: `فاتورة شراء ${inv.number || '—'} — ${supplierName(inv)}`,
+      amount: `(${fmt(Number(inv.grandTotal) || 0)})`, note: String(inv.date || '').slice(0, 10),
+    }));
+  const expenseRows = expensesInPeriod
+    .filter((e: any) => matches(e.number, e.categoryName, e.description, e.paidTo))
+    .map((e: any) => ({
+      key: `exp-${e.id}`,
+      label: `${e.categoryName || 'مصروف'} — ${e.description || e.paidTo || '—'}`,
+      amount: `(${fmt(Number(e.amount) || 0)})`, note: String(e.date || '').slice(0, 10),
+    }));
+  const salaryRows = paidPayrolls
+    .filter(payroll => matches(payroll.employeeName, payroll.month))
+    .map(payroll => ({
+      key: `pay-${payroll.id}`,
+      label: `${payroll.employeeName || '—'} — ${payroll.month || '—'}`,
+      amount: `(${fmt(getPaidPayrollAmount(payroll))})`,
+      note: payroll.status === 'partial' ? 'مصروف جزئيًا' : 'مصروف بالكامل',
+    }));
+
+  const barBase = Math.max(totalRevenue, totalCosts, 1);
+  const barSegments = [
+    { label: 'مشتريات', value: totalPurchases, className: 'bg-orange-400' },
+    { label: 'مصروفات', value: totalExpenses, className: 'bg-red-400' },
+    { label: 'رواتب', value: paidSalaries, className: 'bg-purple-400' },
+    { label: 'صافي ربح', value: Math.max(0, netProfit), className: 'bg-[#087474]' },
+  ].filter(segment => segment.value > 0);
+
+  return shell(
+    <>
+      <section className={`${voucherSectionClass} no-print`}>
+        <div className="flex flex-wrap items-end gap-2">
+          <div>
+            <span className={voucherLabelClass}>الفترة الزمنية</span>
+            <div className="flex flex-wrap gap-1.5">
+              {(Object.keys(periodLabels) as Period[]).map(key => (
+                <button
+                  key={key}
+                  type="button"
+                  aria-pressed={period === key}
+                  onClick={() => setPeriod(key)}
+                  className={`min-h-10 rounded border px-3 py-1.5 font-extrabold transition sm:min-h-8 ${period === key ? 'border-[#1b2b5b] bg-[#1b2b5b] text-white' : 'border-slate-300 bg-white text-slate-600 hover:bg-slate-50'}`}
+                >
+                  {periodLabels[key]}
+                </button>
+              ))}
+            </div>
+          </div>
+          {period === 'custom' && (
+            <>
+              <div>
+                <label className={voucherLabelClass} htmlFor="report-from">من تاريخ</label>
+                <input id="report-from" type="date" value={customStart} onChange={e => setCustomStart(e.target.value)} className={voucherInputClass} />
+              </div>
+              <div>
+                <label className={voucherLabelClass} htmlFor="report-to">إلى تاريخ</label>
+                <input id="report-to" type="date" value={customEnd} onChange={e => setCustomEnd(e.target.value)} className={voucherInputClass} />
+              </div>
+            </>
+          )}
+          <div className="min-w-[200px] flex-1">
+            <label className={voucherLabelClass} htmlFor="report-search">بحث في تفاصيل القائمة</label>
+            <input id="report-search" type="search" value={detailSearch} onChange={e => setDetailSearch(e.target.value)} placeholder="فاتورة، عميل، مورد، مصروف أو موظف…" className={voucherInputClass} />
+          </div>
+          <button type="button" aria-pressed={showAllDetails} onClick={() => setShowAllDetails(prev => !prev)} className={voucherBtnClass}>
+            {showAllDetails ? 'عرض أول ١٠ من كل بند' : 'عرض كل التفاصيل'}
+          </button>
+        </div>
+        {customInvalid && (
+          <p role="alert" className="mb-0 mt-2 rounded border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-xs font-bold text-amber-900">
+            اختر تاريخي بداية ونهاية صحيحين (البداية قبل النهاية)؛ الطباعة معطلة حتى تصحح الفترة.
+          </p>
+        )}
+      </section>
+
+      <div id="printable-area" lang="ar" dir="rtl" style={voucherFontStyle} className="jf-print-doc grid gap-3 [&>*]:min-w-0 rounded-md border border-slate-300 bg-white p-3 text-[#14202e] print:border-0 print:p-0">
+        <header className="flex flex-wrap items-center justify-between gap-3 rounded border-b-[3px] border-[#087474] bg-[#1b2b5b] px-3.5 py-2.5 text-white">
+          <div className="flex min-w-0 items-center gap-3">
+            {config?.logo && <img src={config.logo} alt="جيلكو للمصاعد" className="h-11 max-w-[40mm] rounded bg-white object-contain p-1" />}
+            <div className="min-w-0">
+              <b className="block break-words text-[17px] font-black">{config?.headerTitle || 'جيلكو للمصاعد'}</b>
+              <div className="text-[11px] font-bold text-[#b9c6e4]">جيلكو المالية | JEELCO Finance — تقرير الأرباح والخسائر</div>
+            </div>
+          </div>
+          <div className="text-left text-[11px] font-bold text-[#b9c6e4]">
+            <div>{periodLabels[period]}</div>
+            <b dir="ltr" className="text-[12px] tabular-nums text-white">{rangeLabel}</b>
+            <div>طُبع: <span dir="ltr">{new Date().toLocaleDateString('en-GB')}</span></div>
+          </div>
+        </header>
+
+        <div className="[&>div]:print:grid-cols-4"><VoucherStats items={[
+          { label: `إجمالي الإيرادات (${revenueInvoices.length} فاتورة)`, value: `${fmt(totalRevenue)} ر.س`, tone: 'teal' },
+          { label: 'إجمالي التكاليف', value: `${fmt(totalCosts)} ر.س`, tone: 'red' },
+          { label: netProfit >= 0 ? 'صافي الربح' : 'صافي الخسارة', value: `${signed(netProfit)} ر.س`, tone: netProfit >= 0 ? 'teal' : 'red' },
+          { label: 'هامش صافي الربح', value: totalRevenue > 0 ? `${profitMargin.toFixed(1)}%` : '—', tone: 'navy' },
+        ]} />
+        <VoucherStats items={[
+          { label: `المحصل فعليًا (${receiptsInPeriod.length} سند قبض)`, value: `${fmt(collectedRevenue)} ر.س`, tone: 'teal' },
+          { label: 'المستحق من فواتير الفترة', value: `${fmt(outstandingRevenue)} ر.س`, tone: 'red' },
+          { label: `ضريبة المخرجات بعد الإشعارات (${taxNoteEffect.notes.length} إشعار)`, value: `${fmt(outputVat)} ر.س`, tone: 'navy' },
+          { label: 'مجمل الربح', value: `${signed(grossProfit)} ر.س`, tone: grossProfit >= 0 ? 'teal' : 'red' },
+        ]} /></div>
+
+        <section>
+          <h2 className={voucherSectionTitleClass}>قائمة الأرباح والخسائر</h2>
+          <div className="overflow-x-auto print:overflow-visible">
+            <table className="w-full min-w-[640px] border-collapse print:min-w-0">
+              <colgroup><col style={{ width: '52%' }} /><col style={{ width: '22%' }} /><col style={{ width: '26%' }} /></colgroup>
+              <thead><tr>
+                <th className={voucherThClass}>البند</th>
+                <th className={voucherThClass}>المبلغ (ر.س)</th>
+                <th className={voucherThClass}>العدد / النسبة / التاريخ</th>
+              </tr></thead>
+              <tbody>
+                {sectionRow('revenue', 'الإيرادات', signed(totalRevenue),
+                  `${revenueInvoices.length} فاتورة · ${taxNoteEffect.notes.length} إشعار دائن/مدين`, 'bg-[#eef6f6]')}
+                {expanded.revenue && (revenueRows.length
+                  ? visible(revenueRows).map(row => detailRow(row.key, row.label, row.amount, row.note))
+                  : emptyDetail(query ? 'لا إيرادات مطابقة للبحث في الفترة.' : 'لا إيرادات مفوترة في الفترة.'))}
+                {expanded.revenue && moreRow(hiddenCount(revenueRows.length, visible(revenueRows).length), 'حركة إيراد')}
+
+                {sectionRow('purchases', 'تكلفة المشتريات', `(${fmt(totalPurchases)})`,
+                  `${purchasesInPeriod.length} فاتورة شراء · ${percent(totalPurchases, totalRevenue)} من الإيرادات`, 'bg-orange-50')}
+                {expanded.purchases && (purchaseRows.length
+                  ? visible(purchaseRows).map(row => detailRow(row.key, row.label, row.amount, row.note))
+                  : emptyDetail(query ? 'لا مشتريات مطابقة للبحث في الفترة.' : 'لا فواتير شراء معتمدة في الفترة.'))}
+                {expanded.purchases && moreRow(hiddenCount(purchaseRows.length, visible(purchaseRows).length), 'فاتورة شراء')}
+
+                <tr className="bg-emerald-50 font-black text-[#065f5b]">
+                  <td className="border-b border-slate-200 px-2 py-2 ps-7">مجمل الربح (الإيرادات − المشتريات)</td>
+                  <td dir="ltr" className="border-b border-slate-200 px-2 py-2 text-right tabular-nums">{signed(grossProfit)}</td>
+                  <td className="border-b border-slate-200 px-2 py-2 text-xs">{percent(grossProfit, totalRevenue)} من الإيرادات</td>
+                </tr>
+
+                {sectionRow('expenses', 'المصروفات التشغيلية', `(${fmt(totalExpenses)})`,
+                  `${expensesInPeriod.length} سند صرف · ${percent(totalExpenses, totalRevenue)} من الإيرادات`, 'bg-red-50')}
+                {expanded.expenses && (expenseRows.length
+                  ? visible(expenseRows).map(row => detailRow(row.key, row.label, row.amount, row.note))
+                  : emptyDetail(query ? 'لا مصروفات مطابقة للبحث في الفترة.' : 'لا سندات صرف تشغيلية في الفترة.'))}
+                {expanded.expenses && moreRow(hiddenCount(expenseRows.length, visible(expenseRows).length), 'مصروف')}
+
+                <tr className="bg-slate-100 font-black text-[#1b2b5b]">
+                  <td className="border-b border-slate-200 px-2 py-2 ps-7">ربح التشغيل قبل الرواتب</td>
+                  <td dir="ltr" className="border-b border-slate-200 px-2 py-2 text-right tabular-nums">{signed(operatingProfit)}</td>
+                  <td className="border-b border-slate-200 px-2 py-2 text-xs">{percent(operatingProfit, totalRevenue)} من الإيرادات</td>
+                </tr>
+
+                {sectionRow('salaries', 'الرواتب والأجور المصروفة', `(${fmt(paidSalaries)})`,
+                  `${paidPayrolls.length} مسير له دفعات · ${percent(paidSalaries, totalRevenue)} من الإيرادات`, 'bg-purple-50')}
+                {expanded.salaries && (salaryRows.length
+                  ? visible(salaryRows).map(row => detailRow(row.key, row.label, row.amount, row.note))
+                  : emptyDetail(query ? 'لا رواتب مطابقة للبحث في الفترة.' : 'لا رواتب مصروفة في الفترة.'))}
+                {expanded.salaries && moreRow(hiddenCount(salaryRows.length, visible(salaryRows).length), 'مسير')}
+              </tbody>
+              <tfoot>
+                <tr className={`font-black text-white ${netProfit >= 0 ? 'bg-[#087474]' : 'bg-red-700'}`}>
+                  <td className="px-2 py-2.5">صافي الربح / الخسارة</td>
+                  <td dir="ltr" className="px-2 py-2.5 text-right text-base tabular-nums">{signed(netProfit)}</td>
+                  <td className="px-2 py-2.5 text-xs">هامش {totalRevenue > 0 ? `${profitMargin.toFixed(1)}%` : '—'}</td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+          <p className="mb-0 mt-2 text-xs font-bold leading-5 text-slate-500">
+            منهجية الحساب: الإيرادات من فواتير العملاء غير الملغاة وإشعارات الفترة، والمحصل من سندات القبض منفصل عن المفوتر.
+            المصروفات التشغيلية من سندات الصرف فقط، والمشتريات والرواتب المصروفة بندا تكلفة منفصلان حتى لا تُحسب التكلفة مرتين.
+          </p>
+        </section>
+
+        {(totalRevenue > 0 || totalCosts > 0) && (
+          <section className="jf-keep">
+            <h2 className={voucherSectionTitleClass}>توزيع التكاليف والربح</h2>
+            <div className="flex h-6 w-full overflow-hidden rounded" role="img" aria-label="شريط توزيع التكاليف والربح">
+              {barSegments.map(segment => (
+                <div
+                  key={segment.label}
+                  className={`${segment.className} flex min-w-0 items-center justify-center truncate px-1 text-[11px] font-black text-white`}
+                  style={{ width: `${Math.min(100, (segment.value / barBase) * 100)}%` }}
+                  title={`${segment.label}: ${fmt(segment.value)} ر.س`}
+                >
+                  {(segment.value / barBase) * 100 >= 8 ? segment.label : ''}
+                </div>
+              ))}
+            </div>
+            <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs font-bold text-slate-600">
+              {barSegments.map(segment => (
+                <span key={segment.label} className="flex items-center gap-1">
+                  <span className={`inline-block h-3 w-3 rounded-full ${segment.className}`} />
+                  {segment.label} <b dir="ltr" className="tabular-nums">{fmt(segment.value)}</b> ر.س
+                </span>
+              ))}
+              {netProfit < 0 && <span className="font-black text-red-700">خسارة <b dir="ltr" className="tabular-nums">{signed(netProfit)}</b> ر.س</span>}
+            </div>
+          </section>
+        )}
+      </div>
+    </>,
+  );
 };

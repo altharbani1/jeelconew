@@ -1,19 +1,20 @@
 
 import React, { useState, useEffect, useRef } from 'react';
-import { ShieldCheck, Plus, Search, Edit, Trash2, Printer, ArrowLeft, Save, User, Calendar, MapPin, Award } from 'lucide-react';
-import { WarrantyData, CompanyConfig, Customer } from '../types';
+import { ShieldCheck, Plus, Search, Edit, Trash2, Printer, ArrowLeft, Save, User, Calendar, Award } from 'lucide-react';
+import { WarrantyData, CompanyConfig } from '../types';
 import { useData } from '../contexts/DataContext.tsx';
 import { useSales } from '../contexts/SalesContext.tsx';
 import { useLanguage } from '../contexts/LanguageContext';
 import { cloudService } from '../services/cloudService';
 import { useProject } from '../contexts/ProjectContext.tsx';
+import { VoucherStats, voucherFontStyle, voucherInputClass, voucherLabelClass, voucherBtnClass, voucherBtnPrimaryClass, voucherBtnNavyClass, voucherThClass, voucherTdClass } from './VoucherPrint.tsx';
 
 const INITIAL_CONFIG: CompanyConfig = {
   taxNumber: '',
     logo: null,
     stamp: null,
     headerTitle: 'جيلكو للمصاعد',
-    headerSubtitle: 'Jilco Elevators Co.',
+    headerSubtitle: 'JEELCO Elevators',
     footerText: '',
     contactPhone: '',
     contactEmail: '',
@@ -172,7 +173,8 @@ export const WarrantyModule: React.FC = () => {
         try {
             const saved = await saveProjectRecord('jilco_warranties_archive', currentWarranty.id, currentWarranty);
             if (!saved) return setError(ui('تعذر حفظ الشهادة. أعد المحاولة.', 'Could not save the certificate. Please retry.'));
-            setViewMode('list');
+            setSnapshot(JSON.stringify(currentWarranty));
+            setMobilePanel('preview');
         } catch {
             setError(ui('تعذر حفظ الشهادة. أعد المحاولة.', 'Could not save the certificate. Please retry.'));
         } finally {
@@ -197,6 +199,8 @@ export const WarrantyModule: React.FC = () => {
         setCurrentWarranty(prev => ({ ...prev, periodYears: years, warrantyEndDate: warrantyEnd(prev.warrantyStartDate, years) }));
     };
 
+    const isDirty = snapshot === 'new' || (snapshot !== '' && snapshot !== JSON.stringify(currentWarranty));
+
     // --- Views ---
 
     if (viewMode === 'list') {
@@ -209,11 +213,11 @@ export const WarrantyModule: React.FC = () => {
             return warranty.warrantyStartDate > today ? 'upcoming' : 'active';
         };
         const statuses = [
-            { value: 'all', label: ui('الكل', 'All'), style: 'bg-gray-100 text-gray-700' },
-            { value: 'active', label: ui('ساري', 'Active'), style: 'bg-emerald-50 text-emerald-700' },
-            { value: 'upcoming', label: ui('لم يبدأ', 'Upcoming'), style: 'bg-blue-50 text-blue-700' },
-            { value: 'expired', label: ui('منتهي', 'Expired'), style: 'bg-red-50 text-red-700' },
-            { value: 'unknown', label: ui('تواريخ غير مكتملة', 'Incomplete dates'), style: 'bg-amber-50 text-amber-700' }
+            { value: 'all', label: ui('الكل', 'All'), style: 'bg-slate-100 text-slate-700' },
+            { value: 'active', label: ui('ساري', 'Active'), style: 'bg-green-100 text-green-800' },
+            { value: 'upcoming', label: ui('لم يبدأ', 'Upcoming'), style: 'bg-[#e0f2f1] text-[#065f5b]' },
+            { value: 'expired', label: ui('منتهي', 'Expired'), style: 'bg-red-100 text-red-800' },
+            { value: 'unknown', label: ui('تواريخ غير مكتملة', 'Incomplete dates'), style: 'bg-amber-100 text-amber-800' }
         ];
         const normalize = (value: string) => value.toLocaleLowerCase().trim().replace(/[٠-٩]/g, digit => String('٠١٢٣٤٥٦٧٨٩'.indexOf(digit)));
         const query = normalize(searchTerm);
@@ -226,150 +230,156 @@ export const WarrantyModule: React.FC = () => {
         );
         const badge = (warranty: WarrantyData) => {
             const status = statuses.find(item => item.value === statusOf(warranty))!;
-            return <span className={'inline-flex rounded-full px-2.5 py-1 text-xs font-bold ' + status.style}>{status.label}</span>;
+            return <span className={'inline-block rounded-full px-2.5 py-0.5 text-[11px] font-black ' + status.style}>{status.label}</span>;
         };
         const actions = (warranty: WarrantyData) => (
             <div className="flex flex-wrap items-center gap-1.5">
-                <button onClick={() => { handleEdit(warranty); setReadOnly(true); setMobilePanel('preview'); }} className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 px-3 py-2 text-xs font-bold text-jilco-900 hover:bg-jilco-50">
+                <button onClick={() => { handleEdit(warranty); setReadOnly(true); setMobilePanel('preview'); }} className={voucherBtnNavyClass}>
                     <Printer size={15} /> {ui('معاينة وطباعة', 'Preview & print')}
                 </button>
-                <button onClick={() => handleEdit(warranty)} title={ui('تعديل الشهادة', 'Edit certificate')} aria-label={ui('تعديل شهادة ', 'Edit certificate ') + warranty.certificateNumber} className="rounded-lg border border-gray-200 p-2 text-gray-600 hover:bg-gray-50"><Edit size={15} /></button>
-                <button disabled={Boolean(deletingId)} onClick={() => handleDelete(warranty.id)} title={ui('حذف الشهادة', 'Delete certificate')} aria-label={ui('حذف شهادة ', 'Delete certificate ') + warranty.certificateNumber} className="rounded-lg p-2 text-red-500 hover:bg-red-50 disabled:opacity-40"><Trash2 size={15} /></button>
+                <button onClick={() => handleEdit(warranty)} title={ui('تعديل الشهادة', 'Edit certificate')} aria-label={ui('تعديل شهادة ', 'Edit certificate ') + warranty.certificateNumber} className={voucherBtnClass}><Edit size={15} /></button>
+                <button disabled={Boolean(deletingId)} onClick={() => handleDelete(warranty.id)} title={ui('حذف الشهادة', 'Delete certificate')} aria-label={ui('حذف شهادة ', 'Delete certificate ') + warranty.certificateNumber} className="inline-flex min-h-10 items-center justify-center rounded border border-red-200 bg-white px-2.5 py-1.5 text-red-700 transition hover:bg-red-50 disabled:opacity-45 sm:min-h-8"><Trash2 size={15} /></button>
             </div>
         );
 
         return (
-            <div dir={language === 'en' ? 'ltr' : 'rtl'} className="h-full flex-1 overflow-auto bg-gray-50 p-4 sm:p-6 lg:p-8 animate-fade-in">
-                <div className="mx-auto max-w-7xl space-y-5">
-                    <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-                        <div>
-                            <h1 className="flex items-center gap-2 text-2xl font-bold text-jilco-900"><ShieldCheck className="text-gold-500" /> {ui('أرشيف الضمانات', 'Warranty archive')}</h1>
-                            <p className="mt-1 text-sm text-gray-500">{ui('شهادات المصاعد وفترات تغطيتها', 'Elevator certificates and coverage periods')}</p>
+            <div dir={language === 'en' ? 'ltr' : 'rtl'} style={voucherFontStyle} className="min-h-0 flex-1 overflow-auto bg-[#eef1f3] text-[13px] text-[#14202e]">
+                    <header className="sticky top-0 z-20 flex flex-wrap items-center gap-2.5 border-b border-slate-300 bg-white px-3 py-2">
+                        <h1 className="m-0 flex items-center gap-2 text-[15px] font-black text-[#1b2b5b]"><ShieldCheck size={17} className="text-[#087474]" /> {ui('أرشيف الضمانات', 'Warranty archive')}</h1>
+                        <div className="relative order-first w-full sm:order-none sm:max-w-[420px] sm:flex-1">
+                            <Search size={15} className="pointer-events-none absolute end-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
+                            <input type="search" aria-label={ui('البحث في الضمانات', 'Search warranties')} value={searchTerm} onChange={event => setSearchTerm(event.target.value)}
+                                placeholder={ui('رقم الشهادة، العميل، المشروع أو الماكينة…', 'Certificate, customer, project or machine…')} className={`${voucherInputClass} pe-8`} />
                         </div>
-                        <button disabled={creating} onClick={handleCreateNew} className="inline-flex items-center justify-center gap-2 rounded-xl bg-jilco-900 px-4 py-3 text-sm font-bold text-white shadow-sm hover:bg-jilco-800 disabled:opacity-50 disabled:cursor-wait">
-                            <Plus size={18} /> {creating ? ui('جارٍ تجهيز الشهادة…', 'Preparing certificate…') : ui('شهادة جديدة', 'New certificate')}
+                        <button disabled={creating} onClick={handleCreateNew} className={`${voucherBtnPrimaryClass} ms-auto`}>
+                            <Plus size={15} /> {creating ? ui('جارٍ تجهيز الشهادة…', 'Preparing certificate…') : ui('شهادة جديدة', 'New certificate')}
                         </button>
-                    </div>
-                    {error && <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-700">{error}</p>}
-                    <div className="rounded-2xl border border-gray-200 bg-white shadow-sm">
-                        <div className="space-y-4 p-4 sm:p-5">
-                            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                                <label className="relative block w-full sm:max-w-lg">
-                                    <span className="sr-only">{ui('البحث في الضمانات', 'Search warranties')}</span>
-                                    <Search size={18} className="pointer-events-none absolute top-3 text-gray-400" style={{ insetInlineStart: 12 }} />
-                                    <input type="search" value={searchTerm} onChange={event => setSearchTerm(event.target.value)} placeholder={ui('رقم الشهادة، العميل، المشروع أو الماكينة', 'Certificate, customer, project or machine')} className="w-full rounded-xl border border-gray-200 py-2.5 text-sm outline-none focus:border-jilco-500 focus:ring-2 focus:ring-jilco-100" style={{ paddingInlineStart: 38, paddingInlineEnd: 12 }} />
-                                </label>
-                                <p aria-live="polite" className="shrink-0 text-xs text-gray-500">{filteredWarranties.length} {ui('من', 'of')} {warranties.length} {ui('شهادة', 'certificates')}</p>
-                            </div>
+                    </header>
+                    <div className="mx-auto grid max-w-[1400px] gap-3 p-3 pb-20 sm:pb-3">
+                    <VoucherStats items={[
+                        { label: ui('إجمالي الشهادات', 'Total certificates'), value: String(warranties.length), tone: 'navy' },
+                        { label: ui('سارية', 'Active'), value: String(warranties.filter(w => statusOf(w) === 'active').length), tone: 'teal' },
+                        { label: ui('لم تبدأ', 'Upcoming'), value: String(warranties.filter(w => statusOf(w) === 'upcoming').length) },
+                        { label: ui('منتهية', 'Expired'), value: String(warranties.filter(w => statusOf(w) === 'expired').length), tone: 'red' },
+                    ]} />
+                    {error && <p role="alert" className="rounded border border-red-200 bg-red-50 px-3 py-2 font-bold text-red-800">{error}</p>}
+                    <div className="overflow-hidden rounded-md border border-slate-300 bg-white">
+                        <div className="space-y-2 border-b border-slate-300 p-3">
+                            <p aria-live="polite" className="text-xs font-extrabold text-slate-500">{filteredWarranties.length} {ui('من', 'of')} {warranties.length} {ui('شهادة', 'certificates')}</p>
                             <div role="group" aria-label={ui('تصفية حسب الحالة', 'Filter by status')} className="flex flex-wrap gap-2">
                                 {statuses.filter(status => status.value !== 'unknown' || warranties.some(warranty => statusOf(warranty) === 'unknown')).map(status => (
-                                    <button key={status.value} aria-pressed={statusFilter === status.value} onClick={() => setStatusFilter(status.value)} className={'rounded-full border px-3 py-1.5 text-xs font-bold transition-colors ' + (statusFilter === status.value ? 'border-jilco-900 bg-jilco-900 text-white' : 'border-gray-200 text-gray-600 hover:bg-gray-50')}>
+                                    <button key={status.value} aria-pressed={statusFilter === status.value} onClick={() => setStatusFilter(status.value)} className={'min-h-10 rounded border px-3 py-1.5 text-[13px] font-extrabold transition sm:min-h-8 ' + (statusFilter === status.value ? 'border-[#1b2b5b] bg-[#1b2b5b] text-white' : 'border-slate-300 bg-white text-slate-600 hover:bg-slate-50')}>
                                         {status.label} <span className="ms-1 opacity-70">{status.value === 'all' ? warranties.length : warranties.filter(warranty => statusOf(warranty) === status.value).length}</span>
                                     </button>
                                 ))}
                             </div>
                         </div>
                         {filteredWarranties.length === 0 ? (
-                            <div className="border-t border-gray-100 px-4 py-14 text-center">
+                            <div className="px-3 py-10 text-center">
                                 <ShieldCheck size={32} className="mx-auto mb-3 text-gray-300" />
                                 <p className="font-bold text-gray-700">{warranties.length === 0 ? ui('أصدر أول شهادة ضمان', 'Issue your first warranty certificate') : ui('لا توجد نتائج مطابقة', 'No matching certificates')}</p>
-                                <p className="mt-1 text-sm text-gray-500">{warranties.length === 0 ? ui('ستجد هنا شهادات العملاء بعد حفظها.', 'Saved customer certificates will appear here.') : ui('غيّر كلمات البحث أو تصفية الحالة.', 'Try another search or status filter.')}</p>
-                                {warranties.length > 0 && <button onClick={() => { setSearchTerm(''); setStatusFilter('all'); }} className="mt-4 text-sm font-bold text-jilco-700 underline">{ui('مسح التصفية', 'Clear filters')}</button>}
+                                <p className="mt-1 text-sm text-slate-500">{warranties.length === 0 ? ui('ستجد هنا شهادات العملاء بعد حفظها.', 'Saved customer certificates will appear here.') : ui('غيّر كلمات البحث أو تصفية الحالة.', 'Try another search or status filter.')}</p>
+                                {warranties.length > 0 && <button onClick={() => { setSearchTerm(''); setStatusFilter('all'); }} className="mt-3 font-extrabold text-[#087474] underline">{ui('مسح التصفية', 'Clear filters')}</button>}
                             </div>
                         ) : <>
-                            <div className="hidden overflow-x-auto border-t border-gray-100 md:block">
-                                <table className="w-full text-start text-sm">
-                                    <thead className="bg-gray-50 text-xs text-gray-500">
+                            <div className="hidden overflow-x-auto md:block">
+                                <table className="w-full min-w-[820px] border-collapse">
+                                    <thead>
                                         <tr>
-                                            <th scope="col" className="px-5 py-3 text-start">{ui('الشهادة', 'Certificate')}</th>
-                                            <th scope="col" className="px-5 py-3 text-start">{ui('العميل والمشروع', 'Customer & project')}</th>
-                                            <th scope="col" className="px-5 py-3 text-start">{ui('فترة المتابعة', 'Tracking period')}</th>
-                                            <th scope="col" className="px-5 py-3 text-start">{ui('الحالة', 'Status')}</th>
-                                            <th scope="col" className="px-5 py-3 text-start">{ui('الإجراءات', 'Actions')}</th>
+                                            <th scope="col" className={voucherThClass}>{ui('الشهادة', 'Certificate')}</th>
+                                            <th scope="col" className={voucherThClass}>{ui('العميل والمشروع', 'Customer & project')}</th>
+                                            <th scope="col" className={voucherThClass}>{ui('فترة المتابعة', 'Tracking period')}</th>
+                                            <th scope="col" className={voucherThClass}>{ui('الحالة', 'Status')}</th>
+                                            <th scope="col" className={voucherThClass}>{ui('الإجراءات', 'Actions')}</th>
                                         </tr>
                                     </thead>
-                                    <tbody className="divide-y divide-gray-100">
+                                    <tbody>
                                         {filteredWarranties.map((warranty: WarrantyData) => (
-                                            <tr key={warranty.id} className="hover:bg-gray-50/70">
-                                                <td className="px-5 py-4"><p dir="ltr" className="inline-block break-all font-mono text-xs font-bold text-jilco-900">{warranty.certificateNumber}</p><p className="mt-1 text-xs text-gray-400">{warranty.date || '—'}</p></td>
-                                                <td className="px-5 py-4"><p className="font-bold text-gray-800">{warranty.customerName || '—'}</p><p className="mt-1 text-xs text-gray-500">{[warranty.projectName, warranty.location].filter(Boolean).join(' · ') || '—'}</p></td>
-                                                <td className="px-5 py-4"><span dir="ltr" className="whitespace-nowrap font-mono text-xs text-gray-600">{warranty.warrantyStartDate || '—'} → {warranty.warrantyEndDate || '—'}</span></td>
-                                                <td className="px-5 py-4">{badge(warranty)}</td>
-                                                <td className="px-5 py-4">{actions(warranty)}</td>
+                                            <tr key={warranty.id} className="hover:bg-slate-50">
+                                                <td className={voucherTdClass + ' whitespace-normal'}><p dir="ltr" className="inline-block break-all text-xs font-black text-[#1b2b5b]">{warranty.certificateNumber}</p><p className="mt-1 text-xs text-slate-400">{warranty.date || '—'}</p></td>
+                                                <td className={voucherTdClass + ' whitespace-normal'}><p className="font-bold text-slate-800">{warranty.customerName || '—'}</p><p className="mt-1 text-xs text-slate-500">{[warranty.projectName, warranty.location].filter(Boolean).join(' · ') || '—'}</p></td>
+                                                <td className={voucherTdClass + ' whitespace-normal'}><span dir="ltr" className="whitespace-nowrap text-xs font-bold text-slate-600">{warranty.warrantyStartDate || '—'} → {warranty.warrantyEndDate || '—'}</span></td>
+                                                <td className={voucherTdClass + ' whitespace-normal'}>{badge(warranty)}</td>
+                                                <td className={voucherTdClass + ' whitespace-normal'}>{actions(warranty)}</td>
                                             </tr>
                                         ))}
                                     </tbody>
                                 </table>
                             </div>
-                            <div className="divide-y divide-gray-100 border-t border-gray-100 md:hidden">
+                            <div className="divide-y divide-slate-200 md:hidden">
                                 {filteredWarranties.map((warranty: WarrantyData) => (
-                                    <article key={warranty.id} className="space-y-3 p-4">
-                                        <div className="flex items-start justify-between gap-3"><p dir="ltr" className="break-all font-mono text-xs font-bold text-jilco-900">{warranty.certificateNumber}</p>{badge(warranty)}</div>
-                                        <div><h2 className="font-bold text-gray-800">{warranty.customerName || '—'}</h2><p className="mt-1 text-xs text-gray-500">{[warranty.projectName, warranty.location].filter(Boolean).join(' · ') || '—'}</p></div>
-                                        <dl className="flex flex-wrap justify-between gap-2 text-xs"><dt className="text-gray-500">{ui('فترة المتابعة', 'Tracking period')}</dt><dd dir="ltr" className="font-mono text-gray-700">{warranty.warrantyStartDate || '—'} → {warranty.warrantyEndDate || '—'}</dd></dl>
+                                    <article key={warranty.id} className="space-y-2 p-3">
+                                        <div className="flex items-start justify-between gap-3"><p dir="ltr" className="break-all text-xs font-black text-[#1b2b5b]">{warranty.certificateNumber}</p>{badge(warranty)}</div>
+                                        <div><h2 className="font-bold text-slate-800">{warranty.customerName || '—'}</h2><p className="mt-1 text-xs text-slate-500">{[warranty.projectName, warranty.location].filter(Boolean).join(' · ') || '—'}</p></div>
+                                        <dl className="flex flex-wrap justify-between gap-2 text-xs"><dt className="text-slate-500">{ui('فترة المتابعة', 'Tracking period')}</dt><dd dir="ltr" className="tabular-nums text-gray-700">{warranty.warrantyStartDate || '—'} → {warranty.warrantyEndDate || '—'}</dd></dl>
                                         {actions(warranty)}
                                     </article>
                                 ))}
                             </div>
                         </>}
                     </div>
-                </div>
+                    </div>
+                    <nav aria-label={ui('تنقل الضمانات', 'Warranty navigation')} className="fixed inset-x-0 bottom-0 z-30 flex bg-[#1b2b5b] sm:hidden">
+                        <span className="flex-1 bg-[#087474]/40 px-1 py-3 text-center text-xs font-extrabold text-white">{ui('الضمانات', 'Warranties')}</span>
+                        <button type="button" disabled={creating} onClick={handleCreateNew} className="flex-1 px-1 py-3 text-xs font-extrabold text-[#d7e0f2] disabled:opacity-50">{ui('شهادة جديدة', 'New certificate')}</button>
+                    </nav>
             </div>
         );
     }
 
     // --- EDITOR VIEW (Form & Preview) ---
     return (
-        <div className="flex flex-col h-full min-h-0 w-full overflow-hidden animate-fade-in print:h-auto print:overflow-visible print:block">
+        <div dir={language === 'en' ? 'ltr' : 'rtl'} style={voucherFontStyle} className="flex h-full min-h-0 w-full flex-col overflow-hidden bg-[#eef1f3] text-[13px] text-[#14202e] print:h-auto print:overflow-visible print:bg-white print:block">
 
-            <div className="flex flex-wrap items-center gap-2 border-b bg-white p-3 print:hidden">
-                <button disabled={saving} onClick={leaveEditor} className="flex items-center gap-1 rounded-lg border px-3 py-2 text-sm font-bold hover:bg-gray-50 disabled:cursor-wait disabled:opacity-50">
+            <div className="no-print sticky top-0 z-20 flex flex-wrap items-center gap-2 border-b border-slate-300 bg-white px-3 py-2">
+                <button disabled={saving} onClick={leaveEditor} className={voucherBtnClass}>
                     <ArrowLeft size={16} /> {ui('رجوع', 'Back')}
                 </button>
-                <div className="flex gap-1 rounded-lg bg-gray-100 p-1 lg:hidden">
-                    <button onClick={() => setMobilePanel('edit')} aria-pressed={mobilePanel === 'edit'} className={`rounded-md px-3 py-1.5 text-sm font-bold ${mobilePanel === 'edit' ? 'bg-jilco-900 text-white shadow-sm' : 'text-gray-600 hover:bg-white'}`}>{ui('تحرير', 'Edit')}</button>
-                    <button onClick={() => setMobilePanel('preview')} aria-pressed={mobilePanel === 'preview'} className={`rounded-md px-3 py-1.5 text-sm font-bold ${mobilePanel === 'preview' ? 'bg-jilco-900 text-white shadow-sm' : 'text-gray-600 hover:bg-white'}`}>{ui('معاينة', 'Preview')}</button>
+                <div className="flex gap-1.5 lg:hidden">
+                    <button onClick={() => setMobilePanel('edit')} aria-pressed={mobilePanel === 'edit'} className={`min-h-10 rounded border px-3 py-1.5 text-[13px] font-extrabold ${mobilePanel === 'edit' ? 'border-[#1b2b5b] bg-[#1b2b5b] text-white' : 'border-slate-300 bg-white text-slate-600'}`}>{ui('تحرير', 'Edit')}</button>
+                    <button onClick={() => setMobilePanel('preview')} aria-pressed={mobilePanel === 'preview'} className={`min-h-10 rounded border px-3 py-1.5 text-[13px] font-extrabold ${mobilePanel === 'preview' ? 'border-[#1b2b5b] bg-[#1b2b5b] text-white' : 'border-slate-300 bg-white text-slate-600'}`}>{ui('معاينة', 'Preview')}</button>
                 </div>
-                <button disabled={readOnly || saving} onClick={handleSave} className="flex items-center gap-1.5 rounded-lg bg-green-600 px-3 py-2 text-sm font-bold text-white hover:bg-green-700 disabled:cursor-not-allowed disabled:bg-gray-200 disabled:text-gray-500">
+                <button disabled={readOnly || saving} onClick={handleSave} className={`${voucherBtnPrimaryClass} ms-auto`}>
                     <Save size={15} /> {saving ? ui('جارٍ الحفظ…', 'Saving…') : ui('حفظ', 'Save')}
                 </button>
-                <button disabled={!readOnly || saving} onClick={() => window.print()} className="flex items-center gap-1.5 rounded-lg bg-jilco-900 px-3 py-2 text-sm font-bold text-white hover:bg-jilco-800 disabled:cursor-not-allowed disabled:bg-gray-200 disabled:text-gray-500">
+                <button title={isDirty ? ui('احفظ الشهادة أولًا لتفعيل الطباعة', 'Save the certificate first to print') : ui('طباعة الشهادة', 'Print certificate')} disabled={isDirty || saving} onClick={() => window.print()} className={voucherBtnNavyClass}>
                     <Printer size={15} /> {ui('طباعة', 'Print')}
                 </button>
-                <button onClick={() => setActualSize(value => !value)} aria-pressed={actualSize} className="rounded-lg border px-3 py-2 text-sm hover:bg-gray-50">
+                <button onClick={() => setActualSize(value => !value)} aria-pressed={actualSize} className={voucherBtnClass}>
                     {actualSize ? ui('ملاءمة العرض', 'Fit width') : ui('الحجم الفعلي', 'Actual size')}
                 </button>
             </div>
-            {error && <p role="alert" className="bg-red-50 px-3 py-2 text-sm text-red-700 print:hidden">{error}</p>}
+            {error && <p role="alert" className="no-print border-b border-red-200 bg-red-50 px-3 py-2 font-bold text-red-800">{error}</p>}
+            {!readOnly && <p role="status" className={`no-print border-b px-3 py-1.5 text-xs font-bold ${isDirty ? 'border-amber-200 bg-amber-50 text-amber-900' : 'border-emerald-200 bg-emerald-50 text-emerald-800'}`}>{saving ? ui('جارٍ حفظ الشهادة…', 'Saving certificate…') : isDirty ? ui('احفظ الشهادة أولًا لتفعيل الطباعة.', 'Save the certificate first to enable printing.') : ui('الشهادة محفوظة. الطباعة متاحة.', 'Certificate saved. Printing is available.')}</p>}
             <div className="flex min-h-0 flex-1 flex-col lg:flex-row print:block">
             {/* Editor Sidebar */}
-            <div className={`${mobilePanel === 'edit' ? 'block' : 'hidden'} lg:block min-h-0 flex-1 lg:flex-none w-full lg:w-72 bg-white border-l border-gray-200 lg:h-full overflow-y-auto p-4 print:hidden shadow-lg z-10 sidebar-container shrink-0`}>
-                <div className="flex justify-between items-center mb-4 border-b border-gray-100 pb-3">
-                    <h2 className="text-base font-bold text-jilco-900 flex items-center gap-2">
-                        <ShieldCheck size={16} className="text-gold-500" /> {ui('محرر الشهادة', 'Certificate editor')}
+            <div className={`${mobilePanel === 'edit' ? 'block' : 'hidden'} no-print z-10 min-h-0 w-full flex-1 shrink-0 overflow-y-auto border-l border-slate-300 bg-white p-3 pb-20 sm:pb-3 lg:block lg:h-full lg:w-80 lg:flex-none`}>
+                <div className="mb-3 flex items-center justify-between border-b border-slate-300 pb-2">
+                    <h2 className="flex items-center gap-2 border-b-2 border-[#087474] pb-1 text-sm font-black text-[#1b2b5b]">
+                        <ShieldCheck size={16} className="text-[#087474]" /> {ui('محرر الشهادة', 'Certificate editor')}
                     </h2>
                 </div>
 
                 <fieldset disabled={saving} className="space-y-4">
 
                     <div className="space-y-2">
-                        <h3 className="font-bold text-xs text-jilco-800 flex items-center gap-1.5 uppercase tracking-wide"><User size={12} /> {ui('بيانات العميل', 'Customer details')}</h3>
-                        <select disabled={readOnly} title="Select Customer" onChange={handleCustomerSelect} className="w-full p-2 border rounded text-xs" defaultValue="">
+                        <h3 className="flex items-center gap-1.5 text-xs font-black text-[#1b2b5b]"><User size={12} /> {ui('بيانات العميل', 'Customer details')}</h3>
+                        <select disabled={readOnly} title="Select Customer" onChange={handleCustomerSelect} className={voucherInputClass} defaultValue="">
                             <option value="" disabled>{ui('-- اختر عميل مسجل --', 'Select a customer')}</option>
                             {customers.map(c => <option key={c.id} value={c.id}>{c.fullName}</option>)}
                         </select>
-                        <label htmlFor="warranty-input-1" className="block text-xs">{ui('اسم العميل', 'Customer name')}<input id="warranty-input-1" readOnly={readOnly} title="Customer Name" type="text" placeholder={ui('اسم العميل', 'Customer name')} value={currentWarranty.customerName} onChange={e => setCurrentWarranty({ ...currentWarranty, customerName: e.target.value })} className="w-full p-2 border rounded text-xs" /></label>
-                        <label htmlFor="warranty-input-2" className="block text-xs">{ui('اسم المشروع / المبنى', 'Project / building')}<input id="warranty-input-2" readOnly={readOnly} title="Project Name" type="text" placeholder={ui('اسم المشروع / المبنى', 'Project / building')} value={currentWarranty.projectName} onChange={e => setCurrentWarranty({ ...currentWarranty, projectName: e.target.value })} className="w-full p-2 border rounded text-xs" /></label>
-                        <label htmlFor="warranty-input-3" className="block text-xs">{ui('الموقع', 'Location')}<input id="warranty-input-3" readOnly={readOnly} title="Location" type="text" placeholder={ui('الموقع', 'Location')} value={currentWarranty.location} onChange={e => setCurrentWarranty({ ...currentWarranty, location: e.target.value })} className="w-full p-2 border rounded text-xs" /></label>
+                        <label htmlFor="warranty-input-1" className={voucherLabelClass}>{ui('اسم العميل', 'Customer name')}<input id="warranty-input-1" readOnly={readOnly} title="Customer Name" type="text" placeholder={ui('اسم العميل', 'Customer name')} value={currentWarranty.customerName} onChange={e => setCurrentWarranty({ ...currentWarranty, customerName: e.target.value })} className={voucherInputClass} /></label>
+                        <label htmlFor="warranty-input-2" className={voucherLabelClass}>{ui('اسم المشروع / المبنى', 'Project / building')}<input id="warranty-input-2" readOnly={readOnly} title="Project Name" type="text" placeholder={ui('اسم المشروع / المبنى', 'Project / building')} value={currentWarranty.projectName} onChange={e => setCurrentWarranty({ ...currentWarranty, projectName: e.target.value })} className={voucherInputClass} /></label>
+                        <label htmlFor="warranty-input-3" className={voucherLabelClass}>{ui('الموقع', 'Location')}<input id="warranty-input-3" readOnly={readOnly} title="Location" type="text" placeholder={ui('الموقع', 'Location')} value={currentWarranty.location} onChange={e => setCurrentWarranty({ ...currentWarranty, location: e.target.value })} className={voucherInputClass} /></label>
                     </div>
 
                     <div className="space-y-2">
-                        <h3 className="font-bold text-xs text-jilco-800 flex items-center gap-1.5 uppercase tracking-wide"><Award size={12} /> {ui('تفاصيل المصعد', 'Elevator details')}</h3>
-                        <div className="grid grid-cols-2 gap-1.5">
-                            <label htmlFor="warranty-select-elevatorType" className="block text-xs">{ui('نوع المصعد', 'Elevator type')}
+                        <h3 className="flex items-center gap-1.5 text-xs font-black text-[#1b2b5b]"><Award size={12} /> {ui('تفاصيل المصعد', 'Elevator details')}</h3>
+                        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2">
+                            <label htmlFor="warranty-select-elevatorType" className={voucherLabelClass}>{ui('نوع المصعد', 'Elevator type')}
                                 <select id="warranty-select-elevatorType" disabled={readOnly} value={currentWarranty.elevatorType}
                                     onChange={event => setCurrentWarranty({ ...currentWarranty, elevatorType: event.target.value })}
-                                    className="w-full p-2 border rounded text-xs">
+                                    className={voucherInputClass}>
                                     {Array.from(new Set(["مصعد ركاب (Passenger)","مصعد بضائع (Goods)","مصعد مستشفى (Hospital)","مصعد بانورامي (Panoramic)","مصعد منزلي (Home)","مصعد طعام (Dumbwaiter)", currentWarranty.elevatorType])).filter(Boolean).map(option => (
                                         <option key={option} value={option}>{language === 'en'
                                             ? option.replace(/مصعد .+?\(([^)]+)\)/, '$1').replace('كجم', 'kg').replace('وقفات', 'stops')
@@ -377,11 +387,11 @@ export const WarrantyModule: React.FC = () => {
                                     ))}
                                 </select>
                             </label>
-                            <label htmlFor="warranty-input-5" className="block text-xs">{ui('رقم الماكينة', 'Machine number')}<input id="warranty-input-5" readOnly={readOnly} title="Machine Number" type="text" placeholder={ui('رقم الماكينة', 'Machine number')} value={currentWarranty.machineNumber} onChange={e => setCurrentWarranty({ ...currentWarranty, machineNumber: e.target.value })} className="w-full p-2 border rounded text-xs" /></label>
-                            <label htmlFor="warranty-select-capacity" className="block text-xs">{ui('الحمولة', 'Capacity')}
+                            <label htmlFor="warranty-input-5" className={voucherLabelClass}>{ui('رقم الماكينة', 'Machine number')}<input id="warranty-input-5" readOnly={readOnly} title="Machine Number" type="text" placeholder={ui('رقم الماكينة', 'Machine number')} value={currentWarranty.machineNumber} onChange={e => setCurrentWarranty({ ...currentWarranty, machineNumber: e.target.value })} className={voucherInputClass} /></label>
+                            <label htmlFor="warranty-select-capacity" className={voucherLabelClass}>{ui('الحمولة', 'Capacity')}
                                 <select id="warranty-select-capacity" disabled={readOnly} value={currentWarranty.capacity}
                                     onChange={event => setCurrentWarranty({ ...currentWarranty, capacity: event.target.value })}
-                                    className="w-full p-2 border rounded text-xs">
+                                    className={voucherInputClass}>
                                     {Array.from(new Set(["100 كجم","250 كجم","320 كجم","450 كجم","630 كجم","800 كجم","1000 كجم","1275 كجم","1600 كجم","2000 كجم","2500 كجم","3000 كجم", currentWarranty.capacity])).filter(Boolean).map(option => (
                                         <option key={option} value={option}>{language === 'en'
                                             ? option.replace(/مصعد .+?\(([^)]+)\)/, '$1').replace('كجم', 'kg').replace('وقفات', 'stops')
@@ -389,16 +399,16 @@ export const WarrantyModule: React.FC = () => {
                                     ))}
                                 </select>
                             </label>
-                            <label htmlFor="warranty-elevator-count" className="block text-xs">{ui('عدد المصاعد', 'Number of elevators')}
+                            <label htmlFor="warranty-elevator-count" className={voucherLabelClass}>{ui('عدد المصاعد', 'Number of elevators')}
                                 <input id="warranty-elevator-count" readOnly={readOnly} type="number" min={1} step={1}
                                     value={currentWarranty.elevatorCount ?? 1}
                                     onChange={event => setCurrentWarranty({ ...currentWarranty, elevatorCount: Number(event.target.value) })}
-                                    className="w-full p-2 border rounded text-xs" />
+                                    className={voucherInputClass} />
                             </label>
-                            <label htmlFor="warranty-select-stops" className="block text-xs">{ui('عدد الوقفات', 'Stops')}
+                            <label htmlFor="warranty-select-stops" className={voucherLabelClass}>{ui('عدد الوقفات', 'Stops')}
                                 <select id="warranty-select-stops" disabled={readOnly} value={currentWarranty.stops}
                                     onChange={event => setCurrentWarranty({ ...currentWarranty, stops: event.target.value })}
-                                    className="w-full p-2 border rounded text-xs">
+                                    className={voucherInputClass}>
                                     {Array.from(new Set(["2 وقفات","3 وقفات","4 وقفات","5 وقفات","6 وقفات","7 وقفات","8 وقفات","9 وقفات","10 وقفات","11 وقفات","12 وقفات","13 وقفات","14 وقفات","15 وقفات","16 وقفات","17 وقفات","18 وقفات","19 وقفات","20 وقفات","21 وقفات","22 وقفات","23 وقفات","24 وقفات","25 وقفات","26 وقفات","27 وقفات","28 وقفات","29 وقفات","30 وقفات","31 وقفات","32 وقفات","33 وقفات","34 وقفات","35 وقفات","36 وقفات","37 وقفات","38 وقفات","39 وقفات","40 وقفات","41 وقفات","42 وقفات","43 وقفات","44 وقفات","45 وقفات","46 وقفات","47 وقفات","48 وقفات","49 وقفات","50 وقفات","51 وقفات", currentWarranty.stops])).filter(Boolean).map(option => (
                                         <option key={option} value={option}>{language === 'en'
                                             ? option.replace(/مصعد .+?\(([^)]+)\)/, '$1').replace('كجم', 'kg').replace('وقفات', 'stops')
@@ -410,50 +420,50 @@ export const WarrantyModule: React.FC = () => {
                     </div>
 
                     <div className="space-y-2">
-                        <h3 className="font-bold text-xs text-jilco-800 flex items-center gap-1.5 uppercase tracking-wide"><Calendar size={12} /> {ui('فترة متابعة الشهادة', 'Certificate tracking period')}</h3>
-                        <div className="grid grid-cols-2 gap-1.5">
+                        <h3 className="flex items-center gap-1.5 text-xs font-black text-[#1b2b5b]"><Calendar size={12} /> {ui('فترة متابعة الشهادة', 'Certificate tracking period')}</h3>
+                        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2">
                             <div>
-                                <label className="text-[10px] text-gray-500 block mb-0.5">{ui('المدة (سنوات)', 'Duration (years)')}</label>
-                                <select disabled={readOnly} title="Warranty Period" value={currentWarranty.periodYears} onChange={handlePeriodChange} className="w-full p-2 border rounded text-xs">
+                                <label className="text-[10px] text-slate-500 block mb-0.5">{ui('المدة (سنوات)', 'Duration (years)')}</label>
+                                <select disabled={readOnly} title="Warranty Period" value={currentWarranty.periodYears} onChange={handlePeriodChange} className={voucherInputClass}>
                                     {Array.from({ length: 10 }, (_, i) => i + 1).map(n => <option key={n} value={n}>{n} سنة</option>)}
                                 </select>
                             </div>
                             <div>
-                                <label className="text-[10px] text-gray-500 block mb-0.5">{ui('بداية الضمان', 'Start date')}</label>
-                                <input readOnly={readOnly} title="Start Date" type="date" value={currentWarranty.warrantyStartDate} onChange={e => setCurrentWarranty({ ...currentWarranty, warrantyStartDate: e.target.value, warrantyEndDate: warrantyEnd(e.target.value, currentWarranty.periodYears) })} className="w-full p-2 border rounded text-xs" />
+                                <label className="text-[10px] text-slate-500 block mb-0.5">{ui('بداية الضمان', 'Start date')}</label>
+                                <input readOnly={readOnly} title="Start Date" type="date" value={currentWarranty.warrantyStartDate} onChange={e => setCurrentWarranty({ ...currentWarranty, warrantyStartDate: e.target.value, warrantyEndDate: warrantyEnd(e.target.value, currentWarranty.periodYears) })} className={voucherInputClass} />
                             </div>
                             <div className="col-span-2">
-                                <label className="text-[10px] text-gray-500 block mb-0.5">{ui('نهاية متابعة الشهادة', 'Certificate tracking end')}</label>
-                                <input readOnly={readOnly} title="End Date" type="date" value={currentWarranty.warrantyEndDate} onChange={e => setCurrentWarranty({ ...currentWarranty, warrantyEndDate: e.target.value })} className="w-full p-2 border rounded text-xs bg-gray-50" />
+                                <label className="text-[10px] text-slate-500 block mb-0.5">{ui('نهاية متابعة الشهادة', 'Certificate tracking end')}</label>
+                                <input readOnly={readOnly} title="End Date" type="date" value={currentWarranty.warrantyEndDate} onChange={e => setCurrentWarranty({ ...currentWarranty, warrantyEndDate: e.target.value })} className={voucherInputClass} />
                             </div>
                         </div>
                     </div>
 
-                    <p className="text-xs text-gray-600">{ui('تاريخ نهاية المتابعة يحدد حالة الشهادة والتنبيهات. مدد التغطية أدناه مستقلة.', 'The tracking end date controls archive status and reminders. Coverage durations below are independent.')}</p>
+                    <p className="rounded border border-slate-300 bg-slate-50 px-2.5 py-1.5 text-xs font-bold text-slate-600">{ui('تاريخ نهاية المتابعة يحدد حالة الشهادة والتنبيهات. مدد التغطية أدناه مستقلة.', 'The tracking end date controls archive status and reminders. Coverage durations below are independent.')}</p>
                     <fieldset disabled={readOnly}>
                         {([
                             ['maintenanceYears', 'الصيانة', 'Maintenance'],
                             ['machineYears', 'الماكينة', 'Machine'],
                             ['installationYears', 'التركيبات', 'Installation']
                         ] as const).map(([key, ar, en]) => (
-                            <label key={key} className="block text-xs mb-2">
+                            <label key={key} className={`${voucherLabelClass} mb-2`}>
                                 {ui(ar, en)} — {ui('سنوات التغطية', 'coverage years')}
-                                <input type="number" min={1} max={30} step={1} className="w-full border rounded p-2"
+                                <input type="number" min={1} max={30} step={1} className={voucherInputClass}
                                     value={currentWarranty[key] ?? currentWarranty.periodYears}
                                     onChange={event => setCurrentWarranty({ ...currentWarranty, [key]: Number(event.target.value) })} />
-                                <span className="block text-gray-500">{currentWarranty.warrantyStartDate} — {warrantyEnd(currentWarranty.warrantyStartDate, currentWarranty[key] ?? currentWarranty.periodYears)}</span>
+                                <span className="block text-slate-500">{currentWarranty.warrantyStartDate} — {warrantyEnd(currentWarranty.warrantyStartDate, currentWarranty[key] ?? currentWarranty.periodYears)}</span>
                             </label>
                         ))}
                     </fieldset>
                     <div>
-                        <label className="text-[10px] font-bold text-gray-700 block mb-1">{ui('الشروط والأحكام', 'Terms and conditions')}</label>
-                        <textarea readOnly={readOnly} title="Terms" value={currentWarranty.notes} onChange={e => setCurrentWarranty({ ...currentWarranty, notes: e.target.value })} className="w-full p-2 border rounded text-xs h-20 resize-none leading-relaxed" />
+                        <label className={voucherLabelClass}>{ui('الشروط والأحكام', 'Terms and conditions')}</label>
+                        <textarea readOnly={readOnly} title="Terms" value={currentWarranty.notes} onChange={e => setCurrentWarranty({ ...currentWarranty, notes: e.target.value })} className={`${voucherInputClass} h-24 resize-none leading-relaxed`} />
                     </div>
                 </fieldset>
             </div>
 
             {/* Certificate Preview - screen wrapper (hidden during print) */}
-            <div ref={previewRef} className={`${mobilePanel === 'preview' ? 'block' : 'hidden'} lg:block min-h-0 min-w-0 flex-1 bg-gray-300 overflow-auto p-2 lg:p-6 print:hidden`}>
+            <div ref={previewRef} className={`${mobilePanel === 'preview' ? 'block' : 'hidden'} no-print min-h-0 min-w-0 flex-1 overflow-auto bg-[#eef1f3] p-2 pb-20 sm:pb-2 lg:block lg:p-4`}>
                 {/* On-screen preview: scaled-down A4 visual */}
                 <div style={{ zoom: actualSize ? 1 : previewScale, width: '210mm', margin: '0 auto' }}>
                 <CertificateContent
@@ -465,10 +475,16 @@ export const WarrantyModule: React.FC = () => {
             </div>
             </div>
 
+            <nav aria-label={ui('تنقل محرر الشهادة', 'Certificate editor navigation')} className="no-print fixed inset-x-0 bottom-0 z-30 flex bg-[#1b2b5b] sm:hidden">
+                <button type="button" onClick={() => setMobilePanel('edit')} className={`flex-1 px-1 py-3 text-xs font-extrabold ${mobilePanel === 'edit' ? 'bg-[#087474]/40 text-white' : 'text-[#d7e0f2]'}`}>{ui('تحرير', 'Edit')}</button>
+                <button type="button" onClick={() => setMobilePanel('preview')} className={`flex-1 px-1 py-3 text-xs font-extrabold ${mobilePanel === 'preview' ? 'bg-[#087474]/40 text-white' : 'text-[#d7e0f2]'}`}>{ui('معاينة', 'Preview')}</button>
+                {!readOnly && <button type="button" disabled={saving} onClick={handleSave} className="flex-1 px-1 py-3 text-xs font-extrabold text-[#d7e0f2] disabled:opacity-50">{saving ? ui('جارٍ الحفظ…', 'Saving…') : ui('حفظ', 'Save')}</button>}
+                <button type="button" disabled={isDirty || saving} onClick={() => window.print()} className="flex-1 px-1 py-3 text-xs font-extrabold text-[#d7e0f2] disabled:opacity-40">{ui('طباعة', 'Print')}</button>
+            </nav>
             {/* Hidden actual print target - shown ONLY during print via CSS */}
             <CertificateContent
                 currentWarranty={currentWarranty}
-                config={config}
+                config={config || INITIAL_CONFIG}
                 isPreview={false}
             />
         </div>
@@ -502,13 +518,13 @@ const CertificateContent: React.FC<{
     };
 
     return (
-        <div dir="rtl" className={wrapperClass} style={wrapperStyle}>
+        <div dir="rtl" className={wrapperClass} style={{ ...wrapperStyle, fontFamily: "'Tajawal','Noto Kufi Arabic',system-ui,sans-serif" }}>
             {/* ═══ OUTER GOLD BORDER FRAME (absolute, inside edge 5mm) ═══ */}
             <div className="warranty-decoration" style={{
                 position: 'absolute',
                 inset: '6mm',
-                border: '2px solid #d97706',
-                outline: '1px solid #f59e0b',
+                border: '2px solid #087474',
+                outline: '1px solid #087474',
                 outlineOffset: '3px',
                 borderRadius: '1px',
                 pointerEvents: 'none',
@@ -523,10 +539,10 @@ const CertificateContent: React.FC<{
                     [h]: '4mm',
                     width: '10mm',
                     height: '10mm',
-                    borderTop: v === 'top' ? '3px solid #b45309' : 'none',
-                    borderBottom: v === 'bottom' ? '3px solid #b45309' : 'none',
-                    borderRight: h === 'right' ? '3px solid #b45309' : 'none',
-                    borderLeft: h === 'left' ? '3px solid #b45309' : 'none',
+                    borderTop: v === 'top' ? '3px solid #065f5b' : 'none',
+                    borderBottom: v === 'bottom' ? '3px solid #065f5b' : 'none',
+                    borderRight: h === 'right' ? '3px solid #065f5b' : 'none',
+                    borderLeft: h === 'left' ? '3px solid #065f5b' : 'none',
                     zIndex: 31,
                 }} />
             ))}
@@ -542,120 +558,120 @@ const CertificateContent: React.FC<{
             }}>
 
                 {/* ── HEADER ── */}
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '2px solid #0c4a6e', paddingBottom: '3mm' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '2px solid #1b2b5b', paddingBottom: '3mm' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '3mm' }}>
                         {config.logo
                             ? <img src={config.logo} alt="Logo" style={{ height: '13mm', objectFit: 'contain' }} />
-                            : <div style={{ width: '13mm', height: '13mm', background: '#0c4a6e', borderRadius: '3px', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'white', fontWeight: 900, fontSize: '6mm', fontStyle: 'italic' }}>J</div>
+                            : <div style={{ width: '13mm', height: '13mm', background: '#1b2b5b', borderRadius: '3px', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'white', fontWeight: 900, fontSize: '6mm', fontStyle: 'italic' }}>J</div>
                         }
                         <div>
-                            <p style={{ fontWeight: 900, color: '#0c4a6e', fontSize: '4.5mm', lineHeight: 1.2 }}>{config.headerTitle}</p>
-                            <p style={{ color: '#6b7280', fontSize: '2.8mm' }}>{config.headerSubtitle || 'Jilco Elevators Co.'}</p>
+                            <p style={{ fontWeight: 900, color: '#1b2b5b', fontSize: '4.5mm', lineHeight: 1.2 }}>{config.headerTitle}</p>
+                            <p style={{ color: '#6b7280', fontSize: '2.8mm' }}>{config.headerSubtitle || 'JEELCO Elevators'}</p>
                             {config.contactPhone && <p style={{ color: '#9ca3af', fontSize: '2.5mm' }} dir="ltr">{config.contactPhone}</p>}
                         </div>
                     </div>
                     <div style={{ textAlign: 'center' }}>
-                        <h1 style={{ fontWeight: 900, color: '#0c4a6e', fontSize: '8mm', letterSpacing: '1px', margin: 0 }}>شهادة ضمان</h1>
-                        <p style={{ color: '#d97706', fontSize: '2.5mm', fontWeight: 700, letterSpacing: '2px', textTransform: 'uppercase', margin: '1mm 0 0' }}>Warranty Certificate</p>
+                        <h1 style={{ fontWeight: 900, color: '#1b2b5b', fontSize: '8mm', letterSpacing: '1px', margin: 0 }}>شهادة ضمان</h1>
+                        <p style={{ color: '#087474', fontSize: '2.5mm', fontWeight: 700, letterSpacing: '2px', textTransform: 'uppercase', margin: '1mm 0 0' }}>Warranty Certificate</p>
                         <p style={{ color: '#9ca3af', fontSize: '2.5mm', fontFamily: 'monospace', margin: '1mm 0 0' }}>رقم: {currentWarranty.certificateNumber}</p>
                         <p style={{ color: '#9ca3af', fontSize: '2.5mm', fontFamily: 'monospace', margin: '0.5mm 0 0' }}>{currentWarranty.date}</p>
                     </div>
                 </div>
 
                 {/* ── INTRO BOX ── */}
-                <div style={{ background: '#eff6ff', border: '1px solid #bfdbfe', borderRadius: '3px', padding: '4mm 6mm', textAlign: 'center' }}>
+                <div style={{ background: '#eef6f6', border: '1px solid #bcdcdc', borderRadius: '3px', padding: '4mm 6mm', textAlign: 'center' }}>
                     <p style={{ color: '#374151', fontSize: '3.5mm', margin: 0 }}>
-                        تشهد شركة <strong style={{ color: '#0c4a6e' }}>{config.headerTitle}</strong> بأن العميل الكريم:
+                        تشهد شركة <strong style={{ color: '#1b2b5b' }}>{config.headerTitle}</strong> بأن العميل الكريم:
                     </p>
-                    <p style={{ fontWeight: 900, color: '#0c4a6e', fontSize: '6mm', borderBottom: '1px dotted #9ca3af', display: 'inline-block', padding: '0 8mm', margin: '2mm 0 1mm' }}>
+                    <p style={{ fontWeight: 900, color: '#1b2b5b', fontSize: '6mm', borderBottom: '1px dotted #9ca3af', display: 'inline-block', padding: '0 8mm', margin: '2mm 0 1mm' }}>
                         {currentWarranty.customerName || '..........................................'}
                     </p>
                     <p style={{ color: '#4b5563', fontSize: '3mm', margin: 0 }}>
                         يتمتع بضمان شامل للمصعد المُركَّب في:&nbsp;
-                        <strong style={{ color: '#1e40af' }}>{currentWarranty.projectName}{currentWarranty.location ? ` - ${currentWarranty.location}` : ''}</strong>
+                        <strong style={{ color: '#065f5b' }}>{currentWarranty.projectName}{currentWarranty.location ? ` - ${currentWarranty.location}` : ''}</strong>
                     </p>
                 </div>
 
                 {/* ── TECHNICAL DETAILS ── */}
                 <div>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '2mm', marginBottom: '2mm' }}>
-                        <div style={{ flex: 1, height: '0.5px', background: '#f59e0b' }} />
-                        <span style={{ fontSize: '2.3mm', fontWeight: 900, color: '#d97706', letterSpacing: '1.5px', textTransform: 'uppercase' }}>بيانات المصعد الفنية</span>
-                        <div style={{ flex: 1, height: '0.5px', background: '#f59e0b' }} />
+                        <div style={{ flex: 1, height: '0.5px', background: '#087474' }} />
+                        <span style={{ fontSize: '2.3mm', fontWeight: 900, color: '#087474', letterSpacing: '1.5px', textTransform: 'uppercase' }}>بيانات المصعد الفنية</span>
+                        <div style={{ flex: 1, height: '0.5px', background: '#087474' }} />
                     </div>
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5,minmax(0,1fr))', gap: '2mm' }}>
                         {[
                             { label: 'نوع المصعد', value: currentWarranty.elevatorType },
                             { label: 'عدد المصاعد', value: currentWarranty.elevatorCount ?? 1 },
-                            { label: 'رقم الماكينة', value: currentWarranty.machineNumber || 'N/A' },
+                            { label: 'رقم الماكينة', value: currentWarranty.machineNumber || '—' },
                             { label: 'الحمولة', value: currentWarranty.capacity },
                             { label: 'عدد الوقفات', value: currentWarranty.stops },
                         ].map(({ label, value }) => (
                             <div key={label} style={{ background: '#f9fafb', border: '1px solid #e5e7eb', borderRadius: '2px', padding: '2mm', textAlign: 'center' }}>
                                 <p style={{ fontSize: '2.2mm', color: '#6b7280', margin: '0 0 1mm' }}>{label}</p>
-                                <p style={{ fontWeight: 900, color: '#0c4a6e', fontSize: '3mm', margin: 0, overflowWrap: 'anywhere' }}>{value}</p>
+                                <p style={{ fontWeight: 900, color: '#1b2b5b', fontSize: '3mm', margin: 0, overflowWrap: 'anywhere' }}>{value}</p>
                             </div>
                         ))}
                     </div>
                 </div>
 
                 {/* ── WARRANTY PERIODS & COVERAGE ── */}
-                <div style={{ background: '#fffbeb', border: '1px solid #fde68a', borderRadius: '3px', padding: '3mm 6mm' }}>
+                <div style={{ background: '#eef6f6', border: '1px solid #bcdcdc', borderRadius: '3px', padding: '3mm 6mm' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '2mm', marginBottom: '2mm' }}>
-                        <div style={{ flex: 1, height: '0.5px', background: '#fcd34d' }} />
-                        <span style={{ fontSize: '2.3mm', fontWeight: 900, color: '#92400e', letterSpacing: '1.5px', textTransform: 'uppercase' }}>تفاصيل وفترات الضمان</span>
-                        <div style={{ flex: 1, height: '0.5px', background: '#fcd34d' }} />
+                        <div style={{ flex: 1, height: '0.5px', background: '#087474' }} />
+                        <span style={{ fontSize: '2.3mm', fontWeight: 900, color: '#065f5b', letterSpacing: '1.5px', textTransform: 'uppercase' }}>تفاصيل وفترات الضمان</span>
+                        <div style={{ flex: 1, height: '0.5px', background: '#087474' }} />
                     </div>
                     
                     <div style={{ display: 'flex', justifySelf: 'center', alignSelf: 'center', gap: '4mm', marginBottom: '2mm', margin: '0 auto', width: 'max-content' }}>
-                        <div style={{ background: 'white', padding: '1mm 3mm', border: '1px solid #fde68a', borderRadius: '3px', fontSize: '2.5mm' }}>
+                        <div style={{ background: 'white', padding: '1mm 3mm', border: '1px solid #bcdcdc', borderRadius: '3px', fontSize: '2.5mm' }}>
                             <span style={{ color: '#6b7280' }}>تاريخ بداية الضمان: </span>
-                            <span style={{ fontWeight: 900, color: '#0c4a6e', fontFamily: 'monospace' }}>{currentWarranty.warrantyStartDate}</span>
+                            <span style={{ fontWeight: 900, color: '#1b2b5b', fontFamily: 'monospace' }}>{currentWarranty.warrantyStartDate}</span>
                         </div>
                     </div>
 
                     <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'center', backgroundColor: 'white', fontSize: '2.5mm' }}>
                         <thead>
-                            <tr style={{ backgroundColor: '#fef3c7', color: '#92400e', fontWeight: 'bold' }}>
-                                <th style={{ border: '1px solid #fde68a', padding: '1.5mm' }}>نوع التغطية والضمان</th>
-                                <th style={{ border: '1px solid #fde68a', padding: '1.5mm' }}>مدة الضمان</th>
+                            <tr style={{ backgroundColor: '#eef6f6', color: '#065f5b', fontWeight: 'bold' }}>
+                                <th style={{ border: '1px solid #bcdcdc', padding: '1.5mm' }}>نوع التغطية والضمان</th>
+                                <th style={{ border: '1px solid #bcdcdc', padding: '1.5mm' }}>مدة الضمان</th>
                             </tr>
                         </thead>
                         <tbody style={{ color: '#374151', fontWeight: 700 }}>
                             <tr>
-                                <td style={{ border: '1px solid #fde68a', padding: '1.5mm' }}>صيانة دورية</td>
-                                <td style={{ border: '1px solid #fde68a', padding: '1.5mm', color: '#0c4a6e' }}>{currentWarranty.maintenanceYears ?? currentWarranty.periodYears} سنة — {currentWarranty.warrantyStartDate} إلى {warrantyEnd(currentWarranty.warrantyStartDate, currentWarranty.maintenanceYears ?? currentWarranty.periodYears)}</td>
+                                <td style={{ border: '1px solid #bcdcdc', padding: '1.5mm' }}>صيانة دورية</td>
+                                <td style={{ border: '1px solid #bcdcdc', padding: '1.5mm', color: '#1b2b5b' }}>{currentWarranty.maintenanceYears ?? currentWarranty.periodYears} سنة — {currentWarranty.warrantyStartDate} إلى {warrantyEnd(currentWarranty.warrantyStartDate, currentWarranty.maintenanceYears ?? currentWarranty.periodYears)}</td>
                             </tr>
                             <tr>
-                                <td style={{ border: '1px solid #fde68a', padding: '1.5mm' }}>ضمان الماكينة</td>
-                                <td style={{ border: '1px solid #fde68a', padding: '1.5mm', color: '#0c4a6e' }}>{currentWarranty.machineYears ?? currentWarranty.periodYears} سنة — {currentWarranty.warrantyStartDate} إلى {warrantyEnd(currentWarranty.warrantyStartDate, currentWarranty.machineYears ?? currentWarranty.periodYears)}</td>
+                                <td style={{ border: '1px solid #bcdcdc', padding: '1.5mm' }}>ضمان الماكينة</td>
+                                <td style={{ border: '1px solid #bcdcdc', padding: '1.5mm', color: '#1b2b5b' }}>{currentWarranty.machineYears ?? currentWarranty.periodYears} سنة — {currentWarranty.warrantyStartDate} إلى {warrantyEnd(currentWarranty.warrantyStartDate, currentWarranty.machineYears ?? currentWarranty.periodYears)}</td>
                             </tr>
                             <tr>
-                                <td style={{ border: '1px solid #fde68a', padding: '1.5mm' }}>ضمان التركيبات</td>
-                                <td style={{ border: '1px solid #fde68a', padding: '1.5mm', color: '#0c4a6e' }}>{currentWarranty.installationYears ?? currentWarranty.periodYears} سنة — {currentWarranty.warrantyStartDate} إلى {warrantyEnd(currentWarranty.warrantyStartDate, currentWarranty.installationYears ?? currentWarranty.periodYears)}</td>
+                                <td style={{ border: '1px solid #bcdcdc', padding: '1.5mm' }}>ضمان التركيبات</td>
+                                <td style={{ border: '1px solid #bcdcdc', padding: '1.5mm', color: '#1b2b5b' }}>{currentWarranty.installationYears ?? currentWarranty.periodYears} سنة — {currentWarranty.warrantyStartDate} إلى {warrantyEnd(currentWarranty.warrantyStartDate, currentWarranty.installationYears ?? currentWarranty.periodYears)}</td>
                             </tr>
                         </tbody>
                     </table>
                 </div>
-                {/* <div style={{ background: '#fffbeb', border: '1px solid #fde68a', borderRadius: '3px', padding: '3mm 6mm' }}>
+                {/* <div style={{ background: '#eef6f6', border: '1px solid #bcdcdc', borderRadius: '3px', padding: '3mm 6mm' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '2mm', marginBottom: '2mm' }}>
-                        <div style={{ flex: 1, height: '0.5px', background: '#fcd34d' }} />
-                        <span style={{ fontSize: '2.3mm', fontWeight: 900, color: '#92400e', letterSpacing: '1.5px', textTransform: 'uppercase' }}>فترة الضمان</span>
-                        <div style={{ flex: 1, height: '0.5px', background: '#fcd34d' }} />
+                        <div style={{ flex: 1, height: '0.5px', background: '#087474' }} />
+                        <span style={{ fontSize: '2.3mm', fontWeight: 900, color: '#065f5b', letterSpacing: '1.5px', textTransform: 'uppercase' }}>فترة الضمان</span>
+                        <div style={{ flex: 1, height: '0.5px', background: '#087474' }} />
                     </div>
                     <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '8mm' }}>
                         <div style={{ textAlign: 'center' }}>
                             <p style={{ fontSize: '2.5mm', color: '#6b7280', margin: '0 0 1mm' }}>من تاريخ</p>
-                            <p style={{ fontWeight: 900, color: '#0c4a6e', fontSize: '4mm', fontFamily: 'monospace', margin: 0 }}>{currentWarranty.warrantyStartDate}</p>
+                            <p style={{ fontWeight: 900, color: '#1b2b5b', fontSize: '4mm', fontFamily: 'monospace', margin: 0 }}>{currentWarranty.warrantyStartDate}</p>
                         </div>
                         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '1mm' }}>
-                            <div style={{ width: '15mm', height: '0.5px', background: '#f59e0b' }} />
-                            <span style={{ fontSize: '2.8mm', fontWeight: 900, color: '#92400e', background: 'white', padding: '0.5mm 2mm', border: '1px solid #fde68a', borderRadius: '99px' }}>{currentWarranty.periodYears} سنة</span>
-                            <div style={{ width: '15mm', height: '0.5px', background: '#f59e0b' }} />
+                            <div style={{ width: '15mm', height: '0.5px', background: '#087474' }} />
+                            <span style={{ fontSize: '2.8mm', fontWeight: 900, color: '#065f5b', background: 'white', padding: '0.5mm 2mm', border: '1px solid #bcdcdc', borderRadius: '99px' }}>{currentWarranty.periodYears} سنة</span>
+                            <div style={{ width: '15mm', height: '0.5px', background: '#087474' }} />
                         </div>
                         <div style={{ textAlign: 'center' }}>
                             <p style={{ fontSize: '2.5mm', color: '#6b7280', margin: '0 0 1mm' }}>إلى تاريخ</p>
-                            <p style={{ fontWeight: 900, color: '#0c4a6e', fontSize: '4mm', fontFamily: 'monospace', margin: 0 }}>{currentWarranty.warrantyEndDate}</p>
+                            <p style={{ fontWeight: 900, color: '#1b2b5b', fontSize: '4mm', fontFamily: 'monospace', margin: 0 }}>{currentWarranty.warrantyEndDate}</p>
                         </div>
                     </div>
                 </div> */}
@@ -680,7 +696,7 @@ const CertificateContent: React.FC<{
                     <div style={{ textAlign: 'center', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center' }}>
                         {config.stamp
                             ? <img src={config.stamp} alt="Stamp" style={{ height: '35mm', objectFit: 'contain', opacity: 0.9, transform: 'rotate(-5deg)', mixBlendMode: 'multiply' }} />
-                            : <div style={{ width: '35mm', height: '35mm', border: '1.5px dashed #d1d5db', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#9ca3af', fontSize: '4mm' }}>الختم</div>
+                            : null
                         }
                     </div>
                     <div style={{ textAlign: 'center' }}>
@@ -693,7 +709,7 @@ const CertificateContent: React.FC<{
 
             {/* ── FOOTER BAR ── */}
             <div style={{
-                background: '#0c4a6e',
+                background: '#1b2b5b',
                 color: 'white',
                 display: 'flex',
                 justifyContent: 'space-between',
@@ -702,8 +718,8 @@ const CertificateContent: React.FC<{
                 flexShrink: 0,
                 marginTop: '3mm',
             }}>
-                <span>www.jilco.com.sa</span>
-                <span dir="ltr">{config.contactPhone} | {config.contactEmail}</span>
+                <span dir="ltr">{config.website || ''}</span>
+                <span dir="ltr">{[config.contactPhone, config.contactEmail].filter(Boolean).join(' | ')}</span>
             </div>
         </div>
     );

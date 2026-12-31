@@ -1,9 +1,28 @@
 
 import React, { useState, useEffect, useMemo } from 'react';
-import { Activity, Search, Filter, Trash2, Calendar, User, Clock, FileText } from 'lucide-react';
-import { UserLog } from '../types';
+import { Activity, Search, Trash2, RefreshCw, Printer, ArrowLeft } from 'lucide-react';
+import { UserLog, UserRole } from '../types';
 import { loggerService } from '../services/loggerService';
 import { useAuth } from '../contexts/AuthContext';
+import { ShareButton } from './ShareButton';
+import {
+  voucherFontStyle, voucherInputClass, voucherLabelClass, voucherSectionClass,
+  voucherSectionTitleClass, voucherBtnClass, voucherBtnPrimaryClass, voucherBtnNavyClass,
+  voucherThClass, voucherTdClass, VoucherStats, VoucherBadge,
+} from './VoucherPrint.tsx';
+
+const ROLE_LABELS: Record<UserRole, string> = {
+  admin: 'مدير النظام',
+  manager: 'مدير',
+  accountant: 'محاسب',
+  sales: 'مبيعات',
+  technician: 'فني / مشاريع',
+};
+
+/* Never surface secrets that may have been written into a log line. */
+const redactSecrets = (value: string) => (value || '')
+  .replace(/(كلمة المرور|كلمه المرور|password|passwd|token|secret|api[_-]?key|otp|رمز التحقق|رمز الدخول)(\s*[:=]?\s*)\S+/gi, '$1$2••••••')
+  .replace(/\b(?:sk|pk|sbp|ghp|github_pat)_[A-Za-z0-9_-]{8,}\b/g, '••••••');
 
 export const ActivityLogModule: React.FC = () => {
   const { currentUser, isAdmin } = useAuth();
@@ -11,15 +30,12 @@ export const ActivityLogModule: React.FC = () => {
   const [searchTerm, setSearchTerm] = useState('');
   const [filterUser, setFilterUser] = useState('all');
   const [filterModule, setFilterModule] = useState('all');
+  const [fromDate, setFromDate] = useState('');
+  const [toDate, setToDate] = useState('');
+  const [printView, setPrintView] = useState(false);
 
-  useEffect(() => {
-    loadLogs();
-  }, []);
-
-  const loadLogs = () => {
-    const data = loggerService.getLogs();
-    setLogs(data);
-  };
+  const loadLogs = () => setLogs(loggerService.getLogs());
+  useEffect(loadLogs, []);
 
   const handleClearLogs = () => {
     if (window.confirm('هل أنت متأكد من مسح جميع سجلات النشاط؟ لا يمكن التراجع عن هذا الإجراء.')) {
@@ -28,136 +44,185 @@ export const ActivityLogModule: React.FC = () => {
     }
   };
 
-  // Extract unique users and modules for filters
-  const uniqueUsers = useMemo(() => Array.from(new Set(logs.map(l => l.userName))), [logs]);
-  const uniqueModules = useMemo(() => Array.from(new Set(logs.map(l => l.module))), [logs]);
+  const uniqueUsers = useMemo(() => Array.from(new Set(logs.map(l => l.userName).filter(Boolean))), [logs]);
+  const uniqueModules = useMemo(() => Array.from(new Set(logs.map(l => l.module).filter(Boolean))), [logs]);
 
-  const filteredLogs = logs.filter(log => {
-    const matchesSearch = 
-      log.action.includes(searchTerm) || 
-      log.details.includes(searchTerm) ||
-      log.userName.includes(searchTerm);
-    
-    const matchesUser = filterUser === 'all' || log.userName === filterUser;
-    const matchesModule = filterModule === 'all' || log.module === filterModule;
+  const filteredLogs = useMemo(() => [...logs]
+    .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime())
+    .filter(log => {
+      const day = (log.timestamp || '').slice(0, 10);
+      const matchesSearch = !searchTerm
+        || log.action.includes(searchTerm)
+        || log.details.includes(searchTerm)
+        || log.userName.includes(searchTerm)
+        || log.module.includes(searchTerm);
+      return matchesSearch
+        && (filterUser === 'all' || log.userName === filterUser)
+        && (filterModule === 'all' || log.module === filterModule)
+        && (!fromDate || day >= fromDate)
+        && (!toDate || day <= toDate);
+    }), [logs, searchTerm, filterUser, filterModule, fromDate, toDate]);
 
-    return matchesSearch && matchesUser && matchesModule;
-  });
+  const today = new Date().toISOString().slice(0, 10);
+  const stats = [
+    { label: 'إجمالي السجلات', value: String(logs.length), tone: 'navy' as const },
+    { label: 'نشاط اليوم', value: String(logs.filter(l => (l.timestamp || '').slice(0, 10) === today).length), tone: 'teal' as const },
+    { label: 'مستخدمون ظاهرون في السجل', value: String(uniqueUsers.length) },
+    { label: 'أقسام ظاهرون في السجل', value: String(uniqueModules.length) },
+  ];
+
+  const clearFilters = () => {
+    setSearchTerm(''); setFilterUser('all'); setFilterModule('all'); setFromDate(''); setToDate('');
+  };
+  const hasFilters = Boolean(searchTerm || filterUser !== 'all' || filterModule !== 'all' || fromDate || toDate);
+
+  const logTable = (rows: UserLog[]) => (
+    <div className="overflow-x-auto">
+      <table className="w-full min-w-[820px] border-collapse text-right">
+        <thead>
+          <tr>
+            <th className={voucherThClass}>المستخدم</th>
+            <th className={voucherThClass}>القسم / الإجراء</th>
+            <th className={voucherThClass}>التفاصيل</th>
+            <th className={voucherThClass}>التوقيت</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map(log => (
+            <tr key={log.id} className="hover:bg-[#f4f8f8]">
+              <td className={`${voucherTdClass} print:whitespace-normal`}>
+                <div className="flex items-center gap-2">
+                  <span className="grid h-[30px] w-[30px] shrink-0 place-items-center rounded-full bg-[#087474] font-black text-white">{(log.userName || '؟').charAt(0)}</span>
+                  <span>
+                    <b className="block text-slate-900">{log.userName || '—'}</b>
+                    <small className="font-bold text-slate-500">{ROLE_LABELS[log.userRole] || log.userRole || '—'}</small>
+                  </span>
+                </div>
+              </td>
+              <td className={`${voucherTdClass} print:whitespace-normal`}>
+                <b className="block text-[#1b2b5b]">{redactSecrets(log.action)}</b>
+                <VoucherBadge tone="neutral">{log.module || '—'}</VoucherBadge>
+              </td>
+              <td className={`${voucherTdClass} min-w-[220px] whitespace-normal break-words font-bold text-slate-600`}>{redactSecrets(log.details) || '—'}</td>
+              <td className={`${voucherTdClass} tabular-nums text-slate-500`} dir="ltr">
+                {new Date(log.timestamp).toLocaleDateString('en-GB')}
+                <span className="block">{new Date(log.timestamp).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })}</span>
+              </td>
+            </tr>
+          ))}
+          {rows.length === 0 && (
+            <tr><td colSpan={4} className="p-10 text-center font-bold text-slate-400">لا توجد سجلات مطابقة.</td></tr>
+          )}
+        </tbody>
+      </table>
+    </div>
+  );
+
+  if (printView) {
+    return (
+      <div dir="rtl" style={voucherFontStyle} className="flex-1 overflow-auto bg-[#eef1f3] text-[13px] text-[#14202e] print:overflow-visible print:bg-white">
+        <header className="no-print sticky top-0 z-20 flex flex-wrap items-center gap-2 border-b border-slate-300 bg-white px-3 py-2">
+          <h1 className="m-0 text-[15px] font-black text-[#1b2b5b]">طباعة سجل النشاط</h1>
+          <span className="flex-1" />
+          <button title="رجوع لسجل النشاط" onClick={() => setPrintView(false)} className={voucherBtnClass}><ArrowLeft size={15} /> رجوع</button>
+          <button title="طباعة سجل النشاط" onClick={() => window.print()} disabled={filteredLogs.length === 0} className={voucherBtnClass}><Printer size={15} /> طباعة</button>
+          <ShareButton disabled={filteredLogs.length === 0} disabledTitle="لا توجد سجلات للطباعة" elementId="printable-area" fileName="سجل_النشاط" documentTitle="سجل نشاط المستخدمين" className="[&>button]:min-h-10 sm:[&>button]:min-h-8 [&>button]:justify-center [&>button]:rounded" />
+        </header>
+        <div className="mx-auto grid max-w-[1100px] gap-3 p-3">
+          <div id="printable-area" lang="ar" dir="rtl" style={voucherFontStyle} className="jf-print-doc relative mx-auto w-full max-w-[980px] rounded-md border border-slate-400 bg-white p-3.5 text-[#14202e] print:max-w-none print:border-0 print:p-0">
+            <header className="flex items-center justify-between gap-4 rounded border-b-[3px] border-[#087474] bg-[#1b2b5b] px-3.5 py-2.5 text-white">
+              <div>
+                <b className="text-[17px] font-black">جيلكو للمصاعد</b>
+                <div className="text-[11px] font-bold text-[#b9c6e4]">JEELCO Elevators — جيلكو المالية | JEELCO Finance</div>
+              </div>
+              <div className="text-left text-[11px] font-bold text-[#b9c6e4]">عدد السجلات<br /><b dir="ltr" className="text-[13px] text-white">{filteredLogs.length}</b></div>
+            </header>
+            <div className="mt-4 text-center"><h2 className="m-0 text-[22px] font-black text-[#1b2b5b]">سجل نشاط المستخدمين</h2></div>
+            <p className="mb-3 text-center font-extrabold text-slate-600">
+              {fromDate || toDate ? `الفترة: ${fromDate || '—'} إلى ${toDate || '—'}` : 'كل الفترات'}
+              {filterUser !== 'all' && ` · المستخدم: ${filterUser}`}
+              {filterModule !== 'all' && ` · القسم: ${filterModule}`}
+            </p>
+            {logTable(filteredLogs)}
+            <div className="jf-keep mt-9 grid grid-cols-3 gap-4 text-center font-extrabold text-slate-600">
+              {['إعداد', 'مراجعة', 'اعتماد'].map(s => <div key={s} className="border-t border-slate-400 pt-1.5">{s}</div>)}
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
-    <div className="flex-1 bg-gray-100 p-8 overflow-auto h-full animate-fade-in">
-      <div className="max-w-6xl mx-auto">
-        
-        <div className="flex flex-wrap gap-3 justify-between items-center mb-8">
-          <div>
-            <h1 className="text-2xl font-bold text-jilco-900 flex items-center gap-2">
-              <Activity className="text-gold-500" /> سجل نشاط المستخدمين
-            </h1>
-            <p className="text-gray-500 text-sm mt-1">تتبع كافة العمليات والإجراءات التي تتم داخل النظام</p>
+    <div dir="rtl" style={voucherFontStyle} className="flex-1 overflow-auto bg-[#eef1f3] text-[13px] text-[#14202e] print:overflow-visible print:bg-white">
+      <header className="no-print sticky top-0 z-20 flex items-center gap-2.5 border-b border-slate-300 bg-white px-3 py-2">
+        <h1 className="m-0 flex items-center gap-2 text-[15px] font-black text-[#1b2b5b]"><Activity size={17} className="text-[#087474]" /> سجل نشاط المستخدمين</h1>
+        <div className="hidden max-w-[420px] flex-1 sm:block">
+          <input title="بحث في السجل" type="text" placeholder="بحث بالإجراء أو التفاصيل أو المستخدم…" value={searchTerm} onChange={e => setSearchTerm(e.target.value)} className={voucherInputClass} />
+        </div>
+        {currentUser?.name && (
+          <div className="ms-auto flex items-center gap-2 font-extrabold text-slate-700">
+            <span className="grid h-[30px] w-[30px] place-items-center rounded-full bg-[#087474] font-black text-white">{currentUser.name.trim().charAt(0) || 'م'}</span>
+            <span className="hidden sm:inline">{currentUser.name}</span>
           </div>
+        )}
+      </header>
+
+      <div className="mx-auto grid max-w-[1400px] gap-3 p-3 pb-20 sm:pb-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <p className="m-0 font-bold text-slate-600">تتبع كافة العمليات والإجراءات التي تتم داخل النظام. الأسرار لا تظهر في هذا السجل.</p>
+          <span className="flex-1" />
+          <button title="تحديث السجل" onClick={loadLogs} className={voucherBtnClass}><RefreshCw size={15} /> تحديث</button>
+          <button title={filteredLogs.length ? 'طباعة السجل' : 'لا توجد سجلات للطباعة'} onClick={() => setPrintView(true)} disabled={filteredLogs.length === 0} className={voucherBtnNavyClass}><Printer size={15} /> طباعة / PDF</button>
           {isAdmin && (
-            <button 
-              onClick={handleClearLogs}
-              className="bg-red-50 text-red-600 border border-red-200 px-4 py-2 rounded-lg font-bold text-sm hover:bg-red-100 flex items-center gap-2"
-            >
-              <Trash2 size={16}/> مسح السجل
+            <button title="مسح سجل النشاط" onClick={handleClearLogs} disabled={logs.length === 0} className={`${voucherBtnClass} border-red-300 text-red-700 hover:bg-red-50`}>
+              <Trash2 size={15} /> مسح السجل
             </button>
           )}
         </div>
 
-        {/* Filters */}
-        <div className="bg-white p-4 rounded-xl border border-gray-200 shadow-sm mb-6 flex flex-wrap gap-4 items-center">
-          <div className="relative flex-1 min-w-[200px]">
-            <Search className="absolute right-3 top-2.5 text-gray-400" size={18} />
-            <input 
-              type="text" 
-              placeholder="بحث في السجل..." 
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full pr-10 pl-4 py-2 border border-gray-400 rounded-lg text-sm bg-white text-black font-bold outline-none focus:ring-2 focus:ring-jilco-500"
-            />
-          </div>
-          
-          <div className="flex items-center gap-2">
-            <Filter size={16} className="text-gray-400"/>
-            <select 
-              value={filterUser} 
-              onChange={(e) => setFilterUser(e.target.value)}
-              className="p-2 border border-gray-400 rounded-lg text-sm bg-white text-black font-bold outline-none"
-            >
-              <option value="all">جميع المستخدمين</option>
-              {uniqueUsers.map(user => <option key={user} value={user}>{user}</option>)}
-            </select>
-          </div>
+        <VoucherStats items={stats} />
 
-          <div className="flex items-center gap-2">
-            <select 
-              value={filterModule} 
-              onChange={(e) => setFilterModule(e.target.value)}
-              className="p-2 border border-gray-400 rounded-lg text-sm bg-white text-black font-bold outline-none"
-            >
-              <option value="all">جميع الأقسام</option>
-              {uniqueModules.map(mod => <option key={mod} value={mod}>{mod}</option>)}
-            </select>
+        <section className={voucherSectionClass}>
+          <h2 className={voucherSectionTitleClass}>الفلاتر</h2>
+          <div className="grid grid-cols-2 items-end gap-2 lg:grid-cols-[2fr_1fr_1fr_1fr_1fr_auto]">
+            <div className="col-span-2 lg:col-span-1">
+              <label className={voucherLabelClass} htmlFor="activity-search">بحث</label>
+              <div className="relative">
+                <Search className="absolute right-2 top-2.5 text-slate-400" size={16} />
+                <input id="activity-search" title="بحث في السجل" type="text" placeholder="الإجراء، التفاصيل، المستخدم، القسم…" value={searchTerm} onChange={e => setSearchTerm(e.target.value)} className={`${voucherInputClass} pr-8`} />
+              </div>
+            </div>
+            <div>
+              <label className={voucherLabelClass} htmlFor="activity-user">المستخدم</label>
+              <select id="activity-user" title="تصفية بالمستخدم" value={filterUser} onChange={e => setFilterUser(e.target.value)} className={voucherInputClass}>
+                <option value="all">جميع المستخدمين</option>
+                {uniqueUsers.map(user => <option key={user} value={user}>{user}</option>)}
+              </select>
+            </div>
+            <div>
+              <label className={voucherLabelClass} htmlFor="activity-module">القسم</label>
+              <select id="activity-module" title="تصفية بالقسم" value={filterModule} onChange={e => setFilterModule(e.target.value)} className={voucherInputClass}>
+                <option value="all">جميع الأقسام</option>
+                {uniqueModules.map(mod => <option key={mod} value={mod}>{mod}</option>)}
+              </select>
+            </div>
+            <div>
+              <label className={voucherLabelClass} htmlFor="activity-from">من تاريخ</label>
+              <input id="activity-from" title="من تاريخ" type="date" value={fromDate} onChange={e => setFromDate(e.target.value)} className={voucherInputClass} />
+            </div>
+            <div>
+              <label className={voucherLabelClass} htmlFor="activity-to">إلى تاريخ</label>
+              <input id="activity-to" title="إلى تاريخ" type="date" value={toDate} onChange={e => setToDate(e.target.value)} className={voucherInputClass} />
+            </div>
+            <button title="مسح الفلاتر" onClick={clearFilters} disabled={!hasFilters} className={voucherBtnPrimaryClass}>مسح الفلاتر</button>
           </div>
-        </div>
+          <p role="status" className="mb-0 mt-2 font-bold text-slate-500">النتائج: {filteredLogs.length} من {logs.length}</p>
+        </section>
 
-        {/* Logs Table */}
-        <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-x-auto">
-          <table className="w-full text-sm text-right">
-            <thead className="bg-gray-50 text-gray-500 font-medium border-b border-gray-200">
-              <tr>
-                <th className="p-4 w-48">المستخدم</th>
-                <th className="p-4 w-40">القسم / الإجراء</th>
-                <th className="p-4">التفاصيل</th>
-                <th className="p-4 w-48 text-left pl-6">التوقيت</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-gray-100">
-              {filteredLogs.map(log => (
-                <tr key={log.id} className="hover:bg-gray-50 transition-colors group">
-                  <td className="p-4">
-                    <div className="flex items-center gap-3">
-                      <div className="w-8 h-8 rounded-full bg-jilco-100 text-jilco-700 flex items-center justify-center font-bold text-xs">
-                        {log.userName.charAt(0)}
-                      </div>
-                      <div>
-                        <p className="font-bold text-gray-900">{log.userName}</p>
-                        <p className="text-[10px] text-gray-400">{log.userRole}</p>
-                      </div>
-                    </div>
-                  </td>
-                  <td className="p-4">
-                    <p className="font-bold text-jilco-900">{log.action}</p>
-                    <span className="text-[10px] bg-gray-100 text-gray-600 px-2 py-0.5 rounded-full mt-1 inline-block border border-gray-200">
-                      {log.module}
-                    </span>
-                  </td>
-                  <td className="p-4 text-gray-600 font-medium">
-                    {log.details}
-                  </td>
-                  <td className="p-4 text-left pl-6">
-                    <div className="flex flex-col items-end text-xs text-gray-500">
-                      <span className="flex items-center gap-1 font-bold"><Calendar size={10}/> {new Date(log.timestamp).toLocaleDateString('en-GB')}</span>
-                      <span className="flex items-center gap-1 font-mono"><Clock size={10}/> {new Date(log.timestamp).toLocaleTimeString('en-US', {hour: '2-digit', minute:'2-digit'})}</span>
-                    </div>
-                  </td>
-                </tr>
-              ))}
-              {filteredLogs.length === 0 && (
-                <tr>
-                  <td colSpan={4} className="p-12 text-center text-gray-400">
-                    <div className="flex flex-col items-center gap-2">
-                      <FileText size={32} className="opacity-20"/>
-                      <p>لا توجد سجلات مطابقة.</p>
-                    </div>
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-
+        <section className="overflow-hidden rounded-md border border-slate-300 bg-white">
+          {logTable(filteredLogs)}
+        </section>
       </div>
     </div>
   );

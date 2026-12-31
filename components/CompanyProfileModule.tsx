@@ -1,9 +1,15 @@
 
 import React, { useState, useEffect, useRef } from 'react';
-import { Building, Upload, Trash2, CreditCard, Save, Phone, Mail, MapPin, FileSignature, User, CheckCircle2, Download, DatabaseBackup, AlertTriangle, Cloud, CloudRain, Server, RefreshCw, HardDrive, Info, Eye } from 'lucide-react';
+import { Building, Trash2, Save, FileSignature, CheckCircle2, Printer, Eye, EyeOff, Plus } from 'lucide-react';
 import { CompanyConfig, BankAccount } from '../types';
 import { cloudService } from '../services/cloudService.ts';
 import { useData } from '../contexts/DataContext.tsx';
+import { ShareButton } from './ShareButton';
+import {
+    voucherFontStyle, voucherInputClass, voucherLabelClass, voucherSectionClass,
+    voucherSectionTitleClass, voucherBtnClass, voucherBtnPrimaryClass, voucherBtnNavyClass,
+    voucherIconBtnClass, VoucherStats, VoucherBadge,
+} from './VoucherPrint.tsx';
 
 const INITIAL_CONFIG: CompanyConfig = {
     logo: null,
@@ -19,6 +25,11 @@ const INITIAL_CONFIG: CompanyConfig = {
     bankAccounts: []
 };
 
+const maskTail = (value?: string) => {
+    const clean = (value || '').replace(/\s/g, '');
+    return clean ? `••••${clean.slice(-4)}` : '—';
+};
+
 export const CompanyProfileModule: React.FC = () => {
     const { config: globalConfig, saveConfig } = useData();
 
@@ -28,7 +39,9 @@ export const CompanyProfileModule: React.FC = () => {
     const [showSaved, setShowSaved] = useState(false);
     const [saveError, setSaveError] = useState(false);
     const [saving, setSaving] = useState(false);
+    const [dirty, setDirty] = useState(false);
     const [uploadingImage, setUploadingImage] = useState(false);
+    const [visibleBankFields, setVisibleBankFields] = useState<Set<string>>(new Set());
     const pendingBankConfig = useRef<CompanyConfig | null>(null);
     const bankSaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
     const saveConfigRef = useRef(saveConfig);
@@ -44,6 +57,7 @@ export const CompanyProfileModule: React.FC = () => {
         setConfig(next);
         pendingBankConfig.current = next;
         setShowSaved(false);
+        setDirty(true);
         if (bankSaveTimer.current) clearTimeout(bankSaveTimer.current);
         bankSaveTimer.current = setTimeout(async () => {
             const draft = pendingBankConfig.current;
@@ -54,6 +68,7 @@ export const CompanyProfileModule: React.FC = () => {
             setSaving(false);
             setSaveError(!success);
             setShowSaved(success);
+            if (success) setDirty(false);
         }, 600);
     };
 
@@ -61,6 +76,7 @@ export const CompanyProfileModule: React.FC = () => {
     useEffect(() => {
         if (globalConfig && !pendingBankConfig.current) {
             setConfig({ ...INITIAL_CONFIG, ...globalConfig, bankAccounts: globalConfig.bankAccounts || [] });
+            setDirty(false);
         }
     }, [globalConfig]);
 
@@ -75,7 +91,10 @@ export const CompanyProfileModule: React.FC = () => {
             const success = await saveConfig(config);
             setShowSaved(success);
             setSaveError(!success);
-            if (success) setTimeout(() => setShowSaved(false), 3000);
+            if (success) {
+                setDirty(false);
+                setTimeout(() => setShowSaved(false), 3000);
+            }
         } finally {
             setSaving(false);
         }
@@ -97,7 +116,6 @@ export const CompanyProfileModule: React.FC = () => {
                     if (url) {
                         const uploadedConfig = { ...latestConfig.current, [type]: url };
                         updateBankConfig(uploadedConfig);
-                        console.log(`✅ ${type} uploaded to Supabase:`, url);
                     }
                     setUploadingImage(false);
                 }
@@ -120,185 +138,247 @@ export const CompanyProfileModule: React.FC = () => {
     };
 
     const removeBankAccount = (index: number) => {
+        if (!window.confirm('هل تريد حذف هذا الحساب البنكي من ملف الشركة؟')) return;
         updateBankConfig({ ...config, bankAccounts: config.bankAccounts.filter((_, i) => i !== index) });
     };
 
+    const toggleBankField = (key: string) => setVisibleBankFields(prev => {
+        const next = new Set(prev);
+        if (next.has(key)) next.delete(key); else next.add(key);
+        return next;
+    });
 
+    const printBlocked = dirty || saving || uploadingImage;
+    const completeness: Array<{ label: string; done: boolean }> = [
+        { label: 'اسم الشركة', done: Boolean(config.headerTitle?.trim()) },
+        { label: 'الرقم الضريبي', done: Boolean(config.taxNumber?.trim()) },
+        { label: 'السجل التجاري', done: Boolean(config.commercialRegistration?.trim()) },
+        { label: 'رقم الهاتف', done: Boolean(config.contactPhone?.trim()) },
+        { label: 'البريد الإلكتروني', done: Boolean(config.contactEmail?.trim()) },
+        { label: 'الشعار', done: Boolean(config.logo) },
+        { label: 'الختم', done: Boolean(config.stamp) },
+        { label: 'حساب بنكي بآيبان', done: config.bankAccounts.some(b => (b.iban || '').replace(/\s/g, '').length > 4) },
+    ];
+    const doneCount = completeness.filter(item => item.done).length;
+    const missing = completeness.filter(item => !item.done).map(item => item.label);
 
-    return (
-        <div className="flex-1 bg-gray-100 h-full overflow-y-auto animate-fade-in p-8">
-            <div className="max-w-5xl mx-auto">
-                <div className="flex justify-between items-center mb-8">
-                    <div>
-                        <h1 className="text-2xl font-bold text-jilco-900 flex items-center gap-2">
-                            <Building className="text-gold-500" /> الملف التعريفي للشركة
-                        </h1>
-                        <p className="text-gray-500 text-sm mt-1">إدارة الهوية البصرية، معلومات التواصل، والحسابات البنكية</p>
+    const imageCard = (type: 'logo' | 'stamp', title: string, emptyLabel: string) => (
+        <section className={voucherSectionClass}>
+            <h2 className={voucherSectionTitleClass}>{title}</h2>
+            <div className={`flex w-full items-center justify-center overflow-hidden rounded border border-dashed border-slate-300 bg-slate-50 ${type === 'logo' ? 'aspect-video' : 'aspect-square max-h-[240px]'}`}>
+                {config[type] ? (
+                    <img src={config[type] as string} alt={title} className="h-full w-full object-contain p-3" />
+                ) : (
+                    <div className="text-center font-bold text-slate-400">
+                        {type === 'logo' ? <Building size={40} className="mx-auto mb-1 opacity-50" /> : <FileSignature size={40} className="mx-auto mb-1 opacity-50" />}
+                        {emptyLabel}
                     </div>
+                )}
+            </div>
+            <div className="mt-2 flex flex-wrap gap-2">
+                <label className={`${voucherBtnPrimaryClass} flex-1 cursor-pointer`}>
+                    {config[type] ? 'استبدال الملف' : 'اختر الملف'}
+                    <input title={title} type="file" className="hidden" accept="image/*" onChange={e => handleImageUpload(e, type)} />
+                </label>
+                {config[type] && (
+                    <button title={`حذف ${title}`} onClick={() => { if (window.confirm(`هل تريد حذف ${title}؟`)) updateBankConfig({ ...config, [type]: null }); }}
+                        className={`${voucherBtnClass} border-red-300 text-red-700 hover:bg-red-50`}>
+                        <Trash2 size={15} /> حذف
+                    </button>
+                )}
+            </div>
+            {uploadingImage && <p role="status" className="mb-0 mt-2 font-bold text-slate-500">جارٍ رفع الصورة…</p>}
+        </section>
+    );
 
-                    <button
-                        onClick={handleSave}
-                        disabled={saving}
-                        className={`px-6 py-2.5 rounded-lg font-bold flex items-center gap-2 shadow-md transition-all disabled:opacity-60 ${showSaved ? 'bg-green-600 hover:bg-green-700' : 'bg-jilco-900 hover:bg-jilco-800'} text-white`}
-                    >
-                        {showSaved ? <CheckCircle2 size={18} /> : <Save size={18} />}
-                        {saving ? 'جارٍ الحفظ...' : showSaved ? 'تم الحفظ بنجاح' : 'حفظ التغييرات'}
+    const textField = (label: string, value: string, onChange: (v: string) => void, opts: { dir?: 'ltr'; type?: string; placeholder?: string } = {}) => (
+        <div>
+            <label className={voucherLabelClass}>{label}</label>
+            <input title={label} placeholder={opts.placeholder || label} type={opts.type || 'text'} value={value}
+                onChange={e => onChange(e.target.value)} className={voucherInputClass} dir={opts.dir} />
+        </div>
+    );
+
+    const bankSecretField = (bank: BankAccount, idx: number, field: 'accountNumber' | 'iban', label: string) => {
+        const key = `${bank.id || idx}-${field}`;
+        const visible = visibleBankFields.has(key);
+        return (
+            <div>
+                <label className={voucherLabelClass}>{label}</label>
+                <div className="flex gap-1">
+                    <input title={label} placeholder={label} type={visible ? 'text' : 'password'} autoComplete="off"
+                        value={bank[field]} onChange={e => handleBankChange(idx, field, e.target.value)}
+                        className={`${voucherInputClass} tabular-nums`} dir="ltr" />
+                    <button type="button" title={visible ? `إخفاء ${label}` : `إظهار ${label}`} aria-pressed={visible}
+                        onClick={() => toggleBankField(key)} className={voucherIconBtnClass}>
+                        {visible ? <EyeOff size={15} /> : <Eye size={15} />}
                     </button>
                 </div>
-                {saveError && <p role="alert" className="mb-5 text-sm font-bold text-red-700">تعذر حفظ التغييرات. بقيت بياناتك في هذه الصفحة؛ تحقق من الاتصال ثم أعد المحاولة.</p>}
+            </div>
+        );
+    };
 
-                <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-                    {/* Left Column: Branding Images & Cloud */}
-                    <div className="lg:col-span-1 space-y-6">
+    return (
+        <div dir="rtl" style={voucherFontStyle} className="flex-1 overflow-auto bg-[#eef1f3] text-[13px] text-[#14202e] print:overflow-visible print:bg-white">
+            <header className="no-print sticky top-0 z-20 flex flex-wrap items-center gap-2 border-b border-slate-300 bg-white px-3 py-2">
+                <h1 className="m-0 flex items-center gap-2 text-[15px] font-black text-[#1b2b5b]"><Building size={17} className="text-[#087474]" /> الملف التعريفي للشركة</h1>
+                <VoucherBadge tone={saveError ? 'out' : saving || uploadingImage ? 'draft' : dirty ? 'draft' : 'ok'}>
+                    {saveError ? 'تعذر الحفظ' : saving ? 'جارٍ الحفظ…' : uploadingImage ? 'جارٍ رفع صورة…' : dirty ? 'تعديلات غير محفوظة بعد' : 'محفوظ'}
+                </VoucherBadge>
+                <span className="flex-1" />
+                <button title={printBlocked ? 'احفظ ملف الشركة أولًا' : 'طباعة ملف الشركة'} onClick={() => window.print()} disabled={printBlocked} className={voucherBtnClass}>
+                    <Printer size={15} /> طباعة
+                </button>
+                <ShareButton disabled={printBlocked} disabledTitle="احفظ ملف الشركة أولًا" elementId="printable-area" fileName="ملف_الشركة" documentTitle="الملف التعريفي للشركة" className="[&>button]:min-h-10 sm:[&>button]:min-h-8 [&>button]:justify-center [&>button]:rounded" />
+                <button title="حفظ ملف الشركة" onClick={handleSave} disabled={saving} className={voucherBtnPrimaryClass}>
+                    {showSaved ? <CheckCircle2 size={15} /> : <Save size={15} />}
+                    {saving ? 'جارٍ الحفظ…' : showSaved ? 'تم الحفظ بنجاح' : 'حفظ التغييرات'}
+                </button>
+            </header>
 
-                        {/* Info Card */}
-                        <div className="bg-jilco-950 p-6 rounded-xl shadow-lg border border-jilco-800 text-white relative overflow-hidden">
-                            <div className="absolute top-0 right-0 w-32 h-32 bg-gold-500 opacity-10 rounded-full blur-3xl -translate-y-1/2 translate-x-1/2 pointer-events-none"></div>
-                            <h3 className="font-bold text-gold-400 mb-4 flex items-center gap-2 border-b border-jilco-800 pb-2">
-                                <Info size={18} /> التحديثات المباشرة
-                            </h3>
-                            <p className="text-xs text-gray-300">يُحفظ الشعار والختم وبيانات الشركة والحسابات البنكية تلقائياً بعد التعديل، ويمكنك الحفظ أيضاً من الزر العلوي.</p>
-                        </div>
+            <div className="mx-auto grid max-w-[1400px] gap-3 p-3 pb-20 sm:pb-3">
+                <p className="m-0 font-bold text-slate-600">
+                    إدارة الهوية البصرية ومعلومات التواصل والحسابات البنكية. يُحفظ تلقائيًا بعد التعديل، والحفظ اليدوي متاح من الزر العلوي.
+                    أرقام الحسابات والآيبان مخفية افتراضيًا ولا تظهر كاملة في الطباعة.
+                </p>
+                {saveError && <p role="alert" className="m-0 rounded border border-red-200 bg-red-50 px-2.5 py-1.5 font-bold text-red-800">تعذر حفظ التغييرات. بقيت بياناتك في هذه الصفحة؛ تحقق من الاتصال ثم أعد المحاولة.</p>}
+                {printBlocked && !saveError && <p role="status" className="m-0 rounded border border-amber-200 bg-amber-50 px-2.5 py-1.5 font-bold text-amber-900">احفظ ملف الشركة أولًا لتفعيل الطباعة والمشاركة.</p>}
 
+                <VoucherStats items={[
+                    { label: 'اكتمال الملف', value: `${doneCount} / ${completeness.length}`, tone: doneCount === completeness.length ? 'teal' : 'red' },
+                    { label: 'الحسابات البنكية', value: String(config.bankAccounts.length) },
+                    { label: 'الشعار', value: config.logo ? 'مرفوع' : 'غير مرفوع' },
+                    { label: 'الختم', value: config.stamp ? 'مرفوع' : 'غير مرفوع' },
+                ]} />
+                {missing.length > 0 && (
+                    <p role="status" className="m-0 rounded border border-amber-200 bg-amber-50 px-2.5 py-1.5 font-bold text-amber-900">
+                        ناقص في الملف: {missing.join('، ')}.
+                    </p>
+                )}
 
-
-                        {/* Logo Card */}
-                        <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-200">
-                            <h3 className="font-bold text-gray-800 mb-4 flex items-center gap-2">
-                                <Upload size={18} className="text-jilco-600" /> شعار الشركة (Logo)
-                            </h3>
-                            <div className="w-full aspect-video border-2 border-dashed border-gray-300 rounded-lg flex items-center justify-center bg-gray-50 overflow-hidden relative group mb-4">
-                                {config.logo ? (
-                                    <>
-                                        <img src={config.logo} alt="Logo" className="w-full h-full object-contain p-4" />
-                                        <button title="حذف الشعار" onClick={() => updateBankConfig({ ...config, logo: null })} className="absolute top-2 right-2 bg-red-500 text-white p-1.5 rounded-full opacity-0 group-hover:opacity-100 transition-opacity shadow-sm"><Trash2 size={14} /></button>
-                                    </>
-                                ) : (
-                                    <div className="text-center text-gray-400">
-                                        <Building size={48} className="mx-auto mb-2 opacity-50" />
-                                        <span className="text-sm">لا يوجد شعار</span>
-                                    </div>
-                                )}
-                            </div>
-                            <label className="block w-full text-center py-2 bg-jilco-50 text-jilco-700 font-bold rounded border border-jilco-200 hover:bg-jilco-100 cursor-pointer transition-colors text-sm">
-                                اختر ملف الشعار
-                                <input type="file" className="hidden" accept="image/*" onChange={(e) => handleImageUpload(e, 'logo')} />
-                            </label>
-                        </div>
-
-                        {/* Stamp Card */}
-                        <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-200">
-                            <h3 className="font-bold text-gray-800 mb-4 flex items-center gap-2">
-                                <FileSignature size={18} className="text-jilco-600" /> الختم الرسمي (Stamp)
-                            </h3>
-                            <div className="w-full aspect-square border-2 border-dashed border-gray-300 rounded-lg flex items-center justify-center bg-gray-50 overflow-hidden relative group mb-4">
-                                {config.stamp ? (
-                                    <>
-                                        <img src={config.stamp} alt="Stamp" className="w-full h-full object-contain p-4" />
-                                        <button title="حذف الختم" onClick={() => updateBankConfig({ ...config, stamp: null })} className="absolute top-2 right-2 bg-red-500 text-white p-1.5 rounded-full opacity-0 group-hover:opacity-100 transition-opacity shadow-sm"><Trash2 size={14} /></button>
-                                    </>
-                                ) : (
-                                    <div className="text-center text-gray-400">
-                                        <FileSignature size={48} className="mx-auto mb-2 opacity-50" />
-                                        <span className="text-sm">لا يوجد ختم</span>
-                                    </div>
-                                )}
-                            </div>
-                            <label className="block w-full text-center py-2 bg-jilco-50 text-jilco-700 font-bold rounded border border-jilco-200 hover:bg-jilco-100 cursor-pointer transition-colors text-sm">
-                                اختر ملف الختم
-                                <input type="file" className="hidden" accept="image/*" onChange={(e) => handleImageUpload(e, 'stamp')} />
-                            </label>
-                        </div>
+                <div className="grid grid-cols-1 items-start gap-3 lg:grid-cols-3">
+                    <div className="grid gap-3">
+                        {imageCard('logo', 'شعار الشركة (Logo)', 'لا يوجد شعار')}
+                        {imageCard('stamp', 'الختم الرسمي (Stamp)', 'لا يوجد ختم')}
                     </div>
 
-                    {/* Right Column: Forms */}
-                    <div className="lg:col-span-2 space-y-6">
-
-                        {/* Basic Info */}
-                        <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-200">
-                            <h3 className="font-bold text-gray-800 mb-4 pb-2 border-b border-gray-100">معلومات الشركة الأساسية</h3>
-                            <div className="space-y-4">
-                                <div>
-                                    <label className="block text-xs font-bold text-gray-500 mb-1">اسم الشركة (العنوان الرئيسي)</label>
-                                    <input title="اسم الشركة" placeholder="اسم الشركة" type="text" value={config.headerTitle} onChange={e => updateBankConfig({ ...config, headerTitle: e.target.value })} className="w-full p-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-jilco-500 outline-none text-sm text-black font-bold" />
-                                </div>
-                                <div>
-                                    <label className="block text-xs font-bold text-gray-500 mb-1">العنوان الفرعي (Subtitle)</label>
-                                    <input title="العنوان الفرعي" placeholder="العنوان الفرعي" type="text" value={config.headerSubtitle} onChange={e => updateBankConfig({ ...config, headerSubtitle: e.target.value })} className="w-full p-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-jilco-500 outline-none text-sm text-black font-bold" />
-                                </div>
-                                <div>
-                                    <label className="block text-xs font-bold text-gray-500 mb-1">الرقم الضريبي (VAT Number)</label>
-                                    <input title="الرقم الضريبي" placeholder="الرقم الضريبي" type="text" value={config.taxNumber} onChange={e => updateBankConfig({ ...config, taxNumber: e.target.value })} className="w-full p-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-jilco-500 outline-none text-sm text-black font-bold" />
-                                </div>
-                                <div>
-                                    <label className="block text-xs font-bold text-gray-500 mb-1">رقم السجل التجاري</label>
-                                    <input title="رقم السجل التجاري" placeholder="أدخل رقم السجل المعتمد" type="text" value={config.commercialRegistration || ''} onChange={e => updateBankConfig({ ...config, commercialRegistration: e.target.value })} className="w-full p-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-jilco-500 outline-none text-sm text-black font-bold" />
-                                </div>
-                                <div>
-                                    <label className="block text-xs font-bold text-gray-500 mb-1">الموقع الإلكتروني</label>
-                                    <input title="الموقع الإلكتروني" placeholder="example.com" type="text" value={config.website || ''} onChange={e => updateBankConfig({ ...config, website: e.target.value })} className="w-full p-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-jilco-500 outline-none text-sm text-black font-bold" dir="ltr" />
-                                </div>
-                                <div>
-                                    <label className="block text-xs font-bold text-gray-500 mb-1">نص التذييل (Footer Text)</label>
-                                    <input title="نص التذييل" placeholder="نص التذييل" type="text" value={config.footerText} onChange={e => updateBankConfig({ ...config, footerText: e.target.value })} className="w-full p-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-jilco-500 outline-none text-sm text-black font-bold" />
-                                </div>
+                    <div className="grid gap-3 lg:col-span-2">
+                        <section className={voucherSectionClass}>
+                            <h2 className={voucherSectionTitleClass}>معلومات الشركة الأساسية</h2>
+                            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                                {textField('اسم الشركة (العنوان الرئيسي)', config.headerTitle, v => updateBankConfig({ ...config, headerTitle: v }))}
+                                {textField('العنوان الفرعي (Subtitle)', config.headerSubtitle, v => updateBankConfig({ ...config, headerSubtitle: v }))}
+                                {textField('الرقم الضريبي (VAT Number)', config.taxNumber, v => updateBankConfig({ ...config, taxNumber: v }), { dir: 'ltr' })}
+                                {textField('رقم السجل التجاري', config.commercialRegistration || '', v => updateBankConfig({ ...config, commercialRegistration: v }), { dir: 'ltr', placeholder: 'أدخل رقم السجل المعتمد' })}
+                                {textField('الموقع الإلكتروني', config.website || '', v => updateBankConfig({ ...config, website: v }), { dir: 'ltr', placeholder: 'example.com' })}
+                                {textField('نص التذييل (Footer Text)', config.footerText, v => updateBankConfig({ ...config, footerText: v }))}
                             </div>
-                        </div>
+                        </section>
 
-                        {/* Contact Info */}
-                        <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-200">
-                            <h3 className="font-bold text-gray-800 mb-4 pb-2 border-b border-gray-100">معلومات التواصل</h3>
-                            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                                <div>
-                                    <label className="block text-xs font-bold text-gray-500 mb-1">رقم الهاتف الرسمي</label>
-                                    <div className="relative">
-                                        <Phone size={16} className="absolute right-3 top-3 text-gray-400" />
-                                        <input title="رقم الهاتف" placeholder="رقم الهاتف" type="text" value={config.contactPhone} onChange={e => updateBankConfig({ ...config, contactPhone: e.target.value })} className="w-full pr-9 pl-3 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-jilco-500 outline-none text-sm text-black font-bold" dir="ltr" />
-                                    </div>
-                                </div>
-                                <div>
-                                    <label className="block text-xs font-bold text-gray-500 mb-1">البريد الإلكتروني</label>
-                                    <div className="relative">
-                                        <Mail size={16} className="absolute right-3 top-3 text-gray-400" />
-                                        <input title="البريد الإلكتروني" placeholder="البريد الإلكتروني" type="email" value={config.contactEmail} onChange={e => updateBankConfig({ ...config, contactEmail: e.target.value })} className="w-full pr-9 pl-3 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-jilco-500 outline-none text-sm text-black font-bold" dir="ltr" />
-                                    </div>
-                                </div>
+                        <section className={voucherSectionClass}>
+                            <h2 className={voucherSectionTitleClass}>معلومات التواصل</h2>
+                            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                                {textField('رقم الهاتف الرسمي', config.contactPhone, v => updateBankConfig({ ...config, contactPhone: v }), { dir: 'ltr', type: 'tel' })}
+                                {textField('البريد الإلكتروني', config.contactEmail, v => updateBankConfig({ ...config, contactEmail: v }), { dir: 'ltr', type: 'email' })}
                             </div>
-                        </div>
+                        </section>
 
-                        {/* Bank Accounts */}
-                        <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-200">
-                            <div className="flex justify-between items-center mb-4 pb-2 border-b border-gray-100">
-                                <h3 className="font-bold text-gray-800">الحسابات البنكية</h3>
-                                <button onClick={addBankAccount} className="text-xs bg-jilco-50 text-jilco-700 px-3 py-1.5 rounded-lg font-bold hover:bg-jilco-100">+ إضافة بنك</button>
+                        <section className={voucherSectionClass}>
+                            <div className="flex flex-wrap items-center gap-2">
+                                <h2 className={voucherSectionTitleClass}>الحسابات البنكية</h2>
+                                <span className="flex-1" />
+                                <button title="إضافة حساب بنكي" onClick={addBankAccount} className={voucherBtnNavyClass}><Plus size={15} /> إضافة بنك</button>
                             </div>
-
-                            <div className="space-y-4">
+                            <div className="grid gap-3">
                                 {config.bankAccounts.map((bank, idx) => (
-                                    <div key={idx} className="p-4 bg-gray-50 rounded-xl border border-gray-200 relative group">
-                                        <button title="حذف الحساب" onClick={() => removeBankAccount(idx)} className="absolute top-2 left-2 text-red-300 hover:text-red-500"><Trash2 size={16} /></button>
-                                        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                                            <div>
-                                                <label className="block text-[10px] font-bold text-gray-400 mb-1">اسم البنك</label>
-                                                <input title="اسم البنك" placeholder="اسم البنك" type="text" value={bank.bankName} onChange={e => handleBankChange(idx, 'bankName', e.target.value)} className="w-full p-2 border border-gray-300 rounded text-xs font-bold bg-white text-black" />
-                                            </div>
-                                            <div>
-                                                <label className="block text-[10px] font-bold text-gray-400 mb-1">رقم الحساب</label>
-                                                <input title="رقم الحساب" placeholder="رقم الحساب" type="text" value={bank.accountNumber} onChange={e => handleBankChange(idx, 'accountNumber', e.target.value)} className="w-full p-2 border border-gray-300 rounded text-xs font-bold font-mono bg-white text-black" dir="ltr" />
-                                            </div>
-                                            <div>
-                                                <label className="block text-[10px] font-bold text-gray-400 mb-1">IBAN</label>
-                                                <input title="الآيبان" placeholder="الآيبان" type="text" value={bank.iban} onChange={e => handleBankChange(idx, 'iban', e.target.value)} className="w-full p-2 border border-gray-300 rounded text-xs font-bold font-mono bg-white text-black" dir="ltr" />
-                                            </div>
+                                    <div key={bank.id || idx} className="rounded border border-slate-300 bg-slate-50 p-3">
+                                        <div className="mb-2 flex items-center gap-2">
+                                            <b className="text-[#1b2b5b]">{bank.bankName || 'حساب بنكي'}</b>
+                                            <VoucherBadge tone="neutral">آيبان {maskTail(bank.iban)}</VoucherBadge>
+                                            <span className="flex-1" />
+                                            <button title="حذف الحساب البنكي" onClick={() => removeBankAccount(idx)} className={`${voucherIconBtnClass} text-red-700`}><Trash2 size={15} /></button>
+                                        </div>
+                                        <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+                                            {textField('اسم البنك', bank.bankName, v => handleBankChange(idx, 'bankName', v))}
+                                            {bankSecretField(bank, idx, 'accountNumber', 'رقم الحساب')}
+                                            {bankSecretField(bank, idx, 'iban', 'IBAN')}
                                         </div>
                                     </div>
                                 ))}
-                                {config.bankAccounts.length === 0 && <p className="text-center text-sm text-gray-400 py-4">لا توجد حسابات بنكية مضافة.</p>}
+                                {config.bankAccounts.length === 0 && <p className="m-0 p-4 text-center font-bold text-slate-400">لا توجد حسابات بنكية مضافة.</p>}
                             </div>
-                        </div>
+                        </section>
                     </div>
                 </div>
+
+                <section className="grid gap-2">
+                    <h2 className="m-0 text-sm font-black text-[#1b2b5b]">معاينة الطباعة (بدون أرقام بنكية كاملة)</h2>
+                    <div id="printable-area" lang="ar" dir="rtl" style={voucherFontStyle} className="jf-print-doc relative mx-auto w-full max-w-[860px] rounded-md border border-slate-400 bg-white p-3.5 text-[#14202e] print:max-w-none print:border-0 print:p-0">
+                        {printBlocked && <div className="jf-draft-banner mb-3 border border-amber-200 bg-amber-50 p-2 text-center text-sm font-bold text-amber-900">مسودة غير محفوظة — احفظ ملف الشركة أولًا</div>}
+                        <header className="flex items-center justify-between gap-4 rounded border-b-[3px] border-[#087474] bg-[#1b2b5b] px-3.5 py-2.5 text-white">
+                            <div className="flex items-center gap-3">
+                                {config.logo && <img src={config.logo} alt="جيلكو للمصاعد" className="h-11 max-w-[40mm] rounded bg-white object-contain p-1" />}
+                                <div>
+                                    <b className="text-[17px] font-black">{config.headerTitle || 'جيلكو للمصاعد'}</b>
+                                    <div className="text-[11px] font-bold text-[#b9c6e4]">{config.headerSubtitle || 'JEELCO Elevators'} — جيلكو المالية | JEELCO Finance</div>
+                                </div>
+                            </div>
+                            {(config.commercialRegistration || config.taxNumber) && (
+                                <div className="text-left text-[11px] font-bold text-[#b9c6e4]">
+                                    {config.commercialRegistration && <div>سجل تجاري<br /><b dir="ltr" className="text-[13px] text-white">{config.commercialRegistration}</b></div>}
+                                    {config.taxNumber && <div>الرقم الضريبي<br /><b dir="ltr" className="text-[13px] text-white">{config.taxNumber}</b></div>}
+                                </div>
+                            )}
+                        </header>
+                        <div className="mt-4 text-center"><h2 className="m-0 text-[22px] font-black text-[#1b2b5b]">الملف التعريفي للشركة</h2></div>
+                        <dl className="m-0 mt-3 overflow-hidden rounded border border-slate-300">
+                            {[
+                                ['اسم الشركة', config.headerTitle],
+                                ['العنوان الفرعي', config.headerSubtitle],
+                                ['الرقم الضريبي', config.taxNumber],
+                                ['السجل التجاري', config.commercialRegistration || ''],
+                                ['الهاتف', config.contactPhone],
+                                ['البريد الإلكتروني', config.contactEmail],
+                                ['الموقع الإلكتروني', config.website || ''],
+                            ].filter(([, v]) => v?.trim()).map(([label, value]) => (
+                                <div key={label} className="grid grid-cols-[118px_1fr] border-b border-slate-200 last:border-b-0 sm:grid-cols-[170px_1fr]">
+                                    <dt className="bg-slate-100 px-3 py-2 font-black text-slate-600">{label}</dt>
+                                    <dd className="m-0 break-words px-3 py-2 font-bold">{value}</dd>
+                                </div>
+                            ))}
+                        </dl>
+                        {config.bankAccounts.length > 0 && (
+                            <div className="mt-3 overflow-x-auto">
+                                <table className="w-full border-collapse text-right">
+                                    <thead><tr>
+                                        <th className="whitespace-nowrap border-b border-slate-300 bg-slate-100 px-2 py-1.5 text-xs font-black text-slate-600">البنك</th>
+                                        <th className="whitespace-nowrap border-b border-slate-300 bg-slate-100 px-2 py-1.5 text-xs font-black text-slate-600">رقم الحساب</th>
+                                        <th className="whitespace-nowrap border-b border-slate-300 bg-slate-100 px-2 py-1.5 text-xs font-black text-slate-600">IBAN</th>
+                                    </tr></thead>
+                                    <tbody>
+                                        {config.bankAccounts.map((bank, idx) => (
+                                            <tr key={bank.id || idx}>
+                                                <td className="whitespace-nowrap border-b border-slate-200 px-2 py-[7px] font-bold">{bank.bankName || '—'}</td>
+                                                <td className="whitespace-nowrap border-b border-slate-200 px-2 py-[7px] tabular-nums" dir="ltr">{maskTail(bank.accountNumber)}</td>
+                                                <td className="whitespace-nowrap border-b border-slate-200 px-2 py-[7px] tabular-nums" dir="ltr">{maskTail(bank.iban)}</td>
+                                            </tr>
+                                        ))}
+                                    </tbody>
+                                </table>
+                            </div>
+                        )}
+                        <div className="jf-keep">
+                            {config.stamp && <img src={config.stamp} alt="ختم الشركة" className="mx-auto mt-4 h-[104px] w-[104px] -rotate-6 object-contain opacity-90 mix-blend-multiply" />}
+                            {(config.contactPhone || config.contactEmail || config.website || config.footerText) && (
+                                <footer className="mt-6 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-2 text-[11px] font-bold text-slate-500">
+                                    <span>{config.footerText}</span>
+                                    <span dir="ltr">{[config.contactPhone, config.contactEmail, config.website].filter(Boolean).join(' · ')}</span>
+                                </footer>
+                            )}
+                        </div>
+                    </div>
+                </section>
             </div>
-        </div >
+        </div>
     );
 };

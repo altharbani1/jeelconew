@@ -1,9 +1,10 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { User, Bell, Search, LayoutDashboard, Calculator, Database, Users, Building, ShieldCheck, ChevronRight, Menu, FileText, FileSignature, Receipt, Settings, Scale, Coins, Clock, Smartphone, ScrollText, Activity, Box, TrendingUp, Wrench, Briefcase, Wallet, ShoppingBag, FileWarning, UserCog, FolderOpen, ClipboardCheck, Lock, QrCode, CloudRain, CloudOff, CheckCircle2, Wifi, X, Languages, LogOut } from 'lucide-react';
+import { Bell, Search, LayoutDashboard, Calculator, Database, Users, Building, ShieldCheck, Menu, FileText, Receipt, Scale, ScrollText, Activity, TrendingUp, Wrench, Briefcase, Wallet, ShoppingBag, FileWarning, UserCog, FolderOpen, ClipboardCheck, Lock, QrCode, CloudRain, CloudOff, CheckCircle2, Wifi, X, Languages, LogOut } from 'lucide-react';
 import { SystemView, Permission } from '../types';
 import { useAuth } from '../contexts/AuthContext.tsx';
 import { useLanguage } from '../contexts/LanguageContext.tsx';
 import { useNotifications } from '../lib/useNotifications';
+import { voucherFontStyle } from './VoucherPrint.tsx';
 
 interface SystemNavProps {
   currentView: SystemView;
@@ -17,6 +18,7 @@ export const SystemNav: React.FC<SystemNavProps> = ({ currentView, setView, sync
   const { notifications, count } = useNotifications();
   const [showMobileNav, setShowMobileNav] = useState(false);
   const [showNotifications, setShowNotifications] = useState(false);
+  const [navQuery, setNavQuery] = useState('');
   const menuButtonRef = useRef<HTMLButtonElement>(null);
   const notificationButtonRef = useRef<HTMLButtonElement>(null);
   const notifRef = useRef<HTMLDivElement>(null);
@@ -70,26 +72,13 @@ export const SystemNav: React.FC<SystemNavProps> = ({ currentView, setView, sync
     { id: 'subcontracts', label: (language === 'ar' ? 'عقود الباطن' : 'Subcontracts'), icon: Building, permission: 'view_subcontracts' },
   ];
 
-  // الدور مُستمد من AuthContext مباشرةً (نظام المصادقة الرئيسي)
-  const allowedModules: Record<string, string[]> = {
-    admin: [
-      'dashboard', 'customers', 'quotes', 'contracts', 'projects', 'invoices', 'receipts', 'expenses', 'purchases', 'inventory', 'claims', 'hr', 'documents', 'forms', 'users', 'warranties', 'smart_elevator', 'calculator', 'company_profile', 'specs_manager', 'activity_log', 'subcontracts'
-    ],
-    manager: [
-      'dashboard', 'customers', 'quotes', 'contracts', 'projects', 'invoices', 'receipts', 'expenses', 'purchases', 'inventory', 'claims', 'hr', 'documents', 'forms', 'warranties', 'smart_elevator', 'calculator', 'company_profile', 'specs_manager', 'activity_log', 'subcontracts'
-    ],
-    staff: [
-      'dashboard', 'customers', 'quotes', 'contracts', 'projects', 'invoices', 'receipts', 'expenses', 'purchases', 'inventory', 'claims', 'hr', 'documents', 'forms', 'warranties', 'smart_elevator', 'calculator', 'company_profile', 'specs_manager', 'activity_log'
-    ]
-  };
-
   const role = currentUser?.role || 'admin';
-  const currentAllowed = allowedModules[role as keyof typeof allowedModules] || allowedModules['admin'];
-  const visibleItems = navItems.filter(item => hasPermission(item.permission) || role === 'admin');
+  const visibleItems = navItems.filter(item => (hasPermission(item.permission) || role === 'admin') && item.label.toLocaleLowerCase().includes(navQuery.trim().toLocaleLowerCase()));
+  const currentItem = navItems.find(item => item.id === currentView);
 
   return (
     <div
-      className="system-nav-shell relative z-50 shrink-0 bg-jilco-950 text-white print:hidden md:w-28"
+      style={voucherFontStyle} className="system-nav-shell relative z-50 shrink-0 bg-[#1b2b5b] text-[13px] text-white print:hidden md:w-56"
       onKeyDown={(event) => {
         if (event.key !== 'Escape') return;
         if (showNotifications) {
@@ -107,32 +96,37 @@ export const SystemNav: React.FC<SystemNavProps> = ({ currentView, setView, sync
         aria-expanded={showMobileNav}
         aria-controls="system-nav-panel"
         onClick={() => showMobileNav ? closeMobileNav() : setShowMobileNav(true)}
-        className="flex min-h-12 w-full items-center gap-3 px-4 text-sm font-bold md:hidden"
+        className="flex min-h-12 w-full items-center gap-2.5 border-b-[3px] border-[#087474] px-3 text-[13px] font-extrabold md:hidden"
       >
-        {showMobileNav ? <X size={22} /> : <Menu size={22} />}
-        {language === 'ar' ? 'القائمة الرئيسية' : 'Main menu'}
+        <span aria-hidden className="grid h-8 w-8 shrink-0 place-items-center rounded bg-[#087474] text-sm font-black">J</span>
+        <span className="min-w-0 flex-1 truncate text-start">{language === 'ar' ? 'جيلكو المالية' : 'JEELCO Finance'}{currentItem ? ` — ${currentItem.label}` : ''}</span>
+        {showMobileNav ? <X size={20} /> : <Menu size={20} />}
+        <span>{language === 'ar' ? 'القائمة' : 'Menu'}</span>
       </button>
       <div
         id="system-nav-panel"
-        className={`${showMobileNav ? 'flex' : 'hidden'} absolute inset-x-0 top-full max-h-[calc(100dvh-3rem)] flex-col items-center bg-jilco-950 px-3 py-3 shadow-2xl md:static md:flex md:h-full md:max-h-none md:px-0 md:py-6`}
+        className={`${showMobileNav ? 'flex' : 'hidden'} absolute inset-x-0 top-full max-h-[calc(100dvh-3rem)] flex-col bg-[#1b2b5b] px-3 py-3 md:static md:flex md:h-full md:max-h-none md:px-3 md:py-4`}
       >
-        <button title={t('dashboard')} className="mb-4 p-3 bg-gradient-to-b from-gold-500 to-gold-600 rounded-2xl cursor-pointer shadow-lg active:scale-95 transition-transform" onClick={() => hasPermission('view_dashboard') && selectView('dashboard')}>
-          <div className="font-black text-2xl tracking-tighter text-jilco-950 italic">J</div>
-        </button>
-
-        <div className="mb-2 text-center px-1 w-full">
-          <div className="w-10 h-10 rounded-full bg-white/10 mx-auto flex items-center justify-center font-bold text-sm mb-1 border border-white/20">
-            {currentUser?.name.charAt(0)}
+        <div className="mb-3 hidden items-center gap-2.5 border-b border-white/10 pb-3 md:flex">
+          <span aria-hidden className="grid h-10 w-10 shrink-0 place-items-center rounded bg-[#087474] text-lg font-black">J</span>
+          <div className="min-w-0">
+            <p className="truncate text-[15px] font-black">{language === 'ar' ? 'جيلكو المالية' : 'JEELCO Finance'}</p>
+            <p className="truncate text-[11px] font-bold text-[#b9c6e4]">{currentUser?.name || ''}{currentUser?.role ? ` · ${currentUser.role}` : ''}</p>
           </div>
-          <p className="text-[10px] text-gray-300 truncate w-full px-2 font-medium">{currentUser?.role}</p>
         </div>
+        <label className="relative mb-2 block w-full">
+          <span className="sr-only">{language === 'ar' ? 'بحث في الأقسام' : 'Search sections'}</span>
+          <Search size={15} className="pointer-events-none absolute end-2.5 top-1/2 -translate-y-1/2 text-[#b9c6e4]" />
+          <input type="search" value={navQuery} onChange={e => setNavQuery(e.target.value)} placeholder={language === 'ar' ? 'بحث في الأقسام…' : 'Search sections…'}
+            className="min-h-10 w-full rounded border border-white/20 bg-white/10 px-2.5 pe-8 text-[13px] font-bold text-white outline-none placeholder:text-[#b9c6e4] focus:border-[#087474] focus:ring-2 focus:ring-[#087474]/40" />
+        </label>
 
         {/* Cloud Status Indicator */}
-        <div className="mb-4 w-full px-4">
-          <div className={`flex items-center justify-center gap-1 py-1.5 rounded-lg text-[9px] font-bold border transition-all duration-500 ${syncStatus === 'syncing' ? 'bg-blue-600 text-white border-blue-400 animate-pulse shadow-[0_0_10px_rgba(37,99,235,0.5)]' :
-            syncStatus === 'synced' ? 'bg-green-600 text-white border-green-400 shadow-[0_0_10px_rgba(34,197,94,0.5)]' :
+        <div className="mb-2 w-full">
+          <div className={`flex items-center justify-center gap-1 py-1.5 rounded text-[9px] font-bold border transition-all duration-500 ${syncStatus === 'syncing' ? 'bg-blue-600 text-white border-blue-400 animate-pulse' :
+            syncStatus === 'synced' ? 'bg-green-600 text-white border-green-400' :
               syncStatus === 'error' ? 'bg-red-600 text-white border-red-400' :
-                'bg-emerald-900/80 text-emerald-400 border-emerald-700 shadow-inner' // Connected/Idle state
+                'bg-emerald-900/80 text-emerald-400 border-emerald-700' // Connected/Idle state
             }`}>
             {syncStatus === 'syncing' ? <CloudRain size={12} /> :
               syncStatus === 'error' ? <CloudOff size={12} /> :
@@ -147,7 +141,7 @@ export const SystemNav: React.FC<SystemNavProps> = ({ currentView, setView, sync
           </div>
         </div>
 
-        <nav aria-label={language === 'ar' ? 'التنقل الرئيسي' : 'Main navigation'} className="system-nav-links min-h-0 flex-1 w-full grid grid-cols-3 content-start md:flex md:flex-col gap-2 px-2 overflow-y-auto no-scrollbar pb-4">
+        <nav aria-label={language === 'ar' ? 'التنقل الرئيسي' : 'Main navigation'} className="system-nav-links min-h-0 w-full flex-1 grid grid-cols-2 content-start gap-1 overflow-y-auto pb-3 md:flex md:flex-col">
           {visibleItems.map((item) => {
             const Icon = item.icon;
             const isActive = currentView === item.id;
@@ -157,21 +151,22 @@ export const SystemNav: React.FC<SystemNavProps> = ({ currentView, setView, sync
                 aria-current={isActive ? 'page' : undefined}
                 key={item.id}
                 onClick={() => selectView(item.id)}
-                className={`flex flex-col items-center justify-center p-2 rounded-xl transition-all duration-300 group w-full shrink-0 min-h-[60px] ${isActive
-                  ? 'bg-gold-500 text-jilco-950 shadow-[0_0_15px_rgba(245,158,11,0.2)] scale-100'
-                  : 'text-gray-400 hover:bg-white/10 hover:text-white'
+                className={`flex min-h-11 w-full shrink-0 items-center gap-2 rounded px-2.5 py-2 text-start transition md:min-h-10 ${isActive
+                  ? 'bg-[#087474] font-black text-white'
+                  : 'font-bold text-[#d7e0f2] hover:bg-white/10 hover:text-white'
                   }`}
               >
-                <Icon size={22} strokeWidth={isActive ? 2.5 : 1.5} className="mb-1.5 transition-transform group-hover:scale-110" />
-                <span className={`text-[10px] font-bold text-center leading-tight w-full break-words px-1 ${isActive ? 'text-jilco-950' : 'text-gray-300 group-hover:text-white'}`}>
+                <Icon size={17} strokeWidth={isActive ? 2.5 : 1.8} className="shrink-0" />
+                <span className="min-w-0 flex-1 break-words text-[13px] leading-tight">
                   {item.label}
                 </span>
               </button>
             );
           })}
+          {visibleItems.length === 0 && <p className="col-span-2 px-2 py-4 text-center text-xs font-bold text-[#b9c6e4]">{language === 'ar' ? 'لا توجد أقسام مطابقة.' : 'No matching sections.'}</p>}
         </nav>
 
-        <div className="mt-auto grid w-full shrink-0 grid-cols-3 items-center gap-2 border-t border-white/5 px-2 pb-2 pt-4 md:block md:space-y-2">
+        <div className="mt-auto grid w-full shrink-0 grid-cols-3 items-center gap-1 border-t border-white/10 pt-2">
 
           {/* Notifications Bell */}
           <div className="relative" ref={notifRef}>
@@ -180,7 +175,7 @@ export const SystemNav: React.FC<SystemNavProps> = ({ currentView, setView, sync
               aria-expanded={showNotifications}
               aria-controls={showNotifications ? "system-notifications" : undefined}
               onClick={() => setShowNotifications(p => !p)}
-              className="w-full p-2 rounded-xl hover:bg-white/5 text-gold-400 hover:text-gold-300 transition-all flex flex-col items-center justify-center gap-1 relative"
+              className="flex min-h-11 w-full flex-col items-center justify-center gap-0.5 rounded p-1.5 font-bold text-[#d7e0f2] transition hover:bg-white/10 hover:text-white relative"
               title={language === 'ar' ? 'الإشعارات' : 'Notifications'}
             >
               <div className="relative">
@@ -191,13 +186,13 @@ export const SystemNav: React.FC<SystemNavProps> = ({ currentView, setView, sync
                   </span>
                 )}
               </div>
-              <span className="text-[10px] font-bold">{language === 'ar' ? 'تنبيهات' : 'Alerts'}</span>
+              <span className="text-[11px] font-extrabold">{language === 'ar' ? 'تنبيهات' : 'Alerts'}</span>
             </button>
 
             {/* Dropdown */}
             {showNotifications && (
-              <div id="system-notifications" className="fixed inset-x-2 top-14 md:absolute md:inset-x-auto md:top-auto md:bottom-0 md:start-full md:ms-2 md:w-80 bg-white rounded-2xl shadow-2xl border border-gray-200 z-[9999] overflow-hidden">
-                <div className="p-3 bg-jilco-900 text-white flex justify-between items-center">
+              <div id="system-notifications" className="fixed inset-x-2 top-14 md:absolute md:inset-x-auto md:top-auto md:bottom-0 md:start-full md:ms-2 md:w-80 overflow-hidden rounded-md border border-slate-300 bg-white text-[#14202e] z-[9999]">
+                <div className="flex items-center justify-between border-b-[3px] border-[#087474] bg-[#1b2b5b] px-3 py-2 text-white">
                   <span className="font-black text-sm">{language === 'ar' ? 'الإشعارات' : 'Notifications'} {count > 0 && `(${count})`}</span>
                   <button title={language === 'ar' ? 'إغلاق الإشعارات' : 'Close notifications'} onClick={() => { setShowNotifications(false); notificationButtonRef.current?.focus(); }} className="p-2 text-white/60 hover:text-white"><X size={16} /></button>
                 </div>
@@ -210,12 +205,12 @@ export const SystemNav: React.FC<SystemNavProps> = ({ currentView, setView, sync
                       title={n.title}
                       key={n.id}
                       onClick={() => { if (n.actionView) selectView(n.actionView as SystemView); else setShowNotifications(false); }}
-                      className={`w-full text-start p-3 hover:bg-gray-50 transition-colors flex items-start gap-2 ${n.severity === 'critical' ? 'border-s-4 border-red-500' :
-                        n.severity === 'warning' ? 'border-s-4 border-amber-500' : 'border-s-4 border-blue-400'
+                      className={`w-full text-start p-3 hover:bg-slate-50 transition-colors flex items-start gap-2 ${n.severity === 'critical' ? 'border-s-4 border-red-500' :
+                        n.severity === 'warning' ? 'border-s-4 border-amber-500' : 'border-s-4 border-[#087474]'
                         }`}
                     >
                       <div className={`mt-0.5 w-2 h-2 rounded-full shrink-0 ${n.severity === 'critical' ? 'bg-red-500' :
-                        n.severity === 'warning' ? 'bg-amber-500' : 'bg-blue-400'
+                        n.severity === 'warning' ? 'bg-amber-500' : 'bg-[#087474]'
                         }`} />
                       <div>
                         <p className="text-xs font-bold text-gray-800">{n.title}</p>
@@ -231,19 +226,19 @@ export const SystemNav: React.FC<SystemNavProps> = ({ currentView, setView, sync
 
           <button
             onClick={toggleLanguage}
-            className="w-full p-2 rounded-xl text-gold-400 hover:bg-white/5 hover:text-gold-300 transition-all flex flex-col items-center justify-center gap-1 group"
+            className="flex min-h-11 w-full flex-col items-center justify-center gap-0.5 rounded p-1.5 font-bold text-[#d7e0f2] transition hover:bg-white/10 hover:text-white"
             title={language === 'ar' ? 'Switch to English' : 'تغيير للعربية'}
           >
             <Languages size={18} />
-            <span className="text-[10px] font-bold uppercase">{language === 'ar' ? 'English' : 'عربي'}</span>
+            <span className="text-[11px] font-extrabold uppercase">{language === 'ar' ? 'English' : 'عربي'}</span>
           </button>
 
           <button
             onClick={logout}
-            className="w-full p-3 rounded-xl text-red-400 hover:bg-red-500/10 hover:text-red-300 transition-all flex justify-center group"
+            className="flex min-h-11 w-full items-center justify-center rounded p-1.5 text-red-300 transition hover:bg-red-500/15 hover:text-red-200"
             title={t('logout')}
           >
-            <LogOut size={20} className="group-hover:rotate-180 transition-transform duration-500" />
+            <LogOut size={18} />
           </button>
         </div>
       </div>

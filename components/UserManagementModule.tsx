@@ -1,10 +1,15 @@
 
 import { createPortal } from 'react-dom';
-import React, { useState, useEffect } from 'react'; // UserManagementModule
+import React, { useState, useEffect, useMemo } from 'react'; // UserManagementModule
 import { useLanguage } from '../contexts/LanguageContext';
 import { useAuth } from '../contexts/AuthContext.tsx';
 import { User, UserRole, ROLE_PERMISSIONS, Permission, ALL_PERMISSIONS } from '../types';
-import { Users, Plus, Edit, Trash2, ShieldCheck, Check, X, Lock, Eye, Key, CheckSquare, Square, CheckCircle2 } from 'lucide-react';
+import { Plus, Edit, Trash2, ShieldCheck, Check, X, Key, Eye, EyeOff, Save, Search } from 'lucide-react';
+import {
+    voucherFontStyle, voucherInputClass, voucherLabelClass, voucherSectionClass,
+    voucherSectionTitleClass, voucherBtnClass, voucherBtnPrimaryClass,
+    voucherIconBtnClass, VoucherStats, VoucherBadge,
+} from './VoucherPrint.tsx';
 
 const ROLE_LABELS: Record<UserRole, string> = {
     admin: 'مدير النظام (Admin)',
@@ -14,14 +19,15 @@ const ROLE_LABELS: Record<UserRole, string> = {
     manager: 'مدير (Manager)'
 };
 
-const PermissionBadge: React.FC<{ permission: Permission }> = ({ permission }) => {
-    const label = ALL_PERMISSIONS.find(p => p.id === permission)?.label || permission;
-    return (
-        <span className="text-[10px] px-2 py-1 bg-gray-100 text-gray-600 rounded-full border border-gray-200">
-            {label}
-        </span>
-    );
-};
+const permissionLabel = (permission: Permission) =>
+    ALL_PERMISSIONS.find(p => p.id === permission)?.label || permission;
+
+const effectivePermissions = (user: User): Permission[] =>
+    user.role === 'admin'
+        ? ALL_PERMISSIONS.map(p => p.id)
+        : Array.isArray(user.customPermissions)
+            ? user.customPermissions
+            : (ROLE_PERMISSIONS[user.role] || []);
 
 export const UserManagementModule: React.FC<{ onTechnicianClose?: (created: boolean, accountId?: string, employeeId?: string) => void; technicianEmployees?: { id: string; name: string }[] }> = ({ onTechnicianClose, technicianEmployees = [] }) => {
     const { language } = useLanguage();
@@ -31,10 +37,15 @@ export const UserManagementModule: React.FC<{ onTechnicianClose?: (created: bool
     const [editingUser, setEditingUser] = useState<Partial<User>>(onTechnicianClose ? { role: 'technician', status: 'active' } : {});
     const [technicianEmployee, setTechnicianEmployee] = useState('');
     const [saveError, setSaveError] = useState('');
+    const [searchTerm, setSearchTerm] = useState('');
+    const [roleFilter, setRoleFilter] = useState<UserRole | 'all'>('all');
+    const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'inactive'>('all');
+    const [showPassword, setShowPassword] = useState(false);
     const closeForm = (created = false, accountId?: string) => {
         setSaveError('');
         setShowForm(false);
         setPassword('');
+        setShowPassword(false);
         onTechnicianClose?.(created, accountId, technicianEmployee);
     };
 
@@ -75,9 +86,9 @@ export const UserManagementModule: React.FC<{ onTechnicianClose?: (created: bool
             return;
         }
 
-        // Check if permissions differ from default role permissions
+        // Check if permissions differ from default role permissions (without mutating state or role defaults)
         const defaultPerms = ROLE_PERMISSIONS[editingUser.role] || [];
-        const isCustom = JSON.stringify(selectedPermissions.sort()) !== JSON.stringify(defaultPerms.sort());
+        const isCustom = JSON.stringify([...selectedPermissions].sort()) !== JSON.stringify([...defaultPerms].sort());
 
         const { password: _legacyPassword, ...safeEditingUser } = editingUser as User;
         const userToSave: User = {
@@ -113,13 +124,16 @@ export const UserManagementModule: React.FC<{ onTechnicianClose?: (created: bool
         } finally { setSaving(false); }
     };
 
-    const handleDelete = (id: string) => {
-        if (id === currentUser?.id) {
-            alert('لا يمكنك حذف حسابك الحالي!');
-            return;
-        }
-        if (window.confirm('هل أنت متأكد من حذف هذا المستخدم؟')) {
-            deleteUser(id).catch((error: any) => alert(error?.message || 'تعذر حذف المستخدم'));
+    const adminCount = users.filter(u => u.role === 'admin' && u.status === 'active').length;
+    const deleteBlockReason = (user: User) =>
+        user.id === currentUser?.id ? 'لا يمكنك حذف حسابك الحالي'
+            : user.role === 'admin' && adminCount <= 1 ? 'لا يمكن حذف آخر مدير نظام نشط'
+                : '';
+
+    const handleDelete = (user: User) => {
+        if (deleteBlockReason(user)) return;
+        if (window.confirm(`هل أنت متأكد من حذف المستخدم ${user.name}؟`)) {
+            deleteUser(user.id).catch((error: any) => alert(error?.message || 'تعذر حذف المستخدم'));
         }
     };
 
@@ -134,230 +148,296 @@ export const UserManagementModule: React.FC<{ onTechnicianClose?: (created: bool
     const viewPermissions = ALL_PERMISSIONS.filter(p => p.type === 'view');
     const actionPermissions = ALL_PERMISSIONS.filter(p => p.type === 'action');
 
-    return (
-        <div className={onTechnicianClose ? undefined : "flex-1 bg-gray-100 p-8 overflow-auto h-full animate-fade-in"}>
-            <div className="max-w-7xl mx-auto">
+    const filteredUsers = useMemo(() => users.filter(user =>
+        (roleFilter === 'all' || user.role === roleFilter)
+        && (statusFilter === 'all' || user.status === statusFilter)
+        && (!searchTerm || user.name.includes(searchTerm) || user.username.toLowerCase().includes(searchTerm.toLowerCase()))
+    ), [users, roleFilter, statusFilter, searchTerm]);
 
-                {!onTechnicianClose && <>
-                <div className="flex flex-wrap gap-3 justify-between items-center mb-8">
-                    <div>
-                        <h1 className="text-2xl font-bold text-jilco-900 flex items-center gap-2">
-                            <ShieldCheck className="text-gold-500" /> إدارة المستخدمين والصلاحيات
-                        </h1>
-                        <p className="text-gray-500 text-sm mt-1">إضافة موظفين للنظام وتحديد صلاحيات الوصول بدقة</p>
+    const permissionGroup = (title: string, perms: typeof ALL_PERMISSIONS, tone: 'view' | 'action') => (
+        <div>
+            <h5 className="mb-2 inline-block rounded bg-slate-100 px-2 py-1 text-xs font-black text-slate-600">{title}</h5>
+            <div className="grid grid-cols-1 gap-2 min-[420px]:grid-cols-2 md:grid-cols-3">
+                {perms.map(perm => {
+                    const checked = selectedPermissions.includes(perm.id);
+                    return (
+                        <label key={perm.id} className={`flex min-h-10 cursor-pointer items-center gap-2 rounded border px-2 py-1.5 transition ${checked ? (tone === 'view' ? 'border-[#087474]/50 bg-[#eef6f6]' : 'border-amber-300 bg-amber-50') : 'border-slate-300 bg-white hover:bg-slate-50'}`}>
+                            <span className={`grid h-4 w-4 shrink-0 place-items-center rounded border ${checked ? (tone === 'view' ? 'border-[#087474] bg-[#087474]' : 'border-amber-600 bg-amber-600') : 'border-slate-300 bg-white'}`}>
+                                {checked && <Check size={12} className="text-white" />}
+                            </span>
+                            <input title={`صلاحية: ${perm.label}`} type="checkbox" className="hidden" checked={checked} onChange={() => togglePermission(perm.id)} />
+                            <span className={`text-xs font-extrabold ${checked ? 'text-slate-900' : 'text-slate-600'}`}>{perm.label}</span>
+                        </label>
+                    );
+                })}
+            </div>
+        </div>
+    );
+
+    const userCard = (user: User) => {
+        const perms = effectivePermissions(user);
+        const viewCount = perms.filter(id => ALL_PERMISSIONS.find(p => p.id === id)?.type === 'view').length;
+        const actionCount = perms.length - viewCount;
+        const blocked = deleteBlockReason(user);
+        return (
+            <article key={user.id} className="flex flex-col overflow-hidden rounded-md border border-slate-300 bg-white">
+                <div className="flex items-start justify-between gap-2 p-3">
+                    <div className="flex min-w-0 gap-2.5">
+                        <span className={`grid h-11 w-11 shrink-0 place-items-center rounded-full text-lg font-black text-white ${user.role === 'admin' ? 'bg-[#1b2b5b]' : 'bg-[#087474]'}`}>
+                            {user.name.charAt(0)}
+                        </span>
+                        <div className="min-w-0">
+                            <h3 className="m-0 break-words font-black text-slate-900">{user.name}{user.id === currentUser?.id && <span className="text-xs font-extrabold text-[#087474]"> (أنت)</span>}</h3>
+                            <p className="m-0 break-all font-bold tabular-nums text-slate-500" dir="ltr">{user.username}</p>
+                        </div>
                     </div>
-                    <button
-                        title="إضافة مستخدم جديد"
-                        onClick={() => { setEditingUser({ role: 'sales', status: 'active' }); setShowForm(true); }}
-                        className="bg-jilco-900 text-white px-6 py-2.5 rounded-lg font-bold flex items-center gap-2 hover:bg-jilco-800 shadow-md text-sm"
-                    >
-                        <Plus size={18} /> مستخدم جديد
+                    <VoucherBadge tone={user.status === 'active' ? 'ok' : 'out'}>{user.status === 'active' ? 'نشط' : 'متوقف'}</VoucherBadge>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 bg-slate-50 px-3 py-2">
+                    <span className="flex items-center gap-1 font-black text-[#1b2b5b]"><Key size={13} /> {ROLE_LABELS[user.role]}</span>
+                    <span className="font-bold tabular-nums text-slate-500">{user.lastLogin ? `آخر دخول: ${new Date(user.lastLogin).toLocaleDateString('en-GB')}` : 'لم يسجل دخول'}</span>
+                </div>
+
+                <div className="flex-1 border-t border-slate-200 px-3 py-2.5">
+                    {user.role === 'admin' ? (
+                        <p className="m-0 flex items-center gap-1 font-black text-[#1b2b5b]"><ShieldCheck size={14} className="text-[#087474]" /> جميع الصلاحيات ({perms.length}) — مدير النظام</p>
+                    ) : (
+                        <>
+                            <p className="m-0 font-extrabold text-slate-700">
+                                {Array.isArray(user.customPermissions)
+                                    ? <span className="text-amber-700">صلاحيات مخصصة يدويًا</span>
+                                    : 'صلاحيات الدور الافتراضية'}
+                                {' '}· عرض {viewCount} · إدارية {actionCount} · المجموع {perms.length}
+                            </p>
+                            {perms.length > 0 ? (
+                                <details className="mt-1.5">
+                                    <summary className="min-h-8 cursor-pointer py-1 font-extrabold text-[#087474]">عرض الصلاحيات بالتفصيل</summary>
+                                    <div className="mt-1 flex flex-wrap gap-1">
+                                        {perms.map(id => (
+                                            <span key={id} className="rounded-full border border-slate-300 bg-slate-50 px-2 py-0.5 text-[11px] font-extrabold text-slate-700">{permissionLabel(id)}</span>
+                                        ))}
+                                    </div>
+                                </details>
+                            ) : (
+                                <p className="mb-0 mt-1 font-bold text-red-700">لا صلاحيات مفعّلة لهذا المستخدم.</p>
+                            )}
+                        </>
+                    )}
+                </div>
+
+                <div className="flex gap-2 border-t border-slate-200 bg-slate-50 p-2">
+                    <button title="تعديل المستخدم" onClick={() => { setEditingUser(user); setPassword(''); setShowPassword(false); setShowForm(true); }} className={`${voucherBtnClass} flex-1`}>
+                        <Edit size={14} /> تعديل
+                    </button>
+                    <button title={blocked || 'حذف المستخدم'} disabled={Boolean(blocked)} onClick={() => handleDelete(user)}
+                        className={`${voucherBtnClass} flex-1 border-red-300 text-red-700 hover:bg-red-50`}>
+                        <Trash2 size={14} /> حذف
                     </button>
                 </div>
+                {blocked && <p className="m-0 border-t border-slate-200 bg-white px-3 py-1.5 font-bold text-slate-500">{blocked}.</p>}
+            </article>
+        );
+    };
 
-                {/* Users List */}
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                    {users.map(user => (
-                        <div key={user.id} className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden hover:shadow-md transition-all group flex flex-col">
-                            <div className="p-5 flex justify-between items-start">
-                                <div className="flex gap-3">
-                                    <div className={`w-12 h-12 rounded-full flex items-center justify-center font-bold text-lg text-white shadow-md ${user.role === 'admin' ? 'bg-red-600' :
-                                        user.role === 'accountant' ? 'bg-green-600' :
-                                            user.role === 'sales' ? 'bg-blue-600' : 'bg-gray-600'
-                                        }`}>
-                                        {user.name.charAt(0)}
-                                    </div>
-                                    <div>
-                                        <h3 className="font-bold text-gray-900">{user.name}</h3>
-                                        <p className="text-xs text-gray-500 font-mono">@{user.username}</p>
-                                    </div>
+    return (
+        <div className={onTechnicianClose ? undefined : 'flex-1 overflow-auto bg-[#eef1f3] text-[13px] text-[#14202e]'} dir={onTechnicianClose ? undefined : 'rtl'} style={onTechnicianClose ? undefined : voucherFontStyle}>
+            {!onTechnicianClose && (
+                <header className="no-print sticky top-0 z-20 flex items-center gap-2.5 border-b border-slate-300 bg-white px-3 py-2">
+                    <h1 className="m-0 flex items-center gap-2 text-[15px] font-black text-[#1b2b5b]"><ShieldCheck size={17} className="text-[#087474]" /> إدارة المستخدمين والصلاحيات</h1>
+                    <div className="hidden max-w-[420px] flex-1 sm:block">
+                        <input title="بحث المستخدمين" type="text" placeholder="بحث بالاسم أو البريد…" value={searchTerm} onChange={e => setSearchTerm(e.target.value)} className={voucherInputClass} />
+                    </div>
+                    {currentUser?.name && (
+                        <div className="ms-auto flex items-center gap-2 font-extrabold text-slate-700">
+                            <span className="grid h-[30px] w-[30px] place-items-center rounded-full bg-[#087474] font-black text-white">{currentUser.name.trim().charAt(0) || 'م'}</span>
+                            <span className="hidden sm:inline">{currentUser.name}</span>
+                        </div>
+                    )}
+                </header>
+            )}
+
+            <div className={onTechnicianClose ? undefined : 'mx-auto grid max-w-[1400px] gap-3 p-3 pb-20 sm:pb-3'}>
+                {!onTechnicianClose && <>
+                    <div className="flex flex-wrap items-center gap-2">
+                        <p className="m-0 font-bold text-slate-600">إضافة مستخدمي النظام وتحديد صلاحيات الوصول بدقة. كلمات المرور لا تظهر هنا ولا تُحفظ في المتصفح.</p>
+                        <span className="flex-1" />
+                        <button title="إضافة مستخدم جديد" onClick={() => { setEditingUser({ role: 'sales', status: 'active' }); setPassword(''); setShowPassword(false); setShowForm(true); }} className={voucherBtnPrimaryClass}>
+                            <Plus size={15} /> مستخدم جديد
+                        </button>
+                    </div>
+
+                    <VoucherStats items={[
+                        { label: 'إجمالي المستخدمين', value: String(users.length) },
+                        { label: 'نشطون', value: String(users.filter(u => u.status === 'active').length), tone: 'teal' },
+                        { label: 'متوقفون', value: String(users.filter(u => u.status !== 'active').length), tone: 'red' },
+                        { label: 'مدراء النظام النشطون', value: String(adminCount) },
+                    ]} />
+
+                    <section className={voucherSectionClass}>
+                        <h2 className={voucherSectionTitleClass}>الفلاتر</h2>
+                        <div className="grid grid-cols-2 items-end gap-2 lg:grid-cols-[2fr_1fr_1fr]">
+                            <div className="col-span-2 lg:col-span-1">
+                                <label className={voucherLabelClass} htmlFor="users-search">بحث</label>
+                                <div className="relative">
+                                    <Search className="absolute right-2 top-2.5 text-slate-400" size={16} />
+                                    <input id="users-search" title="بحث المستخدمين" type="text" placeholder="الاسم أو البريد الإلكتروني…" value={searchTerm} onChange={e => setSearchTerm(e.target.value)} className={`${voucherInputClass} pr-8`} />
                                 </div>
-                                <span className={`px-2 py-1 rounded text-[10px] font-bold ${user.status === 'active' ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'}`}>
-                                    {user.status === 'active' ? 'نشط' : 'متوقف'}
-                                </span>
                             </div>
-
-                            <div className="px-5 py-3 border-t border-gray-50 bg-gray-50 flex justify-between items-center text-xs">
-                                <span className="font-bold text-jilco-800 flex items-center gap-1"><Key size={12} /> {ROLE_LABELS[user.role]}</span>
-                                <span className="text-gray-400">{user.lastLogin ? `دخول: ${new Date(user.lastLogin).toLocaleDateString('en-GB')}` : 'لم يسجل دخول'}</span>
+                            <div>
+                                <label className={voucherLabelClass} htmlFor="users-role-filter">الدور</label>
+                                <select id="users-role-filter" title="تصفية بالدور" value={roleFilter} onChange={e => setRoleFilter(e.target.value as typeof roleFilter)} className={voucherInputClass}>
+                                    <option value="all">جميع الأدوار</option>
+                                    {Object.entries(ROLE_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+                                </select>
                             </div>
-
-                            {/* Permissions Hint */}
-                            <div className="px-5 py-3 bg-white border-t border-gray-50 text-[10px] text-gray-500 flex-1">
-                                {user.role === 'admin' ? (
-                                    <span className="text-red-500 font-bold flex items-center gap-1"><ShieldCheck size={12} /> جميع الصلاحيات (Super Admin)</span>
-                                ) : (
-                                    <div className="flex flex-wrap gap-1">
-                                        {user.customPermissions ? (
-                                            <span className="text-amber-600 font-bold w-full mb-1">تم تخصيص الصلاحيات يدوياً ({user.customPermissions.length})</span>
-                                        ) : (
-                                            <span className="text-gray-400 w-full mb-1">صلاحيات الدور الافتراضية ({(ROLE_PERMISSIONS[user.role] || []).length})</span>
-                                        )}
-                                    </div>
-                                )}
-                            </div>
-
-                            <div className="p-3 border-t border-gray-100 flex gap-2 bg-gray-50/50">
-                                <button title="تعديل المستخدم" onClick={() => { setEditingUser(user); setShowForm(true); }} className="flex-1 py-2 bg-white border border-gray-200 rounded text-blue-600 text-xs font-bold hover:bg-blue-50 flex items-center justify-center gap-1 transition-colors">
-                                    <Edit size={14} /> تعديل
-                                </button>
-                                <button title="حذف المستخدم" onClick={() => handleDelete(user.id)} className="flex-1 py-2 bg-white border border-gray-200 rounded text-red-600 text-xs font-bold hover:bg-red-50 flex items-center justify-center gap-1 transition-colors">
-                                    <Trash2 size={14} /> حذف
-                                </button>
+                            <div>
+                                <label className={voucherLabelClass} htmlFor="users-status-filter">الحالة</label>
+                                <select id="users-status-filter" title="تصفية بالحالة" value={statusFilter} onChange={e => setStatusFilter(e.target.value as typeof statusFilter)} className={voucherInputClass}>
+                                    <option value="all">الكل</option>
+                                    <option value="active">نشط</option>
+                                    <option value="inactive">متوقف</option>
+                                </select>
                             </div>
                         </div>
-                    ))}
-                </div>
+                        <p role="status" className="mb-0 mt-2 font-bold text-slate-500">المستخدمون المعروضون: {filteredUsers.length} من {users.length}</p>
+                    </section>
 
+                    {filteredUsers.length === 0
+                        ? <p role="status" className="m-0 rounded-md border border-slate-300 bg-white p-10 text-center font-bold text-slate-400">لا يوجد مستخدمون يطابقون البحث والفلاتر.</p>
+                        : <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">{filteredUsers.map(userCard)}</div>}
                 </>}
+
                 {/* Modal Form */}
                 {showForm && createPortal(
-                    <div role="dialog" aria-modal="true" aria-label={onTechnicianClose ? "إنشاء حساب فني" : "المستخدم"} className="fixed inset-0 bg-black/60 z-[9999] flex items-center justify-center p-4">
-                        <div className={`bg-white rounded-xl shadow-2xl w-full ${onTechnicianClose ? "max-w-md" : "max-w-4xl"} max-h-[90dvh] flex flex-col animate-fade-in overflow-hidden`}>
-
-                            {/* Header */}
-                            <div className="flex justify-between items-center p-6 border-b border-gray-100 bg-gray-50">
-                                <h3 className="font-bold text-lg text-jilco-900 flex items-center gap-2">
-                                    {editingUser.id ? <Edit size={20} /> : <Plus size={20} />}
+                    <div role="dialog" aria-modal="true" aria-label={onTechnicianClose ? 'إنشاء حساب فني' : 'المستخدم'}
+                        className="fixed inset-0 z-[9999] flex items-end justify-center bg-black/50 p-0 sm:items-center sm:p-4">
+                        <div style={voucherFontStyle} className={`flex max-h-[95dvh] w-full ${onTechnicianClose ? 'max-w-md' : 'max-w-4xl'} flex-col overflow-hidden rounded-t-md border border-slate-300 bg-white text-[13px] text-[#14202e] sm:rounded-md`}>
+                            {/* Header with save on top */}
+                            <div className="flex flex-wrap items-center gap-2 border-b border-slate-300 bg-white px-3 py-2">
+                                <h3 className="m-0 flex items-center gap-1.5 text-[15px] font-black text-[#1b2b5b]">
+                                    {editingUser.id ? <Edit size={16} className="text-[#087474]" /> : <Plus size={16} className="text-[#087474]" />}
                                     {editingUser.id ? 'تعديل بيانات وصلاحيات المستخدم' : onTechnicianClose ? t('إنشاء حساب فني', 'Create technician account', 'ٹیکنیشن اکاؤنٹ بنائیں') : 'إضافة مستخدم جديد'}
                                 </h3>
-                                <button title="إغلاق النافذة" disabled={saving} onClick={() => closeForm()} className="p-2 hover:bg-gray-200 rounded-full transition-colors"><X size={20} /></button>
+                                <span className="flex-1" />
+                                <button title="حفظ المستخدم" disabled={saving || (!!onTechnicianClose && !technicianEmployee)} onClick={handleSave} className={voucherBtnPrimaryClass}>
+                                    <Save size={15} /> {saving ? t('جارٍ الحفظ...', 'Saving…', 'محفوظ ہو رہا ہے') : t('حفظ التغييرات', 'Save', 'محفوظ کریں')}
+                                </button>
+                                <button title="إغلاق النافذة" disabled={saving} onClick={() => closeForm()} className={voucherIconBtnClass}><X size={16} /></button>
                             </div>
 
-                            <div className="flex-1 overflow-y-auto p-6">
-                                <div className={onTechnicianClose ? "" : "grid grid-cols-1 lg:grid-cols-3 gap-8"}>
-                                    {/* Left Side: Basic Info */}
-                                    <div className="lg:col-span-1 space-y-5">
-                                        <h4 className="font-bold text-gray-800 text-sm border-b pb-2 mb-4">{t('البيانات الأساسية', 'Account details', 'اکاؤنٹ کی تفصیلات')}</h4>
-                                        {onTechnicianClose && <label className="block font-bold text-sm">
-                                            {t('الموظف المرتبط بالحساب', 'Employee linked to account', 'اکاؤنٹ سے منسلک ملازم')}
-                                            <select className="w-full p-3 border rounded-lg mt-1" required disabled={saving} value={technicianEmployee}
-                                                onChange={e => {
-                                                    const id = e.target.value;
-                                                    setTechnicianEmployee(id);
-                                                    setEditingUser({ ...editingUser, name: technicianEmployees.find(t => t.id === id)?.name || '' });
-                                                }}>
-                                                <option value="">{technicianEmployees.length ? t('اختر موظفاً نشطاً', 'Select active employee', 'فعال ملازم منتخب کریں') : t('لا يوجد فني مؤهل متاح للربط', 'No eligible technicians available', 'کوئی اہل ٹیکنیشن دستیاب نہیں')}</option>
-                                                {technicianEmployees.map(employee => <option key={employee.id} value={employee.id}>{employee.name}</option>)}
-                                            </select>
-                                        </label>}
+                            <div className="flex-1 overflow-y-auto p-3">
+                                <div className={onTechnicianClose ? '' : 'grid grid-cols-1 items-start gap-4 lg:grid-cols-3'}>
+                                    {/* Basic Info */}
+                                    <div className="grid gap-3 lg:col-span-1">
+                                        <h4 className={voucherSectionTitleClass}>{t('البيانات الأساسية', 'Account details', 'اکاؤنٹ کی تفصیلات')}</h4>
+                                        {onTechnicianClose && (
+                                            <div>
+                                                <label className={voucherLabelClass} htmlFor="user-technician-employee">{t('الموظف المرتبط بالحساب', 'Employee linked to account', 'اکاؤنٹ سے منسلک ملازم')}</label>
+                                                <select id="user-technician-employee" className={voucherInputClass} required disabled={saving} value={technicianEmployee}
+                                                    onChange={e => {
+                                                        const id = e.target.value;
+                                                        setTechnicianEmployee(id);
+                                                        setEditingUser({ ...editingUser, name: technicianEmployees.find(t => t.id === id)?.name || '' });
+                                                    }}>
+                                                    <option value="">{technicianEmployees.length ? t('اختر موظفاً نشطاً', 'Select active employee', 'فعال ملازم منتخب کریں') : t('لا يوجد فني مؤهل متاح للربط', 'No eligible technicians available', 'کوئی اہل ٹیکنیشن دستیاب نہیں')}</option>
+                                                    {technicianEmployees.map(employee => <option key={employee.id} value={employee.id}>{employee.name}</option>)}
+                                                </select>
+                                            </div>
+                                        )}
                                         <div>
-                                            <label className="block text-xs font-bold text-gray-600 mb-1">{t('الاسم الكامل', 'Full name', 'پورا نام')}</label>
-                                            <input title="الاسم الكامل" type="text" value={editingUser.name || ''} onChange={e => setEditingUser({ ...editingUser, name: e.target.value })} className="w-full p-2.5 border rounded-lg text-sm focus:ring-2 focus:ring-jilco-500 outline-none" />
+                                            <label className={voucherLabelClass} htmlFor="user-name">{t('الاسم الكامل', 'Full name', 'پورا نام')}</label>
+                                            <input id="user-name" title="الاسم الكامل" type="text" value={editingUser.name || ''} onChange={e => setEditingUser({ ...editingUser, name: e.target.value })} className={voucherInputClass} />
                                         </div>
-
                                         <div>
-                                            <label className="block text-xs font-bold text-gray-600 mb-1">{t('البريد الإلكتروني للمستخدم', 'Email', 'ای میل')}</label>
-                                            <input title="البريد الإلكتروني للمستخدم" type="email" inputMode="email" autoComplete="email" placeholder="name@company.com" value={editingUser.username || ''} onChange={e => setEditingUser({ ...editingUser, username: e.target.value })} className="w-full p-2.5 border rounded-lg text-sm font-mono focus:ring-2 focus:ring-jilco-500 outline-none" dir="ltr" />
+                                            <label className={voucherLabelClass} htmlFor="user-email">{t('البريد الإلكتروني للمستخدم', 'Email', 'ای میل')}</label>
+                                            <input id="user-email" title="البريد الإلكتروني للمستخدم" type="email" inputMode="email" autoComplete="email" placeholder="name@company.com" value={editingUser.username || ''} onChange={e => setEditingUser({ ...editingUser, username: e.target.value })} className={`${voucherInputClass} tabular-nums`} dir="ltr" />
                                         </div>
-
                                         <div>
-                                            <label className="block text-xs font-bold text-gray-600 mb-1">{t('كلمة المرور', 'Password', 'پاس ورڈ')}</label>
-                                            <input title="كلمة المرور المؤقتة" type="password" value={password} onChange={e => setPassword(e.target.value)} placeholder={editingUser.id ? 'ترك فارغاً للإبقاء' : t('8 أحرف على الأقل', 'At least 8 characters', 'کم از کم 8 حروف')} autoComplete="new-password" className="w-full p-2.5 border rounded-lg text-sm font-mono focus:ring-2 focus:ring-jilco-500 outline-none" dir="ltr" />
-                                            <p className="text-[10px] text-gray-400 mt-1">{t('لا تُحفظ كلمة المرور داخل المتصفح أو النسخ السحابية.', 'The app does not store passwords in browser storage or backups.', 'ایپ براؤزر یا بیک اپ میں پاس ورڈ محفوظ نہیں کرتی۔')}</p>
+                                            <label className={voucherLabelClass} htmlFor="user-password">{t('كلمة المرور', 'Password', 'پاس ورڈ')}</label>
+                                            <div className="flex gap-1">
+                                                <input id="user-password" title="كلمة المرور المؤقتة" type={showPassword ? 'text' : 'password'} value={password} onChange={e => setPassword(e.target.value)}
+                                                    placeholder={editingUser.id ? 'ترك فارغاً للإبقاء على الحالية' : t('8 أحرف على الأقل', 'At least 8 characters', 'کم از کم 8 حروف')}
+                                                    autoComplete="new-password" className={`${voucherInputClass} tabular-nums`} dir="ltr" />
+                                                <button type="button" title={showPassword ? 'إخفاء كلمة المرور المدخلة' : 'إظهار كلمة المرور المدخلة'} aria-pressed={showPassword}
+                                                    onClick={() => setShowPassword(v => !v)} className={voucherIconBtnClass}>
+                                                    {showPassword ? <EyeOff size={15} /> : <Eye size={15} />}
+                                                </button>
+                                            </div>
+                                            <p className="mb-0 mt-1 font-bold text-slate-500">
+                                                {t('لا تُحفظ كلمة المرور داخل المتصفح أو النسخ السحابية، ولا تظهر بعد الحفظ.', 'The app does not store passwords in browser storage or backups.', 'ایپ براؤزر یا بیک اپ میں پاس ورڈ محفوظ نہیں کرتی۔')}
+                                                {!editingUser.id && password.length > 0 && password.length < 8 && <span className="text-red-700"> ({password.length}/8)</span>}
+                                            </p>
                                         </div>
 
                                         {!onTechnicianClose && <>
-                                        <div>
-                                            <label className="block text-xs font-bold text-gray-600 mb-1">الصلاحية / الدور (Role)</label>
-                                            <select
-                                                disabled={editingUser.role === 'technician'} title="دور المستخدم"
-                                                value={editingUser.role || 'sales'}
-                                                onChange={e => {
-                                                    const newRole = e.target.value as UserRole;
-                                                    setEditingUser({ ...editingUser, role: newRole, customPermissions: undefined }); // Reset custom on role change
-                                                    setSelectedPermissions(ROLE_PERMISSIONS[newRole] || []); // Reset UI checks
-                                                }}
-                                                className="w-full p-2.5 border rounded-lg text-sm bg-white focus:ring-2 focus:ring-jilco-500 outline-none"
-                                            >
-                                                {Object.entries(ROLE_LABELS).filter(([k]) => k !== 'technician' || editingUser.role === k).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-                                            </select>
-                                            <p className="text-[10px] text-gray-400 mt-1">تغيير الدور سيقوم بإعادة ضبط الصلاحيات للافتراضي.</p>
-                                        </div>
-
-                                        <div>
-                                            <label className="block text-xs font-bold text-gray-600 mb-1">حالة الحساب</label>
-                                            <select disabled={editingUser.role === 'technician'} title="حالة الحساب" value={editingUser.status || 'active'} onChange={e => setEditingUser({ ...editingUser, status: e.target.value as any })} className="w-full p-2.5 border rounded-lg text-sm bg-white focus:ring-2 focus:ring-jilco-500 outline-none">
-                                                <option value="active">نشط (يمكنه الدخول)</option>
-                                                <option value="inactive">موقوف (ممنوع من الدخول)</option>
-                                            </select>
-                                        </div>
+                                            <div>
+                                                <label className={voucherLabelClass} htmlFor="user-role">الصلاحية / الدور (Role)</label>
+                                                <select id="user-role" disabled={editingUser.role === 'technician'} title="دور المستخدم"
+                                                    value={editingUser.role || 'sales'}
+                                                    onChange={e => {
+                                                        const newRole = e.target.value as UserRole;
+                                                        setEditingUser({ ...editingUser, role: newRole, customPermissions: undefined }); // Reset custom on role change
+                                                        setSelectedPermissions(ROLE_PERMISSIONS[newRole] || []); // Reset UI checks
+                                                    }}
+                                                    className={voucherInputClass}>
+                                                    {Object.entries(ROLE_LABELS).filter(([k]) => k !== 'technician' || editingUser.role === k).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+                                                </select>
+                                                <p className="mb-0 mt-1 font-bold text-slate-500">تغيير الدور يعيد ضبط الصلاحيات إلى الافتراضي.</p>
+                                            </div>
+                                            <div>
+                                                <label className={voucherLabelClass} htmlFor="user-status">حالة الحساب</label>
+                                                <select id="user-status" disabled={editingUser.role === 'technician'} title="حالة الحساب" value={editingUser.status || 'active'}
+                                                    onChange={e => setEditingUser({ ...editingUser, status: e.target.value as any })} className={voucherInputClass}>
+                                                    <option value="active">نشط (يمكنه الدخول)</option>
+                                                    <option value="inactive">موقوف (ممنوع من الدخول)</option>
+                                                </select>
+                                            </div>
                                         </>}
                                     </div>
 
-                                    {/* Right Side: Permissions Grid */}
-                                    <div hidden={!!onTechnicianClose} className="lg:col-span-2">
-                                        <div className="flex justify-between items-center mb-4 border-b pb-2">
-                                            <h4 className="font-bold text-gray-800 text-sm flex items-center gap-2">
-                                                <Key size={16} className="text-jilco-600" /> التحكم في الصلاحيات
-                                            </h4>
-                                            <div className="text-xs">
-                                                {editingUser.role === 'admin' ? (
-                                                    <span className="text-red-500 font-bold">المسؤول لديه كافة الصلاحيات تلقائياً</span>
-                                                ) : (
-                                                    <span className="text-gray-500">
-                                                        تم تحديد <span className="font-bold text-jilco-600">{selectedPermissions.length}</span> صلاحية
-                                                    </span>
-                                                )}
-                                            </div>
+                                    {/* Permissions Grid */}
+                                    <div hidden={!!onTechnicianClose} className="mt-4 lg:col-span-2 lg:mt-0">
+                                        <div className="mb-2 flex flex-wrap items-center gap-2">
+                                            <h4 className={`${voucherSectionTitleClass} mb-0 flex items-center gap-1.5`}><Key size={15} /> التحكم في الصلاحيات</h4>
+                                            <span className="flex-1" />
+                                            {editingUser.role === 'admin' ? (
+                                                <span className="font-black text-[#1b2b5b]">المسؤول لديه كافة الصلاحيات تلقائيًا</span>
+                                            ) : (
+                                                <>
+                                                    <span className="font-extrabold text-slate-600">المحدد: <b className="tabular-nums text-[#087474]">{selectedPermissions.length}</b> من {ALL_PERMISSIONS.length}</span>
+                                                    <button type="button" title="إعادة صلاحيات الدور الافتراضية" onClick={() => setSelectedPermissions(ROLE_PERMISSIONS[editingUser.role || 'sales'] || [])} className={voucherBtnClass}>افتراضي الدور</button>
+                                                    <button type="button" title="مسح كل الصلاحيات" onClick={() => setSelectedPermissions([])} className={voucherBtnClass}>مسح الكل</button>
+                                                </>
+                                            )}
                                         </div>
 
                                         {editingUser.role === 'admin' ? (
-                                            <div className="bg-red-50 p-8 rounded-xl border border-red-100 text-center">
-                                                <ShieldCheck size={48} className="text-red-300 mx-auto mb-3" />
-                                                <p className="font-bold text-red-700">حساب المدير العام (Admin)</p>
-                                                <p className="text-sm text-red-500 mt-2">لا يمكن تقييد صلاحيات هذا الحساب. يمتلك وصولاً كاملاً للنظام.</p>
+                                            <div className="rounded-md border border-slate-300 bg-slate-50 p-6 text-center">
+                                                <ShieldCheck size={40} className="mx-auto mb-2 text-[#087474]" />
+                                                <p className="m-0 font-black text-[#1b2b5b]">حساب المدير العام (Admin)</p>
+                                                <p className="mb-0 mt-1 font-bold text-slate-600">لا يمكن تقييد صلاحيات هذا الحساب. يمتلك وصولاً كاملاً للنظام ({ALL_PERMISSIONS.length} صلاحية).</p>
                                             </div>
                                         ) : (
-                                            <div className="space-y-6">
-                                                {/* View Permissions */}
-                                                <div>
-                                                    <h5 className="text-xs font-bold text-gray-500 uppercase mb-3 bg-gray-100 p-1.5 rounded inline-block">صلاحيات العرض والوصول (Pages)</h5>
-                                                    <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
-                                                        {viewPermissions.map(perm => (
-                                                            <label key={perm.id} className={`flex items-center gap-2 p-2 rounded border cursor-pointer transition-all ${selectedPermissions.includes(perm.id) ? 'bg-blue-50 border-blue-200' : 'bg-white border-gray-200 hover:bg-gray-50'}`}>
-                                                                <div className={`w-4 h-4 rounded border flex items-center justify-center ${selectedPermissions.includes(perm.id) ? 'bg-blue-600 border-blue-600' : 'bg-white border-gray-300'}`}>
-                                                                    {selectedPermissions.includes(perm.id) && <Check size={12} className="text-white" />}
-                                                                </div>
-                                                                <input title={`صلاحية الوصول: ${perm.label}`} type="checkbox" className="hidden" checked={selectedPermissions.includes(perm.id)} onChange={() => togglePermission(perm.id)} />
-                                                                <span className={`text-xs font-bold ${selectedPermissions.includes(perm.id) ? 'text-blue-800' : 'text-gray-600'}`}>{perm.label}</span>
-                                                            </label>
-                                                        ))}
-                                                    </div>
-                                                </div>
-
-                                                {/* Action Permissions */}
-                                                <div>
-                                                    <h5 className="text-xs font-bold text-gray-500 uppercase mb-3 bg-gray-100 p-1.5 rounded inline-block">صلاحيات إدارية (Actions)</h5>
-                                                    <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
-                                                        {actionPermissions.map(perm => (
-                                                            <label key={perm.id} className={`flex items-center gap-2 p-2 rounded border cursor-pointer transition-all ${selectedPermissions.includes(perm.id) ? 'bg-amber-50 border-amber-200' : 'bg-white border-gray-200 hover:bg-gray-50'}`}>
-                                                                <div className={`w-4 h-4 rounded border flex items-center justify-center ${selectedPermissions.includes(perm.id) ? 'bg-amber-600 border-amber-600' : 'bg-white border-gray-300'}`}>
-                                                                    {selectedPermissions.includes(perm.id) && <Check size={12} className="text-white" />}
-                                                                </div>
-                                                                <input title={`صلاحية إدارية: ${perm.label}`} type="checkbox" className="hidden" checked={selectedPermissions.includes(perm.id)} onChange={() => togglePermission(perm.id)} />
-                                                                <span className={`text-xs font-bold ${selectedPermissions.includes(perm.id) ? 'text-amber-800' : 'text-gray-600'}`}>{perm.label}</span>
-                                                            </label>
-                                                        ))}
-                                                    </div>
-                                                </div>
+                                            <div className="grid gap-4">
+                                                {permissionGroup('صلاحيات العرض والوصول (Pages)', viewPermissions, 'view')}
+                                                {permissionGroup('صلاحيات إدارية (Actions)', actionPermissions, 'action')}
                                             </div>
                                         )}
                                     </div>
                                 </div>
                             </div>
 
-                            {saveError && <p role="alert" className="px-5 py-2 text-sm text-red-800 bg-red-50 break-words">{saveError}</p>}
-                            <div className="flex flex-wrap justify-end gap-3 p-3 border-t border-gray-100 bg-gray-50">
-                                <button title="إلغاء النافذة" disabled={saving} onClick={() => closeForm()} className="px-6 py-2.5 text-gray-600 hover:bg-gray-200 rounded-lg font-bold text-sm transition-colors">{t('إلغاء', 'Cancel', 'منسوخ کریں')}</button>
-                                <button title="حفظ المستخدم" disabled={saving || (!!onTechnicianClose && !technicianEmployee)} onClick={handleSave} className="px-8 py-2.5 bg-jilco-900 text-white rounded-lg hover:bg-jilco-800 font-bold text-sm shadow-lg flex items-center gap-2 transition-colors disabled:opacity-50">
-                                    <CheckCircle2 size={18} /> {saving ? t('جارٍ الحفظ...', 'Saving…', 'محفوظ ہو رہا ہے') : t('حفظ التغييرات', 'Save', 'محفوظ کریں')}
+                            {saveError && <p role="alert" className="m-0 border-t border-red-200 bg-red-50 px-3 py-2 font-bold break-words text-red-800">{saveError}</p>}
+                            <div className="flex flex-wrap justify-end gap-2 border-t border-slate-300 bg-slate-50 px-3 py-2">
+                                <button title="إلغاء النافذة" disabled={saving} onClick={() => closeForm()} className={voucherBtnClass}>{t('إلغاء', 'Cancel', 'منسوخ کریں')}</button>
+                                <button title="حفظ المستخدم" disabled={saving || (!!onTechnicianClose && !technicianEmployee)} onClick={handleSave} className={voucherBtnPrimaryClass}>
+                                    <Save size={15} /> {saving ? t('جارٍ الحفظ...', 'Saving…', 'محفوظ ہو رہا ہے') : t('حفظ التغييرات', 'Save', 'محفوظ کریں')}
                                 </button>
                             </div>
                         </div>
                     </div>, document.body
                 )}
-
             </div>
         </div>
     );

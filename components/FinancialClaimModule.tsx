@@ -1,410 +1,542 @@
-import React, { useState, useEffect } from 'react';
-import { FileWarning, Plus, Search, Edit, Trash2, Printer, Save, ArrowLeft, Building, Phone, Mail, MapPin, Globe } from 'lucide-react';
-import { FinancialClaim, Customer, CompanyConfig } from '../types';
+import React, { useEffect, useMemo, useState } from 'react';
+import { ArrowRight, Edit, FileWarning, Plus, Printer, Save, Trash2 } from 'lucide-react';
+import { CompanyConfig, FinancialClaim } from '../types';
 import { useData } from '../contexts/DataContext.tsx';
-import { useSales } from '../contexts/SalesContext.tsx';
 import { useProject } from '../contexts/ProjectContext.tsx';
+import { useSales } from '../contexts/SalesContext.tsx';
+import { ShareButton } from './ShareButton.tsx';
+import { amountInArabicWords, formatInvoiceMoney } from '../lib/invoiceCalculations.mjs';
+import {
+  VoucherBadge, VoucherStats, voucherBtnClass, voucherBtnNavyClass, voucherBtnPrimaryClass,
+  voucherFontStyle, voucherIconBtnClass, voucherInputClass, voucherLabelClass,
+  voucherSectionClass, voucherSectionTitleClass, voucherTdClass, voucherThClass,
+} from './VoucherPrint.tsx';
 
 const INITIAL_CONFIG: CompanyConfig = {
-  taxNumber: '',
-  logo: null,
-  stamp: null,
-  headerTitle: 'جيلكو للمصاعد',
-  headerSubtitle: 'Jilco Elevators Co.',
-  footerText: '',
-  contactPhone: '',
-  contactEmail: '',
-  bankAccounts: []
+  taxNumber: '', logo: null, stamp: null, headerTitle: 'جيلكو للمصاعد',
+  headerSubtitle: 'JEELCO Elevators', footerText: '', contactPhone: '',
+  contactEmail: '', bankAccounts: [],
 };
-
-// --- Tafqit Helper (Reusable) ---
-const tafqit = (number: number): string => {
-  if (number === 0) return "صفر";
-  const units = ["", "واحد", "اثنان", "ثلاثة", "أربعة", "خمسة", "ستة", "سبعة", "ثمانية", "تسعة"];
-  const thousands = ["", "ألف", "ألفان", "ثلاثة آلاف", "أربعة آلاف", "خمسة آلاف", "ستة آلاف", "سبعة آلاف", "ثمانية آلاف", "تسعة آلاف"];
-  if (number >= 1000000) return `${number} ريال سعودي`;
-  const k = Math.floor(number / 1000);
-  const remainder = number % 1000;
-  let text = "";
-  if (k > 0) {
-    if (k === 1) text += "ألف";
-    else if (k === 2) text += "ألفان";
-    else if (k >= 3 && k <= 10) text += thousands[k];
-    else text += `${k} ألف`;
-    if (remainder > 0) text += " و ";
-  }
-  if (remainder > 0 || text === "") text += `${remainder}`;
-  return text + " ريال سعودي فقط لا غير";
+const DEFAULT_NOTES = 'نرجو من سعادتكم التكرم بسداد المبلغ المستحق لاستكمال الأعمال حسب الجدول الزمني.';
+const statusLabels: Record<FinancialClaim['status'], string> = {
+  pending: 'معلّقة', paid: 'مسددة', cancelled: 'ملغاة',
 };
+const statusTone = (status: string): 'ok' | 'out' | 'draft' =>
+  status === 'paid' ? 'ok' : status === 'cancelled' ? 'out' : 'draft';
+const today = () => new Date().toISOString().split('T')[0];
 
 export const FinancialClaimModule: React.FC = () => {
+  const { config: companyConfig } = useData();
   const { customers } = useSales();
-  const {
-    claims,
-    saveProjectRecord, deleteProjectRecord
-  } = useProject();
+  const { claims, contracts, saveProjectRecord, deleteProjectRecord } = useProject();
 
   const [viewMode, setViewMode] = useState<'list' | 'editor'>('list');
   const [config, setConfig] = useState<CompanyConfig>(INITIAL_CONFIG);
   const [searchTerm, setSearchTerm] = useState('');
-
+  const [statusFilter, setStatusFilter] = useState<'all' | FinancialClaim['status']>('all');
+  const [fromDate, setFromDate] = useState('');
+  const [toDate, setToDate] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [savedSnapshot, setSavedSnapshot] = useState<string | null>(null);
+  const [printWhenReady, setPrintWhenReady] = useState(false);
   const [currentClaim, setCurrentClaim] = useState<FinancialClaim>({
-    id: '',
-    number: `FC-${new Date().getFullYear()}-001`,
-    date: new Date().toISOString().split('T')[0],
-    customerId: '',
-    customerName: '',
-    projectName: '',
-    claimAmount: 0,
-    description: '',
-    notes: 'نرجو من سعادتكم التكرم بسداد المبلغ المستحق لاستكمال الأعمال حسب الجدول الزمني.',
-    status: 'pending'
+    id: '', number: `FC-${new Date().getFullYear()}-001`, date: today(),
+    customerId: '', customerName: '', projectName: '', claimAmount: 0,
+    description: '', notes: DEFAULT_NOTES, status: 'pending',
   });
+  const isDirty = savedSnapshot === null || JSON.stringify(currentClaim) !== savedSnapshot;
 
-  // Load Data
   useEffect(() => {
-    const savedConfig = localStorage.getItem('jilco_quote_data');
-    if (savedConfig) try {
-      const parsed = JSON.parse(savedConfig);
-      if (parsed.config) setConfig(parsed.config);
-    } catch (e) { }
+    if (companyConfig) setConfig({ ...INITIAL_CONFIG, ...companyConfig });
+  }, [companyConfig]);
+  useEffect(() => {
+    try {
+      const parsed = JSON.parse(localStorage.getItem('jilco_quote_data') || '{}');
+      if (parsed.config) setConfig(prev => ({ ...prev, ...parsed.config }));
+    } catch { /* Company config from DataContext stays authoritative. */ }
   }, []);
 
-  // Actions
+  // Print requested from the list runs only after the saved claim is rendered.
+  useEffect(() => {
+    if (!printWhenReady || viewMode !== 'editor' || isDirty) return;
+    const timer = window.setTimeout(() => {
+      setPrintWhenReady(false);
+      window.print();
+    }, 60);
+    return () => window.clearTimeout(timer);
+  }, [printWhenReady, viewMode, isDirty, currentClaim]);
+
+  const claimList = useMemo(
+    () => [...(claims || [])].sort((a: any, b: any) =>
+      String(b?.date || '').localeCompare(String(a?.date || ''))
+      || String(b?.number || '').localeCompare(String(a?.number || ''))),
+    [claims],
+  );
+  const stats = useMemo(() => {
+    const sum = (status: string) => claimList
+      .filter((c: any) => (c?.status || 'pending') === status)
+      .reduce((total: number, c: any) => total + (Number(c.claimAmount) || 0), 0);
+    const count = (status: string) => claimList.filter((c: any) => (c?.status || 'pending') === status).length;
+    return {
+      pending: sum('pending'), pendingCount: count('pending'),
+      paid: sum('paid'), paidCount: count('paid'),
+      cancelledCount: count('cancelled'), total: claimList.length,
+    };
+  }, [claimList]);
+
+  const query = searchTerm.trim().toLowerCase();
+  const filteredClaims = claimList.filter((claim: any) => {
+    const status = claim?.status || 'pending';
+    const date = String(claim?.date || '').slice(0, 10);
+    return (statusFilter === 'all' || status === statusFilter)
+      && (!fromDate || date >= fromDate)
+      && (!toDate || date <= toDate)
+      && (!query || [claim.number, claim.customerName, claim.projectName, claim.description, claim.contractNumber]
+        .some(value => String(value || '').toLowerCase().includes(query)));
+  });
+
+  const update = (patch: Partial<FinancialClaim>) =>
+    setCurrentClaim(prev => ({ ...prev, ...patch }));
+
   const handleCreateNew = () => {
+    if (viewMode === 'editor' && isDirty
+      && !window.confirm('توجد تغييرات غير محفوظة. إنشاء مطالبة جديدة سيتجاهلها. متابعة؟')) return;
+    const year = new Date().getFullYear();
+    const nextSequence = claimList.reduce((max: number, claim: any) => {
+      const match = new RegExp(`^FC-${year}-(\\d+)$`).exec(String(claim?.number || ''));
+      return match ? Math.max(max, Number(match[1]) || 0) : max;
+    }, 0) + 1;
     setCurrentClaim({
       id: Date.now().toString(),
-      number: `FC-${new Date().getFullYear()}-${String(claims.length + 1).padStart(3, '0')}`,
-      date: new Date().toISOString().split('T')[0],
-      customerId: '',
-      customerName: '',
-      projectName: '',
-      claimAmount: 0,
-      description: '',
-      notes: 'نرجو من سعادتكم التكرم بسداد المبلغ المستحق لاستكمال الأعمال حسب الجدول الزمني.',
-      status: 'pending'
+      number: `FC-${year}-${String(nextSequence).padStart(3, '0')}`,
+      date: today(), customerId: '', customerName: '', projectName: '',
+      claimAmount: 0, description: '', notes: DEFAULT_NOTES, status: 'pending',
+      contractId: undefined, contractNumber: undefined,
     });
+    setSavedSnapshot(null);
     setViewMode('editor');
   };
 
-  const handleEdit = (claim: FinancialClaim) => {
-    setCurrentClaim(claim);
+  const handleEdit = (claim: FinancialClaim, print = false) => {
+    const linkedContract = !claim.contractId && claim.contractNumber
+      ? (contracts || []).find((c: any) => c.number === claim.contractNumber)
+      : undefined;
+    const normalized: FinancialClaim = {
+      ...claim,
+      contractId: claim.contractId || linkedContract?.id,
+      claimAmount: Number(claim.claimAmount) || 0,
+      status: claim.status || 'pending',
+      notes: claim.notes || '',
+      description: claim.description || '',
+      projectName: claim.projectName || '',
+    };
+    setCurrentClaim(normalized);
+    setSavedSnapshot(JSON.stringify(normalized));
+    setPrintWhenReady(print);
     setViewMode('editor');
   };
+
+  const validationErrors = [
+    !currentClaim.number.trim() && 'رقم المطالبة مطلوب.',
+    claimList.some((c: any) => c.id !== currentClaim.id
+      && String(c.number || '').trim().toLowerCase() === currentClaim.number.trim().toLowerCase())
+      && 'رقم المطالبة مستخدم في مطالبة أخرى.',
+    !currentClaim.date && 'تاريخ المطالبة مطلوب.',
+    !currentClaim.customerName.trim() && 'اسم العميل مطلوب.',
+    !(Number(currentClaim.claimAmount) >= 0.01) && 'مبلغ المطالبة يجب أن يكون أكبر من صفر.',
+    !currentClaim.description.trim() && 'بيان الدفعة مطلوب حتى لا تصدر مطالبة بلا سبب.',
+  ].filter(Boolean) as string[];
 
   const handleSave = async () => {
-    if (!currentClaim.customerName) return alert('اسم العميل مطلوب');
-    if (currentClaim.claimAmount <= 0) return alert('مبلغ المطالبة يجب أن يكون أكبر من صفر');
+    if (validationErrors.length) {
+      alert(validationErrors.join('\n'));
+      return;
+    }
+    const claim: FinancialClaim = {
+      ...currentClaim,
+      number: currentClaim.number.trim(),
+      customerName: currentClaim.customerName.trim(),
+      projectName: currentClaim.projectName.trim(),
+      claimAmount: Math.round(Number(currentClaim.claimAmount) * 100) / 100,
+    };
+    setSaving(true);
+    try {
+      const saved = await saveProjectRecord('jilco_claims_archive', claim.id, claim);
+      if (!saved) {
+        alert('تعذر حفظ المطالبة في السحابة. لم تُعتمد العملية؛ تحقق من الاتصال ثم أعد المحاولة.');
+        return;
+      }
+      setCurrentClaim(claim);
+      setSavedSnapshot(JSON.stringify(claim));
+    } finally {
+      setSaving(false);
+    }
+  };
 
-    await saveProjectRecord('jilco_claims_archive', currentClaim.id, currentClaim);
+  const handleDelete = async (claim: FinancialClaim) => {
+    if (!window.confirm(`حذف المطالبة ${claim.number} نهائيًا؟`)) return;
+    const deleted = await deleteProjectRecord('jilco_claims_archive', claim.id);
+    if (!deleted) alert('تعذر حذف المطالبة في السحابة. لم تُعتمد العملية؛ يرجى المحاولة مرة أخرى.');
+  };
+
+  const handleBack = () => {
+    if (isDirty && !window.confirm('توجد تغييرات غير محفوظة. الرجوع سيتجاهلها. متابعة؟')) return;
     setViewMode('list');
   };
 
-  const handleDelete = async (id: string) => {
-    if (window.confirm('هل أنت متأكد من حذف هذه المطالبة؟')) {
-      await deleteProjectRecord('jilco_claims_archive', id);
+  const handleCustomerSelect = (customerId: string) => {
+    if (!customerId) {
+      update({ customerId: '' });
+      return;
     }
+    const customer = (customers || []).find((c: any) => c.id === customerId);
+    if (customer) update({ customerId: customer.id, customerName: customer.fullName || '' });
   };
 
-  const handleCustomerSelect = (e: React.ChangeEvent<HTMLSelectElement>) => {
-    const customer = customers.find(c => c.id === e.target.value);
-    if (customer) {
-      setCurrentClaim(prev => ({
-        ...prev,
-        customerId: customer.id,
-        customerName: customer.fullName,
-        projectName: customer.companyName || customer.address || ''
-      }));
+  const handleContractSelect = (contractId: string) => {
+    if (!contractId) {
+      update({ contractId: undefined, contractNumber: undefined });
+      return;
     }
+    const contract = (contracts || []).find((c: any) => c.id === contractId);
+    if (!contract) return;
+    setCurrentClaim(prev => ({
+      ...prev,
+      contractId: contract.id,
+      contractNumber: contract.number || '',
+      customerId: prev.customerId || contract.customerId || '',
+      customerName: prev.customerName || contract.secondPartyName || '',
+      projectName: prev.projectName || contract.location || '',
+    }));
   };
 
-  // --- Views ---
+  const shellHeader = (title: string, actions: React.ReactNode) => (
+    <header className="no-print sticky top-0 z-20 flex flex-wrap items-center gap-2 border-b border-slate-300 bg-white px-3 py-2">
+      <h1 className="m-0 flex items-center gap-1.5 text-[15px] font-black text-[#1b2b5b]">
+        <FileWarning size={17} className="text-[#087474]" />{title}
+      </h1>
+      <div className="ms-auto flex flex-wrap items-center gap-1.5">{actions}</div>
+    </header>
+  );
 
   if (viewMode === 'list') {
     return (
-      <div className="flex-1 bg-gray-100 p-8 overflow-auto h-full animate-fade-in">
-        <div className="max-w-6xl mx-auto">
-          <div className="flex justify-between items-center mb-8">
-            <div>
-              <h1 className="text-2xl font-bold text-jilco-900 flex items-center gap-2">
-                <FileWarning className="text-gold-500" /> المطالبات المالية
-              </h1>
-              <p className="text-gray-500 text-sm mt-1">إدارة ومتابعة طلبات الدفعات المستحقة</p>
-            </div>
-            <button onClick={handleCreateNew} className="bg-jilco-600 text-white px-6 py-2.5 rounded-lg font-bold flex items-center gap-2 hover:bg-jilco-700 shadow-md">
-              <Plus size={20} /> مطالبة جديدة
-            </button>
-          </div>
+      <div dir="rtl" style={voucherFontStyle} className="min-h-0 flex-1 overflow-auto bg-[#eef1f3] text-[13px] text-[#14202e]">
+        {shellHeader('المطالبات المالية', (
+          <button type="button" onClick={handleCreateNew} className={voucherBtnPrimaryClass}>
+            <Plus size={15} />مطالبة جديدة
+          </button>
+        ))}
+        <div className="mx-auto grid max-w-[1400px] gap-3 p-3 [&>*]:min-w-0">
+          <VoucherStats items={[
+            { label: `معلّقة (${stats.pendingCount})`, value: `${formatInvoiceMoney(stats.pending)} ر.س`, tone: 'red' },
+            { label: `مسددة (${stats.paidCount})`, value: `${formatInvoiceMoney(stats.paid)} ر.س`, tone: 'teal' },
+            { label: 'ملغاة', value: String(stats.cancelledCount), tone: 'navy' },
+            { label: 'إجمالي المطالبات', value: String(stats.total), tone: 'navy' },
+          ]} />
 
-          <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
-            <div className="p-4 border-b border-gray-100">
-              <div className="relative max-w-md">
-                <Search className="absolute right-3 top-2.5 text-gray-400" size={18} />
-                <input
-                  type="text"
-                  placeholder="بحث برقم المطالبة، العميل..."
-                  value={searchTerm}
-                  onChange={(e) => setSearchTerm(e.target.value)}
-                  className="w-full pr-10 pl-4 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-jilco-500 outline-none"
-                />
+          <section className={voucherSectionClass}>
+            <h2 className={voucherSectionTitleClass}>سجل المطالبات</h2>
+            <div className="mb-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-[1fr_160px_150px_150px]">
+              <div>
+                <label className={voucherLabelClass} htmlFor="claim-search">بحث</label>
+                <input id="claim-search" type="search" value={searchTerm} onChange={e => setSearchTerm(e.target.value)} placeholder="رقم، عميل، مشروع، عقد أو بيان…" className={voucherInputClass} />
+              </div>
+              <div>
+                <label className={voucherLabelClass} htmlFor="claim-status-filter">الحالة</label>
+                <select id="claim-status-filter" value={statusFilter} onChange={e => setStatusFilter(e.target.value as typeof statusFilter)} className={voucherInputClass}>
+                  <option value="all">كل الحالات</option>
+                  {Object.entries(statusLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                </select>
+              </div>
+              <div>
+                <label className={voucherLabelClass} htmlFor="claim-from">من تاريخ</label>
+                <input id="claim-from" type="date" value={fromDate} onChange={e => setFromDate(e.target.value)} className={voucherInputClass} />
+              </div>
+              <div>
+                <label className={voucherLabelClass} htmlFor="claim-to">إلى تاريخ</label>
+                <input id="claim-to" type="date" value={toDate} onChange={e => setToDate(e.target.value)} className={voucherInputClass} />
               </div>
             </div>
-            <table className="w-full text-sm text-right">
-              <thead className="bg-gray-50 text-gray-500 font-medium">
-                <tr>
-                  <th className="p-4">رقم المطالبة</th>
-                  <th className="p-4">العميل</th>
-                  <th className="p-4">البيان</th>
-                  <th className="p-4">المبلغ</th>
-                  <th className="p-4">التاريخ</th>
-                  <th className="p-4 text-center">إجراءات</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-gray-100">
-                {claims.filter(c => c.number.includes(searchTerm) || c.customerName.includes(searchTerm)).map(c => (
-                  <tr key={c.id} className="hover:bg-gray-50">
-                    <td className="p-4 font-mono font-bold text-jilco-900">{c.number}</td>
-                    <td className="p-4 font-bold text-gray-800">{c.customerName}</td>
-                    <td className="p-4 text-gray-600 truncate max-w-[200px]">{c.description}</td>
-                    <td className="p-4 font-bold text-jilco-900">{c.claimAmount.toLocaleString()}</td>
-                    <td className="p-4 font-mono text-xs">{c.date}</td>
-                    <td className="p-4 flex justify-center gap-2">
-                      <button title="تعديل المطالبة" onClick={() => handleEdit(c)} className="p-2 text-blue-600 hover:bg-blue-50 rounded-full"><Edit size={16} /></button>
-                      <button title="طباعة المطالبة" onClick={() => { handleEdit(c); setTimeout(() => window.print(), 500); }} className="p-2 text-gray-600 hover:bg-gray-50 rounded-full"><Printer size={16} /></button>
-                      <button title="حذف المطالبة" onClick={() => handleDelete(c.id)} className="p-2 text-red-500 hover:bg-red-50 rounded-full"><Trash2 size={16} /></button>
+            {fromDate && toDate && fromDate > toDate && (
+              <p role="alert" className="mb-2 rounded border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-xs font-bold text-amber-900">
+                تاريخ البداية بعد تاريخ النهاية؛ لن تظهر نتائج حتى تصحح النطاق.
+              </p>
+            )}
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[860px] border-collapse">
+                <thead><tr>
+                  <th className={voucherThClass}>رقم المطالبة</th><th className={voucherThClass}>العميل</th>
+                  <th className={voucherThClass}>المشروع / العقد</th><th className={voucherThClass}>البيان</th>
+                  <th className={voucherThClass}>المبلغ (ر.س)</th><th className={voucherThClass}>التاريخ</th>
+                  <th className={voucherThClass}>الحالة</th><th className={voucherThClass}>إجراءات</th>
+                </tr></thead>
+                <tbody>
+                  {filteredClaims.length ? filteredClaims.map((claim: any) => {
+                    const status = claim.status || 'pending';
+                    return (
+                      <tr key={claim.id} className="hover:bg-slate-50">
+                        <td dir="ltr" className={`${voucherTdClass} text-right font-black text-[#1b2b5b]`}>{claim.number || '—'}</td>
+                        <td className={`${voucherTdClass} max-w-[180px] truncate font-bold`}>{claim.customerName || '—'}</td>
+                        <td className={`${voucherTdClass} max-w-[200px] truncate`}>
+                          {claim.projectName || '—'}
+                          {claim.contractNumber && <span dir="ltr" className="block text-[11px] font-bold text-slate-500">{claim.contractNumber}</span>}
+                        </td>
+                        <td className={`${voucherTdClass} max-w-[240px] truncate`}>{claim.description || '—'}</td>
+                        <td dir="ltr" className={`${voucherTdClass} text-right font-black tabular-nums`}>{formatInvoiceMoney(Number(claim.claimAmount) || 0)}</td>
+                        <td dir="ltr" className={`${voucherTdClass} text-right tabular-nums`}>{String(claim.date || '').slice(0, 10) || '—'}</td>
+                        <td className={voucherTdClass}><VoucherBadge tone={statusTone(status)}>{statusLabels[status as FinancialClaim['status']] || status}</VoucherBadge></td>
+                        <td className={voucherTdClass}>
+                          <div className="flex gap-1">
+                            <button type="button" title="فتح وتعديل المطالبة" aria-label={`تعديل ${claim.number}`} onClick={() => handleEdit(claim)} className={voucherIconBtnClass}><Edit size={15} /></button>
+                            <button type="button" title="طباعة المطالبة المحفوظة" aria-label={`طباعة ${claim.number}`} onClick={() => handleEdit(claim, true)} className={voucherIconBtnClass}><Printer size={15} /></button>
+                            <button type="button" title="حذف المطالبة" aria-label={`حذف ${claim.number}`} onClick={() => handleDelete(claim)} className={`${voucherIconBtnClass} text-red-700 hover:bg-red-50`}><Trash2 size={15} /></button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  }) : (
+                    <tr><td colSpan={8} className="px-2 py-10 text-center font-bold text-slate-500">
+                      {claimList.length ? 'لا مطالبات مطابقة للبحث أو الفلاتر.' : 'لا توجد مطالبات مسجلة بعد. أنشئ أول مطالبة من الزر أعلاه.'}
+                    </td></tr>
+                  )}
+                </tbody>
+                {filteredClaims.length > 0 && (
+                  <tfoot><tr className="bg-slate-100 font-black text-[#1b2b5b]">
+                    <td colSpan={4} className="border-t border-slate-300 px-2 py-2">إجمالي المعروض ({filteredClaims.length})</td>
+                    <td dir="ltr" className="border-t border-slate-300 px-2 py-2 text-right tabular-nums">
+                      {formatInvoiceMoney(filteredClaims.reduce((sum: number, c: any) => sum + (Number(c.claimAmount) || 0), 0))}
                     </td>
-                  </tr>
-                ))}
-                {claims.length === 0 && <tr><td colSpan={6} className="p-12 text-center text-gray-400">لا توجد مطالبات مسجلة.</td></tr>}
-              </tbody>
-            </table>
-          </div>
+                    <td colSpan={3} className="border-t border-slate-300" />
+                  </tr></tfoot>
+                )}
+              </table>
+            </div>
+          </section>
         </div>
       </div>
     );
   }
 
-  // --- EDITOR VIEW ---
+  const bankAccounts = config.bankAccounts || [];
   return (
-    <div className="flex flex-col lg:flex-row h-full w-full overflow-hidden animate-fade-in print:h-auto print:overflow-visible print:block">
+    <div dir="rtl" style={voucherFontStyle} className="min-h-0 flex-1 overflow-auto bg-[#eef1f3] text-[13px] text-[#14202e] print:overflow-visible print:bg-white">
+      {shellHeader('محرر المطالبة المالية', (
+        <>
+          <VoucherBadge tone={statusTone(currentClaim.status)}>{statusLabels[currentClaim.status]}</VoucherBadge>
+          <button type="button" onClick={handleBack} className={voucherBtnClass}><ArrowRight size={15} />رجوع للمطالبات</button>
+          <ShareButton
+            disabled={isDirty || saving}
+            disabledTitle="احفظ المطالبة أولًا"
+            elementId="printable-area"
+            fileName={`مطالبة_مالية_${currentClaim.number}`}
+            documentTitle={`مطالبة مالية رقم ${currentClaim.number}`}
+            recipientName={currentClaim.customerName}
+            documentType="invoice"
+            className="[&>button]:min-h-10 sm:[&>button]:min-h-8 [&>button]:justify-center [&>button]:rounded"
+          />
+          <button type="button" disabled={isDirty || saving} title={isDirty ? 'احفظ المطالبة أولًا لتفعيل الطباعة' : 'طباعة المطالبة'} onClick={() => window.print()} className={voucherBtnNavyClass}>
+            <Printer size={15} />طباعة / PDF
+          </button>
+          <button type="button" onClick={handleSave} disabled={saving} className={voucherBtnPrimaryClass}>
+            <Save size={15} />{saving ? 'جارٍ الحفظ…' : 'حفظ المطالبة'}
+          </button>
+        </>
+      ))}
 
-      {/* Editor Sidebar */}
-      <div className="w-full lg:w-1/3 bg-white border-l border-gray-200 h-full overflow-y-auto p-6 no-print shadow-lg z-10 sidebar-container">
-        <div className="flex justify-between items-center mb-6 border-b border-gray-100 pb-4">
-          <h2 className="text-xl font-bold text-jilco-900 flex items-center gap-2">
-            <FileWarning className="text-gold-500" /> محرر المطالبة
-          </h2>
-          <button title="العودة إلى قائمة المطالبات" onClick={() => setViewMode('list')} className="p-2 hover:bg-gray-100 rounded-full text-gray-600"><ArrowLeft size={20} /></button>
-        </div>
+      <div className="mx-auto grid max-w-[1400px] gap-3 p-3 [&>*]:min-w-0">
+        <p role="status" className={`no-print rounded border px-2.5 py-1.5 text-xs font-bold ${isDirty ? 'border-amber-200 bg-amber-50 text-amber-900' : 'border-emerald-200 bg-emerald-50 text-emerald-800'}`}>
+          {saving ? 'جارٍ حفظ المطالبة…' : isDirty ? 'احفظ المطالبة أولًا لتفعيل الطباعة والمشاركة.' : 'المطالبة محفوظة. الطباعة والمشاركة متاحتان.'}
+        </p>
+        {validationErrors.length > 0 && (
+          <ul className="no-print m-0 list-disc rounded border border-red-200 bg-red-50 px-6 py-2 text-xs font-bold text-red-800">
+            {validationErrors.map(error => <li key={error}>{error}</li>)}
+          </ul>
+        )}
 
-        <div className="space-y-6">
-          <div className="grid grid-cols-2 gap-2">
-            <button title="حفظ التغييرات" onClick={handleSave} className="bg-green-600 text-white py-2 rounded-lg font-bold flex items-center justify-center gap-2 hover:bg-green-700">
-              <Save size={18} /> حفظ
-            </button>
-            <button title="طباعة المطالبة" onClick={() => window.print()} className="bg-jilco-900 text-white py-2 rounded-lg font-bold flex items-center justify-center gap-2 hover:bg-jilco-800">
-              <Printer size={18} /> طباعة
-            </button>
-          </div>
-
-          <div className="bg-gray-50 p-4 rounded-lg border border-gray-200 space-y-3">
-            <label className="text-xs font-bold text-gray-700 block">العميل</label>
-            <select title="اختيار العميل" onChange={handleCustomerSelect} className="w-full p-2 border rounded text-sm mb-2" value={currentClaim.customerId}>
-              <option value="" disabled>-- اختر عميل مسجل --</option>
-              {customers.map(c => <option key={c.id} value={c.id}>{c.fullName}</option>)}
-            </select>
-            <input type="text" title="اسم العميل" placeholder="اسم العميل" value={currentClaim.customerName} onChange={e => setCurrentClaim({ ...currentClaim, customerName: e.target.value })} className="w-full p-2 border rounded text-sm" />
-            <input type="text" title="اسم المشروع" placeholder="المشروع" value={currentClaim.projectName} onChange={e => setCurrentClaim({ ...currentClaim, projectName: e.target.value })} className="w-full p-2 border rounded text-sm" />
-          </div>
-
-          <div className="bg-gray-50 p-4 rounded-lg border border-gray-200 space-y-3">
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="text-xs font-bold text-gray-700 block mb-1">رقم المطالبة</label>
-                <input type="text" title="رقم المطالبة" value={currentClaim.number} onChange={e => setCurrentClaim({ ...currentClaim, number: e.target.value })} className="w-full p-2 border rounded text-sm" />
-              </div>
-              <div>
-                <label className="text-xs font-bold text-gray-700 block mb-1">التاريخ</label>
-                <input type="date" title="تاريخ المطالبة" value={currentClaim.date} onChange={e => setCurrentClaim({ ...currentClaim, date: e.target.value })} className="w-full p-2 border rounded text-sm" />
-              </div>
-            </div>
-            <div>
-              <label className="text-xs font-bold text-gray-700 block mb-1">المبلغ المطلوب (ر.س)</label>
-              <input type="number" title="مبلغ المطالبة بالريال السعودي" value={currentClaim.claimAmount} onChange={e => setCurrentClaim({ ...currentClaim, claimAmount: parseFloat(e.target.value) })} className="w-full p-2 border rounded text-sm font-bold text-jilco-900" />
-            </div>
-            <div>
-              <label className="text-xs font-bold text-gray-700 block mb-1">البيان / الوصف</label>
-              <textarea title="وصف المطالبة أو تفاصيل الدفعة" value={currentClaim.description} onChange={e => setCurrentClaim({ ...currentClaim, description: e.target.value })} className="w-full p-2 border rounded text-sm h-20" placeholder="مثال: دفعة تشغيل المصعد..." />
-            </div>
-          </div>
-
-          <div>
-            <label className="text-xs font-bold text-gray-700 block mb-1">ملاحظات ختامية</label>
-            <textarea title="ملاحظات إضافية على المطالبة" value={currentClaim.notes} onChange={e => setCurrentClaim({ ...currentClaim, notes: e.target.value })} className="w-full p-2 border rounded text-sm h-20" />
-          </div>
-        </div>
-      </div>
-
-      {/* Preview Area - Adjusted for Print with Royal Frame */}
-      <div className="flex-1 bg-gray-200 p-8 overflow-auto flex justify-center items-start print:p-0 print:m-0 print:w-full print:h-full print:fixed print:top-0 print:left-0 print:z-50 print:bg-white print:overflow-hidden">
-
-        {/* The A4 Page with specific ID for printing */}
-        <div id="printable-area" className="bg-white shadow-2xl w-[210mm] h-[297mm] relative flex flex-col p-0 print:shadow-none print:w-[210mm] print:h-[297mm] print:overflow-hidden">
-
-          {/* Royal Frame Borders */}
-          <div className="absolute inset-3 border-[6px] border-jilco-900 pointer-events-none z-0"></div>
-          <div className="absolute inset-[18px] border border-gold-500 pointer-events-none z-0"></div>
-          <div className="absolute inset-[24px] border border-gray-100 pointer-events-none z-0"></div>
-
-          {/* Content Wrapper inside the frame */}
-          <div className="relative z-10 flex flex-col flex-1 m-[28px] bg-white">
-
-            {/* Unified Header */}
-            <header className="px-10 py-6 border-b-2 border-jilco-100 flex justify-between items-center bg-white h-[160px] relative overflow-hidden shrink-0">
-              <div className="w-1/3 text-right">
-                <h1 className="text-2xl font-black text-jilco-900 mb-0.5">{config.headerTitle || 'جيلكو للمصاعد'}</h1>
-                <p className="text-[10px] font-bold text-gray-500 mb-3">{config.headerSubtitle || 'للمصاعد والسلالم الكهربائية'}</p>
-                <div className="text-[9px] text-gray-400 font-bold border-r-2 border-gold-500 pr-2 leading-tight">
-                  <p>سجل تجاري: ١٠١٠٧٢٤٥٨٢</p>
-                  <p>الرقم الضريبي: ٣١٠٢٤٥٦٧٨٩٠٠٠٠٣</p>
+        <div className="grid items-start gap-3 [&>*]:min-w-0 xl:grid-cols-[420px_minmax(0,1fr)]">
+          <div className="no-print grid gap-3">
+            <section className={voucherSectionClass}>
+              <h2 className={voucherSectionTitleClass}>بيانات المطالبة</h2>
+              <div className="grid gap-2.5 sm:grid-cols-2">
+                <div>
+                  <label className={voucherLabelClass} htmlFor="claim-number">رقم المطالبة *</label>
+                  <input id="claim-number" dir="ltr" value={currentClaim.number} onChange={e => update({ number: e.target.value })} className={`${voucherInputClass} text-right`} />
+                </div>
+                <div>
+                  <label className={voucherLabelClass} htmlFor="claim-date">التاريخ *</label>
+                  <input id="claim-date" type="date" value={currentClaim.date} onChange={e => update({ date: e.target.value })} className={voucherInputClass} />
+                </div>
+                <div>
+                  <label className={voucherLabelClass} htmlFor="claim-status">الحالة</label>
+                  <select id="claim-status" value={currentClaim.status} onChange={e => update({ status: e.target.value as FinancialClaim['status'] })} className={voucherInputClass}>
+                    {Object.entries(statusLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                  </select>
+                </div>
+                <div>
+                  <label className={voucherLabelClass} htmlFor="claim-amount">المبلغ المطلوب (ر.س) *</label>
+                  <input id="claim-amount" type="number" min="0" step="0.01" inputMode="decimal" value={currentClaim.claimAmount || ''} onChange={e => update({ claimAmount: Number(e.target.value) || 0 })} className={voucherInputClass} />
                 </div>
               </div>
-              <div className="w-1/3 flex justify-center">
-                {config.logo ? (
-                  <img src={config.logo} alt="Logo" className="h-32 w-auto object-contain" />
-                ) : (
-                  <div className="h-24 w-24 bg-gray-50 border border-dashed border-gray-200 rounded-full flex items-center justify-center text-[8px] text-gray-300 uppercase">Logo</div>
+            </section>
+
+            <section className={voucherSectionClass}>
+              <h2 className={voucherSectionTitleClass}>العميل والمشروع</h2>
+              <div className="grid gap-2.5">
+                <div>
+                  <label className={voucherLabelClass} htmlFor="claim-customer-select">عميل مسجل (اختياري)</label>
+                  <select id="claim-customer-select" value={currentClaim.customerId || ''} onChange={e => handleCustomerSelect(e.target.value)} className={voucherInputClass}>
+                    <option value="">— إدخال يدوي —</option>
+                    {(customers || []).map((customer: any) => (
+                      <option key={customer.id} value={customer.id}>{customer.fullName}</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className={voucherLabelClass} htmlFor="claim-customer">اسم العميل *</label>
+                  <input id="claim-customer" value={currentClaim.customerName} onChange={e => update({ customerName: e.target.value })} className={voucherInputClass} />
+                </div>
+                <div>
+                  <label className={voucherLabelClass} htmlFor="claim-contract">العقد المرتبط (اختياري)</label>
+                  <select id="claim-contract" value={currentClaim.contractId || ''} onChange={e => handleContractSelect(e.target.value)} className={voucherInputClass}>
+                    <option value="">— بلا عقد مرتبط —</option>
+                    {(contracts || []).map((contract: any) => (
+                      <option key={contract.id} value={contract.id}>
+                        {contract.number || contract.id}{contract.secondPartyName ? ` — ${contract.secondPartyName}` : ''}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className={voucherLabelClass} htmlFor="claim-project">المشروع / الموقع</label>
+                  <input id="claim-project" value={currentClaim.projectName} onChange={e => update({ projectName: e.target.value })} className={voucherInputClass} />
+                </div>
+              </div>
+            </section>
+
+            <section className={voucherSectionClass}>
+              <h2 className={voucherSectionTitleClass}>البيان والملاحظات</h2>
+              <div className="grid gap-2.5">
+                <div>
+                  <label className={voucherLabelClass} htmlFor="claim-description">بيان الدفعة *</label>
+                  <textarea id="claim-description" rows={4} value={currentClaim.description} onChange={e => update({ description: e.target.value })} placeholder="مثال: الدفعة الثانية — توريد المواد" className={voucherInputClass} />
+                </div>
+                <div>
+                  <label className={voucherLabelClass} htmlFor="claim-notes">ملاحظات ختامية</label>
+                  <textarea id="claim-notes" rows={4} value={currentClaim.notes || ''} onChange={e => update({ notes: e.target.value })} className={voucherInputClass} />
+                </div>
+                {!bankAccounts.length && (
+                  <p className="m-0 rounded border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-xs font-bold text-amber-900">
+                    لا توجد حسابات بنكية في ملف الشركة؛ لن يظهر قسم التحويل في المطالبة المطبوعة.
+                  </p>
                 )}
               </div>
-              <div className="w-1/3 text-left flex flex-col items-end" dir="ltr">
-                <h2 className="text-lg font-black text-jilco-900 tracking-tighter">JILCO ELEVATORS</h2>
-                <div className="mt-3 space-y-1">
-                  <div className="flex items-center gap-2 text-[10px] font-black text-gray-700 bg-gray-50 px-2 py-1 rounded-l-full border-r-2 border-jilco-600">
-                    <span>{config.contactPhone}</span>
-                    <Phone size={10} className="text-jilco-600" />
-                  </div>
-                  <div className="flex items-center gap-2 text-[10px] font-black text-gray-700 bg-gray-50 px-2 py-1 rounded-l-full border-r-2 border-gold-500">
-                    <span>{config.contactEmail}</span>
-                    <Mail size={10} className="text-gold-600" />
-                  </div>
+            </section>
+          </div>
+
+          {/* Printed claim: same JEELCO Finance language as VoucherPrint. */}
+          <div id="printable-area" lang="ar" dir="rtl" style={voucherFontStyle} className="jf-print-doc jf-voucher relative mx-auto w-full max-w-[860px] rounded-md border border-slate-400 bg-white p-3.5 text-[#14202e] print:max-w-none print:border-0 print:p-0">
+            {isDirty && (
+              <div className="jf-draft-banner mb-3 border border-amber-200 bg-amber-50 p-2 text-center text-sm font-bold text-amber-900">
+                مسودة غير محفوظة — لا تُعتمد للمطالبة
+              </div>
+            )}
+            <header className="flex flex-wrap items-center justify-between gap-3 rounded border-b-[3px] border-[#087474] bg-[#1b2b5b] px-3.5 py-2.5 text-white">
+              <div className="flex min-w-0 items-center gap-3">
+                {config.logo && <img src={config.logo} alt="جيلكو للمصاعد" className="h-11 max-w-[40mm] rounded bg-white object-contain p-1" />}
+                <div className="min-w-0">
+                  <b className="block break-words text-[17px] font-black">{config.headerTitle || 'جيلكو للمصاعد'}</b>
+                  <div className="text-[11px] font-bold text-[#b9c6e4]">JEELCO Elevators — جيلكو المالية | JEELCO Finance</div>
                 </div>
               </div>
+              {(config.commercialRegistration || config.taxNumber) && (
+                <div className="text-left text-[11px] font-bold text-[#b9c6e4]">
+                  {config.commercialRegistration && <div>سجل تجاري<br /><b dir="ltr" className="text-[13px] text-white">{config.commercialRegistration}</b></div>}
+                  {config.taxNumber && <div>الرقم الضريبي<br /><b dir="ltr" className="text-[13px] text-white">{config.taxNumber}</b></div>}
+                </div>
+              )}
             </header>
 
-            {/* Body */}
-            <div className="flex-1 px-12 py-4 flex flex-col relative overflow-hidden">
-              {/* Watermark */}
-              <div className="absolute inset-0 flex items-center justify-center opacity-[0.03] pointer-events-none select-none z-0">
-                <h1 className="text-[120px] font-bold rotate-[-45deg] whitespace-nowrap">CLAIM</h1>
-              </div>
+            <div className="mt-4 text-center"><h2 className="m-0 text-[22px] font-black text-[#1b2b5b]">مطالبة مالية</h2></div>
+            <div className="mb-3.5 flex flex-wrap justify-center gap-x-6 gap-y-1 font-extrabold text-slate-600">
+              <span>رقم المطالبة: <b dir="ltr" className="text-[#1b2b5b]">{currentClaim.number || '—'}</b></span>
+              <span>التاريخ: <b dir="ltr" className="text-[#1b2b5b]">{currentClaim.date || '—'}</b></span>
+              <span>الحالة: <b className="text-[#1b2b5b]">{statusLabels[currentClaim.status]}</b></span>
+            </div>
 
-              <div className="relative z-10 flex-1 flex flex-col">
-                <div className="flex justify-between items-end border-b border-gray-200 pb-2 mb-4 shrink-0">
-                  <div>
-                    <h2 className="text-xl font-bold text-jilco-900 border-r-4 border-gold-500 pr-3">مطالبة مالية</h2>
-                    <p className="text-[10px] text-gray-500 mt-1 font-mono">Financial Claim</p>
-                  </div>
-                  <div className="text-left">
-                    <p className="text-xs font-bold text-gray-600">التاريخ: <span className="font-mono text-black">{currentClaim.date}</span></p>
-                    <p className="text-xs font-bold text-gray-600">الرقم: <span className="font-mono text-red-600">{currentClaim.number}</span></p>
-                  </div>
+            <dl className="m-0 overflow-hidden rounded border border-slate-300">
+              {[
+                ['السادة', currentClaim.customerName || '—'],
+                ...(currentClaim.projectName ? [['المشروع / الموقع', currentClaim.projectName]] : []),
+                ...(currentClaim.contractNumber ? [['رقم العقد', currentClaim.contractNumber]] : []),
+              ].map(([label, value]) => (
+                <div key={label} className="grid grid-cols-[118px_1fr] border-b border-slate-200 last:border-b-0 sm:grid-cols-[170px_1fr]">
+                  <dt className="bg-slate-100 px-3 py-2 font-black text-slate-600">{label}</dt>
+                  <dd className="m-0 break-words px-3 py-2 font-bold">{value}</dd>
                 </div>
+              ))}
+            </dl>
 
-                <div className="space-y-3 text-sm font-bold text-gray-800 leading-loose flex-1">
-                  <div className="flex gap-2">
-                    <span className="w-24 text-gray-500 text-xs">السادة /</span>
-                    <span className="border-b border-dotted border-gray-400 flex-1 px-2">{currentClaim.customerName}</span>
-                    <span className="text-gray-500 text-xs">المحترمين</span>
-                  </div>
-                  <div className="flex gap-2">
-                    <span className="w-24 text-gray-500 text-xs">المشروع /</span>
-                    <span className="border-b border-dotted border-gray-400 flex-1 px-2">{currentClaim.projectName}</span>
-                  </div>
+            <p className="mb-1 mt-4 text-center font-bold">السلام عليكم ورحمة الله وبركاته،،،</p>
+            <p className="m-0 text-center font-bold text-slate-600">نأمل من سعادتكم التكرم بصرف الدفعة المستحقة وذلك عن:</p>
 
-                  <div className="py-2 text-center shrink-0">
-                    <p className="text-sm mb-1">السلام عليكم ورحمة الله وبركاته،،،</p>
-                    <p className="text-xs">نأمل من سعادتكم التكرم بصرف الدفعة المستحقة للمشروع المذكور أعلاه وذلك عن:</p>
-                  </div>
+            <div className="mt-3 overflow-x-auto print:overflow-visible">
+              <table className="w-full min-w-[420px] border-collapse print:min-w-0">
+                <thead><tr>
+                  <th className={voucherThClass}>تفاصيل الدفعة / البيان</th>
+                  <th className={`${voucherThClass} w-[170px]`}>المبلغ (ر.س)</th>
+                </tr></thead>
+                <tbody><tr>
+                  <td className="whitespace-pre-line break-words border-b border-slate-200 px-3 py-3 align-top font-bold leading-6">
+                    {currentClaim.description || '—'}
+                  </td>
+                  <td dir="ltr" className="border-b border-slate-200 bg-[#eef6f6] px-3 py-3 text-center align-top text-xl font-black tabular-nums text-[#065f5b]">
+                    {formatInvoiceMoney(currentClaim.claimAmount)}
+                  </td>
+                </tr></tbody>
+                <tfoot><tr>
+                  <td colSpan={2} className="px-3 py-2 text-center font-bold">
+                    <span className="text-slate-500">المبلغ كتابة: </span>
+                    <span className="text-[#1b2b5b]">{currentClaim.claimAmount > 0 ? amountInArabicWords(currentClaim.claimAmount) : '—'}</span>
+                  </td>
+                </tr></tfoot>
+              </table>
+            </div>
 
-                  <div className="my-2 shrink-0">
-                    <table className="w-full text-sm border-collapse border border-gray-300 rounded-lg overflow-hidden">
-                      <thead>
-                        <tr className="bg-jilco-900 text-white text-[10px] font-bold uppercase">
-                          <th className="p-2 text-right border-l border-white/20">تفاصيل الدفعة / البيان</th>
-                          <th className="p-2 text-center w-40">المبلغ (SAR)</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        <tr className="bg-white">
-                          <td className="p-3 border-b border-l border-gray-200 text-gray-800 font-bold leading-relaxed align-top text-xs">
-                            {currentClaim.description}
-                          </td>
-                          <td className="p-3 border-b border-gray-200 text-center align-top bg-gray-50">
-                            <div className="text-lg font-black text-black font-mono mb-1">{currentClaim.claimAmount.toLocaleString()}</div>
-                            <div className="text-[9px] text-gray-500 font-bold">ريال سعودي</div>
-                          </td>
-                        </tr>
-                      </tbody>
-                      <tfoot className="bg-gray-100">
-                        <tr>
-                          <td colSpan={2} className="p-2 border-t border-gray-300 text-center">
-                            <span className="text-[10px] text-gray-500 font-bold ml-2">المبلغ كتابة:</span>
-                            <span className="text-xs font-bold text-jilco-900">{tafqit(currentClaim.claimAmount)}</span>
-                          </td>
-                        </tr>
-                      </tfoot>
-                    </table>
-                  </div>
+            {currentClaim.notes?.trim() && (
+              <p className="mb-0 mt-3 whitespace-pre-line break-words text-justify font-bold leading-6 text-slate-600">{currentClaim.notes}</p>
+            )}
 
-                  <p className="mt-2 leading-relaxed text-justify text-[10px] shrink-0 text-gray-600">{currentClaim.notes}</p>
-
-                  <div className="mt-4 shrink-0">
-                    <h4 className="font-bold text-jilco-900 border-b border-gray-200 pb-2 mb-2 flex items-center gap-2 text-xs"><Building size={14} /> بيانات الحساب البنكي</h4>
-                    <div className="grid grid-cols-2 gap-3">
-                      {config.bankAccounts.length > 0 ? config.bankAccounts.map((bank, idx) => (
-                        <div key={idx} className="bg-white border border-gray-200 p-2 rounded-lg text-[10px] shadow-sm">
-                          <p className="font-bold text-jilco-900 mb-1 text-xs">{bank.bankName}</p>
-                          <p className="text-gray-700 mb-1" dir="ltr">Account: <span className="font-mono text-black font-bold">{bank.accountNumber}</span></p>
-                          <p className="text-gray-700" dir="ltr">IBAN: <span className="font-mono text-black font-bold">{bank.iban}</span></p>
-                        </div>
-                      )) : <p className="text-gray-400 text-xs">يرجى إضافة حسابات بنكية في ملف الشركة.</p>}
+            {bankAccounts.length > 0 && (
+              <section className="jf-keep mt-4">
+                <h3 className="m-0 mb-2 border-b-2 border-[#087474] pb-1.5 text-sm font-black text-[#1b2b5b]">بيانات التحويل البنكي</h3>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  {bankAccounts.map((bank, index) => (
+                    <div key={bank.id || index} className="rounded border border-slate-300 px-3 py-2">
+                      <b className="block break-words text-[#1b2b5b]">{bank.bankName}</b>
+                      {bank.accountNumber && <div dir="ltr" className="break-all text-left font-bold tabular-nums">Account: {bank.accountNumber}</div>}
+                      {bank.iban && <div dir="ltr" className="break-all text-left font-bold tabular-nums">IBAN: {bank.iban}</div>}
                     </div>
-                  </div>
+                  ))}
                 </div>
-              </div>
-            </div>
+              </section>
+            )}
 
-            {/* Footer & Stamp */}
-            <div className="mt-auto px-12 pb-6 shrink-0">
-              <div className="flex justify-between items-end mt-2">
-                <div className="text-center">
-                  <p className="font-bold text-jilco-900 mb-4 text-sm">الختم الرسمي</p>
-                  {/* Large Square Stamp - Straight */}
-                  <div className="w-40 h-40 border-2 border-dashed border-gray-200 rounded-xl flex items-center justify-center relative bg-white">
-                    {config.stamp && <img src={config.stamp} alt="stamp" className="absolute w-full h-full object-contain p-2 opacity-90 mix-blend-multiply" />}
-                    {!config.stamp && <span className="text-xs text-gray-400">ختم الشركة</span>}
-                  </div>
-                </div>
-                <div className="text-center">
-                  <p className="font-bold text-jilco-900 mb-12 text-sm">الإدارة المالية</p>
-                  <div className="w-40 border-b-2 border-gray-300"></div>
-                </div>
+            <div className="jf-voucher-end jf-keep">
+              {config.stamp && (
+                <img src={config.stamp} alt="ختم الشركة" className="mx-auto mt-4 h-[104px] w-[104px] -rotate-6 object-contain opacity-90 mix-blend-multiply" />
+              )}
+              <div className="mt-9 grid grid-cols-2 gap-5 text-center font-extrabold text-slate-600">
+                <div className="border-t border-slate-400 pt-1.5">الإدارة المالية</div>
+                <div className="border-t border-slate-400 pt-1.5">الختم والتوقيع</div>
               </div>
+              {(config.contactPhone || config.contactEmail || config.website || config.footerText) && (
+                <footer className="mt-6 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-2 text-[11px] font-bold text-slate-500">
+                  <span className="break-words">{config.footerText}</span>
+                  <span dir="ltr" className="break-all">{[config.contactPhone, config.contactEmail, config.website].filter(Boolean).join(' · ')}</span>
+                </footer>
+              )}
             </div>
-
-            {/* Unified Footer */}
-            <footer className="w-full bg-white shrink-0 mt-auto">
-              <div className="bg-jilco-900 text-white py-3 px-10 flex justify-between items-center text-[10px] font-bold h-[45px]">
-                <div className="flex items-center gap-2">
-                  <MapPin size={12} className="text-gold-400" />
-                  <span>{config.footerText || 'المملكة العربية السعودية - الرياض'}</span>
-                </div>
-                <div className="flex items-center gap-2" dir="ltr">
-                  <Globe size={12} className="text-gold-400" />
-                  <span>www.jilco-elevators.com</span>
-                </div>
-              </div>
-            </footer>
           </div>
         </div>
       </div>

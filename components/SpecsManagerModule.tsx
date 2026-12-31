@@ -1,9 +1,10 @@
 
 import React, { useState, useEffect, useRef } from 'react';
-import { Database, Plus, Trash2, Save, RefreshCw, CheckCircle2, Pencil, ArrowUp, ArrowDown, X } from 'lucide-react';
+import { Database, Plus, Trash2, Save, RefreshCw, CheckCircle2, Pencil, ArrowUp, ArrowDown, X, Search } from 'lucide-react';
 import { TechnicalSpecs, SpecsDatabase } from '../types';
 import { DEFAULT_SPECS_DB, normalizeSpecsDatabase } from '../lib/specsDatabase';
 import { useData } from '../contexts/DataContext.tsx';
+import { VoucherStats, voucherFontStyle, voucherInputClass, voucherBtnClass, voucherBtnPrimaryClass } from './VoucherPrint.tsx';
 
 const LABELS: Record<keyof TechnicalSpecs, string> = {
   elevatorType: 'نوع المصعد',
@@ -35,6 +36,7 @@ export const SpecsManagerModule: React.FC = () => {
   const [message, setMessage] = useState('');
   const [editingIndex, setEditingIndex] = useState<number | null>(null);
   const [editingValue, setEditingValue] = useState('');
+  const [itemQuery, setItemQuery] = useState('');
   const busy = saveStatus === 'saving';
 
   useEffect(() => {
@@ -107,51 +109,59 @@ export const SpecsManagerModule: React.FC = () => {
   };
 
   return (
-    <div className="flex-1 bg-gray-100 h-full min-w-0 overflow-y-auto animate-fade-in p-3 sm:p-6 lg:p-8">
-      <div className="max-w-6xl mx-auto min-h-full flex flex-col">
-
-        <div className="flex flex-wrap justify-between items-center gap-3 mb-6">
-          <div>
-            <h1 className="text-2xl font-bold text-jilco-900 flex items-center gap-2">
-              <Database className="text-gold-500" /> قاعدة بيانات المواصفات
-            </h1>
-            <p className="text-gray-500 text-sm mt-1">إدارة القوائم المنسدلة للمواصفات الفنية</p>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <button title="استعادة الإعدادات الافتراضية" disabled={busy} onClick={resetToDefaults} className="px-4 py-2 rounded text-gray-600 bg-white border border-gray-300 hover:bg-gray-50 text-xs font-bold flex items-center gap-2">
+    <div dir="rtl" style={voucherFontStyle} className="min-h-0 min-w-0 flex-1 overflow-y-auto bg-[#eef1f3] text-[13px] text-[#14202e]">
+      <header className="sticky top-0 z-20 flex flex-wrap items-center gap-2.5 border-b border-slate-300 bg-white px-3 py-2">
+          <h1 className="m-0 flex items-center gap-2 text-[15px] font-black text-[#1b2b5b]"><Database size={17} className="text-[#087474]" /> قاعدة بيانات المواصفات</h1>
+          <div className="ms-auto flex flex-wrap gap-1.5">
+            <button title="استعادة الإعدادات الافتراضية" disabled={busy} onClick={resetToDefaults} className={voucherBtnClass}>
               <RefreshCw size={14} /> استعادة الافتراضي
             </button>
             <button
               title="حفظ التغييرات"
               onClick={() => void persistSpecs(db)}
               disabled={saveStatus === 'saving'}
-              className={`px-6 py-2 rounded-lg font-bold flex items-center gap-2 shadow-md transition-all text-white disabled:opacity-60 ${saveStatus === 'saved' ? 'bg-green-600' : saveStatus === 'error' ? 'bg-red-600' : 'bg-jilco-900 hover:bg-jilco-800'}`}
+              className={saveStatus === 'error' ? 'inline-flex min-h-10 items-center justify-center gap-1.5 rounded border border-red-700 bg-red-700 px-3 py-1.5 text-[13px] font-extrabold text-white disabled:opacity-45 sm:min-h-8' : voucherBtnPrimaryClass}
             >
-              {saveStatus === 'saved' ? <CheckCircle2 size={18} /> : <Save size={18} />}
+              {saveStatus === 'saved' ? <CheckCircle2 size={15} /> : <Save size={15} />}
               {saveStatus === 'saving' ? 'جاري الحفظ...' : saveStatus === 'saved' ? 'تم الحفظ في السحابة' : saveStatus === 'error' ? 'تعذر الحفظ — أعد المحاولة' : 'حفظ التغييرات'}
             </button>
           </div>
-        </div>
-
-        {specsError && <div role="alert" className="mb-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800"><p>{specsError}</p><button type="button" disabled={busy} onClick={() => void reloadSpecsDb()} className="mt-2 rounded border px-3 py-2 font-bold disabled:opacity-50">تحديث البيانات من السحابة</button></div>}
-        {message && <p role={saveStatus === 'error' ? 'alert' : 'status'} className="mb-4 rounded-lg border bg-white p-3 text-sm">{message}</p>}
-        <div className="flex-1 flex flex-col gap-4 lg:flex-row lg:gap-6">
+      </header>
+      <div className="mx-auto grid max-w-[1400px] gap-3 p-3 pb-20 sm:pb-3">
+        <VoucherStats items={[
+          { label: 'التصنيفات', value: String(Object.keys(LABELS).length), tone: 'navy' },
+          { label: 'إجمالي الخيارات', value: String((Object.keys(LABELS) as Array<keyof TechnicalSpecs>).reduce((sum, key) => sum + (db[key]?.length || 0), 0)), tone: 'teal' },
+          { label: `خيارات ${LABELS[selectedCategory]}`, value: String(db[selectedCategory]?.length || 0) },
+          { label: 'حالة الحفظ', value: saveStatus === 'saving' ? 'جارٍ الحفظ' : saveStatus === 'saved' ? 'محفوظ' : saveStatus === 'error' ? 'خطأ' : 'جاهز' },
+        ]} />
+        <nav aria-label="تصنيفات المواصفات" className="flex gap-1.5 overflow-x-auto pb-1 lg:hidden">
+          {(Object.keys(LABELS) as Array<keyof TechnicalSpecs>).map(key => (
+            <button key={key} type="button" disabled={busy} aria-pressed={selectedCategory === key}
+              onClick={() => { setSelectedCategory(key); setEditingIndex(null); setMessage(''); setItemQuery(''); }}
+              className={`min-h-10 shrink-0 rounded border px-3 py-1.5 text-[13px] font-extrabold ${selectedCategory === key ? 'border-[#1b2b5b] bg-[#1b2b5b] text-white' : 'border-slate-300 bg-white text-slate-600'}`}>
+              {LABELS[key]} ({db[key]?.length || 0})
+            </button>
+          ))}
+        </nav>
+        {specsError && <div role="alert" className="rounded border border-red-200 bg-red-50 px-3 py-2 font-bold text-red-800"><p>{specsError}</p><button type="button" disabled={busy} onClick={() => void reloadSpecsDb()} className={`${voucherBtnClass} mt-2`}>تحديث البيانات من السحابة</button></div>}
+        {message && <p role={saveStatus === 'error' ? 'alert' : 'status'} className={`rounded border px-3 py-2 font-bold ${saveStatus === 'error' ? 'border-red-200 bg-red-50 text-red-800' : 'border-emerald-200 bg-emerald-50 text-emerald-800'}`}>{message}</p>}
+        <div className="flex min-h-0 flex-col gap-3 lg:flex-row">
 
           {/* Categories Sidebar */}
-          <div className="w-full shrink-0 lg:w-64 bg-white rounded-xl border border-gray-200 shadow-sm overflow-y-auto">
-            <div className="p-4 border-b border-gray-100 bg-gray-50">
-              <h3 className="font-bold text-gray-700 text-sm">التصنيفات</h3>
+          <div className="hidden w-64 shrink-0 overflow-hidden rounded-md border border-slate-300 bg-white lg:block">
+            <div className="border-b border-slate-300 bg-slate-100 px-3 py-2">
+              <h3 className="text-xs font-black text-slate-600">التصنيفات</h3>
             </div>
             <div>
               {(Object.keys(LABELS) as Array<keyof TechnicalSpecs>).map(key => (
                 <button
                   title={`تحديد تصنيف ${LABELS[key]}`}
                   key={key}
-                  disabled={busy} onClick={() => { setSelectedCategory(key); setEditingIndex(null); setMessage(''); }}
-                  className={`w-full text-right px-4 py-3 text-sm font-medium border-b border-gray-50 transition-colors flex justify-between items-center ${selectedCategory === key ? 'bg-jilco-50 text-jilco-800 border-r-4 border-r-jilco-600' : 'text-gray-600 hover:bg-gray-50'}`}
+                  disabled={busy} onClick={() => { setSelectedCategory(key); setEditingIndex(null); setMessage(''); setItemQuery(''); }}
+                  className={`flex min-h-10 w-full items-center justify-between gap-2 border-b border-slate-200 px-3 py-2 text-start text-[13px] transition ${selectedCategory === key ? 'border-r-4 border-r-[#087474] bg-[#eef6f6] font-black text-[#1b2b5b]' : 'font-bold text-slate-600 hover:bg-slate-50'}`}
                 >
                   {LABELS[key]}
-                  <span className="text-xs bg-gray-200 text-gray-600 px-1.5 py-0.5 rounded-full">
+                  <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-black text-slate-700">
                     {db[key]?.length || 0}
                   </span>
                 </button>
@@ -160,15 +170,20 @@ export const SpecsManagerModule: React.FC = () => {
           </div>
 
           {/* Items Editor */}
-          <div className="min-w-0 flex-1 bg-white rounded-xl border border-gray-200 shadow-sm flex flex-col overflow-hidden">
-            <div className="p-4 sm:p-6 border-b border-gray-100 bg-gray-50 flex flex-wrap gap-2 justify-between items-center">
-              <h3 className="font-bold text-lg text-jilco-900">{LABELS[selectedCategory]}</h3>
-              <span className="text-xs text-gray-500">إضافة الخيارات وتعديلها وترتيبها</span>
+          <div className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-md border border-slate-300 bg-white">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-300 bg-slate-100 px-3 py-2">
+              <h3 className="inline-block border-b-2 border-[#087474] pb-1 text-sm font-black text-[#1b2b5b]">{LABELS[selectedCategory]}</h3>
+              <span className="text-xs font-extrabold text-slate-500">إضافة الخيارات وتعديلها وترتيبها — يُحفظ كل تعديل فورًا</span>
             </div>
 
-            <div className="p-6 border-b border-gray-100 bg-white">
-              {selectedCategory === 'capacity' && <p className="mb-3 text-xs text-gray-600">ابدأ الحمولة بوزن الكيلوغرام، مثل 630 كجم، حتى تظهر في نموذج المقايسة.</p>}
-              <div className="flex gap-2">
+            <div className="space-y-2 border-b border-slate-300 bg-white p-3">
+              {selectedCategory === 'capacity' && <p className="text-xs font-bold text-slate-500">ابدأ الحمولة بوزن الكيلوغرام، مثل 630 كجم، حتى تظهر في نموذج المقايسة.</p>}
+              <div className="relative">
+                <Search size={15} className="pointer-events-none absolute end-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
+                <input type="search" aria-label={`بحث في خيارات ${LABELS[selectedCategory]}`} value={itemQuery} onChange={e => setItemQuery(e.target.value)}
+                  placeholder={`بحث في خيارات ${LABELS[selectedCategory]}…`} className={`${voucherInputClass} pe-8`} />
+              </div>
+              <div className="flex flex-wrap gap-1.5">
                 <input
                   title={`إضافة خيار جديد لـ ${LABELS[selectedCategory]}`}
                   type="text"
@@ -176,37 +191,37 @@ export const SpecsManagerModule: React.FC = () => {
                   onChange={(e) => setNewItem(e.target.value)}
                   disabled={busy} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void addItem(); } }}
                   placeholder={`إضافة خيار جديد لـ ${LABELS[selectedCategory]}...`}
-                  className="min-w-0 flex-1 p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-jilco-500 outline-none"
+                  className={`${voucherInputClass} min-w-0 flex-1`}
                 />
                 <button
                   title="إضافة الخيار"
                   onClick={addItem}
                   disabled={busy || !newItem.trim()}
-                  className="bg-green-600 text-white px-6 rounded-lg font-bold hover:bg-green-700 disabled:opacity-50 flex items-center gap-2"
+                  className={voucherBtnPrimaryClass}
                 >
-                  <Plus size={18} /> إضافة
+                  <Plus size={15} /> إضافة وحفظ
                 </button>
               </div>
             </div>
 
-            <div className="flex-1 overflow-y-auto p-6 bg-gray-50/30">
-              <div className="space-y-2">
-                {db[selectedCategory]?.length === 0 && (
-                  <div className="text-center py-10 text-gray-400">لا توجد خيارات مضافة.</div>
+            <div className="min-h-0 flex-1 overflow-y-auto bg-[#eef1f3] p-3">
+              <div className="overflow-hidden rounded-md border border-slate-300 bg-white">
+                {(db[selectedCategory]?.length === 0 || (itemQuery.trim() && !db[selectedCategory]?.some(item => item.toLocaleLowerCase().includes(itemQuery.trim().toLocaleLowerCase())))) && (
+                  <div className="px-3 py-10 text-center font-black text-slate-500">{db[selectedCategory]?.length === 0 ? 'لا توجد خيارات مضافة.' : 'لا توجد خيارات مطابقة للبحث.'}</div>
                 )}
-                {db[selectedCategory]?.map((item, index) => (
-                  <div key={index} className="flex flex-wrap items-center gap-2 rounded-lg border border-gray-200 bg-white p-3">
+                {db[selectedCategory]?.map((item, index) => ({ item, index })).filter(({ item }) => !itemQuery.trim() || item.toLocaleLowerCase().includes(itemQuery.trim().toLocaleLowerCase())).map(({ item, index }) => (
+                  <div key={index} className="flex flex-wrap items-center gap-2 border-b border-slate-200 bg-white px-3 py-2 last:border-b-0 hover:bg-slate-50">
                     {editingIndex === index ? <>
-                      <input aria-label="تعديل الخيار" value={editingValue} onChange={event => setEditingValue(event.target.value)} disabled={busy} onKeyDown={event => { if (event.key === 'Enter') void renameItem(); }} className="min-w-0 flex-1 rounded border p-2" autoFocus />
-                      <button type="button" title="حفظ التعديل" disabled={busy} onClick={() => void renameItem()} className="rounded border p-2 text-green-700"><Save size={18} /></button>
-                      <button type="button" title="إلغاء التعديل" disabled={busy} onClick={() => setEditingIndex(null)} className="rounded border p-2"><X size={18} /></button>
+                      <input aria-label="تعديل الخيار" value={editingValue} onChange={event => setEditingValue(event.target.value)} disabled={busy} onKeyDown={event => { if (event.key === 'Enter') void renameItem(); }} className={`${voucherInputClass} min-w-0 flex-1`} autoFocus />
+                      <button type="button" title="حفظ التعديل" disabled={busy} onClick={() => void renameItem()} className={voucherBtnPrimaryClass}><Save size={15} /></button>
+                      <button type="button" title="إلغاء التعديل" disabled={busy} onClick={() => setEditingIndex(null)} className={voucherBtnClass}><X size={15} /></button>
                     </> : <>
-                      <span className="min-w-0 flex-1 break-words font-medium text-gray-800">{item}</span>
+                      <span className="min-w-0 flex-1 break-words font-bold text-slate-800"><span className="me-2 text-[11px] font-black text-slate-400">{index + 1}</span>{item}</span>
                       <div className="flex shrink-0 gap-1">
-                        <button type="button" title="نقل لأعلى" disabled={busy || index === 0} onClick={() => void moveItem(index, -1)} className="rounded p-2 disabled:opacity-30"><ArrowUp size={18} /></button>
-                        <button type="button" title="نقل لأسفل" disabled={busy || index === db[selectedCategory].length - 1} onClick={() => void moveItem(index, 1)} className="rounded p-2 disabled:opacity-30"><ArrowDown size={18} /></button>
-                        <button type="button" title="تعديل الخيار" disabled={busy} onClick={() => { setEditingIndex(index); setEditingValue(item); }} className="rounded p-2 text-blue-700 disabled:opacity-30"><Pencil size={18} /></button>
-                        <button type="button" title="حذف الخيار" disabled={busy} onClick={() => void deleteItem(index)} className="rounded p-2 text-red-600 disabled:opacity-30"><Trash2 size={18} /></button>
+                        <button type="button" title="نقل لأعلى" disabled={busy || index === 0} onClick={() => void moveItem(index, -1)} className="grid h-9 w-9 place-items-center rounded border border-slate-300 bg-white text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"><ArrowUp size={15} /></button>
+                        <button type="button" title="نقل لأسفل" disabled={busy || index === db[selectedCategory].length - 1} onClick={() => void moveItem(index, 1)} className="grid h-9 w-9 place-items-center rounded border border-slate-300 bg-white text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"><ArrowDown size={15} /></button>
+                        <button type="button" title="تعديل الخيار" disabled={busy} onClick={() => { setEditingIndex(index); setEditingValue(item); }} className="grid h-9 w-9 place-items-center rounded border border-slate-300 bg-white text-[#087474] transition hover:bg-[#eef6f6] disabled:cursor-not-allowed disabled:opacity-40"><Pencil size={15} /></button>
+                        <button type="button" title="حذف الخيار" disabled={busy} onClick={() => void deleteItem(index)} className="grid h-9 w-9 place-items-center rounded border border-red-200 bg-white text-red-700 transition hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-40"><Trash2 size={15} /></button>
                       </div>
                     </>}
                   </div>
@@ -217,6 +232,10 @@ export const SpecsManagerModule: React.FC = () => {
         </div>
 
       </div>
+      <nav aria-label="تنقل المواصفات" className="fixed inset-x-0 bottom-0 z-30 flex bg-[#1b2b5b] sm:hidden">
+        <span className="flex-1 bg-[#087474]/40 px-1 py-3 text-center text-xs font-extrabold text-white">{LABELS[selectedCategory]}</span>
+        <button type="button" disabled={busy} onClick={() => void persistSpecs(db)} className="flex-1 px-1 py-3 text-xs font-extrabold text-[#d7e0f2] disabled:opacity-50">{saveStatus === 'saving' ? 'جارٍ الحفظ…' : 'حفظ التغييرات'}</button>
+      </nav>
     </div>
   );
 };

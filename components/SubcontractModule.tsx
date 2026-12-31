@@ -1,12 +1,13 @@
 import React, { useState, useMemo } from 'react';
-import { Users, FileText, CheckCircle2, DollarSign, Plus, Search, Edit, Trash2, Printer, ChevronDown, Wrench, Building2, UploadCloud, Paperclip, X } from 'lucide-react';
-import { Subcontractor, Subcontract, SubcontractPayment, Project } from '../types';
+import { Users, FileText, CheckCircle2, DollarSign, Plus, Search, Edit, Trash2, Printer, Wrench, Building2, X } from 'lucide-react';
+import { Subcontractor, Subcontract, SubcontractPayment } from '../types';
 import { useSubcontract } from '../contexts/SubcontractContext';
 import { useProject } from '../contexts/ProjectContext';
 import { subcontractService } from '../services/subcontractService';
 import { SubcontractDocumentsPanel } from './SubcontractDocumentsPanel';
 import { SubcontractStatement } from './SubcontractStatement';
 import { SubcontractRegister } from './SubcontractRegister';
+import { VoucherStats, VoucherBadge, voucherFontStyle, voucherInputClass, voucherLabelClass, voucherBtnClass, voucherBtnPrimaryClass, voucherBtnNavyClass, voucherThClass, voucherTdClass } from './VoucherPrint.tsx';
 
 export const SubcontractModule: React.FC = () => {
     const {
@@ -34,6 +35,8 @@ export const SubcontractModule: React.FC = () => {
     // --- SEARCH / FILTERS ---
     const [searchTerm, setSearchTerm] = useState('');
     const [contractStatusFilter, setContractStatusFilter] = useState<'all' | 'active' | 'completed' | 'draft' | 'cancelled'>('all');
+    const [specialtyFilter, setSpecialtyFilter] = useState('all');
+    const [contractorStatusFilter, setContractorStatusFilter] = useState<'all' | 'active' | 'inactive'>('all');
 
     // --- FORM STATES ---
     const [showSubcontractorForm, setShowSubcontractorForm] = useState(false);
@@ -60,20 +63,21 @@ export const SubcontractModule: React.FC = () => {
 
     // --- STATS ---
     const stats = useMemo(() => {
-        const activeContracts = subcontracts.filter(c => c.status === 'active').length;
-        const totalCommitted = subcontracts.filter(c => c.status === 'active' || c.status === 'completed').reduce((sum, c) => sum + (c.totalAmount || 0), 0);
+        const liveContracts = subcontracts.filter(c => !c.archived);
+        const activeContracts = liveContracts.filter(c => c.status === 'active').length;
+        const totalCommitted = liveContracts.filter(c => c.status === 'active' || c.status === 'completed').reduce((sum, c) => sum + (c.totalAmount || 0), 0);
 
         let totalPaid = 0;
         let totalPending = 0;
 
-        subcontracts.forEach(c => {
-            c.payments?.forEach(p => {
+        liveContracts.forEach(c => {
+            c.payments?.filter(p => !p.archived).forEach(p => {
                 if (p.status === 'paid') totalPaid += p.amount;
                 else totalPending += p.amount;
             });
         });
 
-        const payments = subcontracts.flatMap(c => c.payments || []);
+        const payments = liveContracts.flatMap(c => (c.payments || []).filter(p => !p.archived));
         const pendingEngineering = payments.filter(p => p.status === 'pending' && !p.engineerApprovedAt).length;
         const pendingFinance = payments.filter(p => p.status === 'pending' && !!p.engineerApprovedAt && !p.financeApprovedAt).length;
         const overduePending = payments.filter(p => p.status !== 'paid' && new Date(`${p.dueDate}T23:59:59`).getTime() < Date.now()).length;
@@ -86,8 +90,11 @@ export const SubcontractModule: React.FC = () => {
         [c.number, c.subcontractorName, c.projectName, c.scopeOfWork].some(v => v?.toLowerCase().includes(searchTerm.trim().toLowerCase()))
     ), [subcontracts, contractStatusFilter, searchTerm, showArchivedContracts]);
     const filteredSubcontractors = useMemo(() => subcontractors.filter(s =>
-        [s.name, s.specialty, s.contactPerson].some(v => v?.toLowerCase().includes(searchTerm.trim().toLowerCase()))
-    ), [subcontractors, searchTerm]);
+        (specialtyFilter === 'all' || s.specialty === specialtyFilter) &&
+        (contractorStatusFilter === 'all' || s.status === contractorStatusFilter) &&
+        [s.name, s.specialty, s.contactPerson, s.phone].some(v => v?.toLowerCase().includes(searchTerm.trim().toLowerCase()))
+    ), [subcontractors, searchTerm, specialtyFilter, contractorStatusFilter]);
+    const specialties = useMemo(() => Array.from(new Set(subcontractors.map(s => s.specialty).filter(Boolean))), [subcontractors]);
 
     // --- SUBCONTRACTOR ACTIONS ---
     const handleSaveSubcontractor = async () => {
@@ -198,23 +205,27 @@ export const SubcontractModule: React.FC = () => {
 
     // --- RENDER MODALS ---
     const renderSubcontractorForm = () => (
-        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
-            <div className="bg-white rounded-xl shadow-xl w-full max-w-lg p-6 animate-fade-in">
-                <h3 className="font-bold text-lg mb-4 text-jilco-900 flex items-center gap-2">
-                    <Building2 size={20} /> {currentSubcontractor.id ? 'تعديل بيانات مقاول' : 'تسجيل مقاول جديد'}
-                </h3>
-                <div className="space-y-4">
-                    <div className="grid grid-cols-2 gap-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-2 sm:p-4 print:hidden">
+            <div className="flex max-h-[calc(100dvh-1rem)] w-full max-w-lg flex-col rounded-md border border-slate-300 bg-white">
+                <div className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-2 border-b border-slate-300 bg-white px-3 py-2">
+                    <h3 className="flex items-center gap-2 text-[15px] font-black text-[#1b2b5b]"><Building2 size={17} className="break-words text-[#065f5b]" /> {currentSubcontractor.id ? 'تعديل بيانات مقاول' : 'تسجيل مقاول جديد'}</h3>
+                    <div className="flex gap-1.5">
+                        <button disabled={busy || !canManage} onClick={handleSaveSubcontractor} className={voucherBtnPrimaryClass}>{busy ? 'جارٍ الحفظ…' : 'حفظ المقاول'}</button>
+                        <button title="إغلاق" aria-label="إغلاق" onClick={() => setShowSubcontractorForm(false)} className={voucherBtnClass}><X size={16} /></button>
+                    </div>
+                </div>
+                <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-3">
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                         <div>
-                            <label className="block text-xs font-bold mb-1">اسم المؤسسة / الفرد</label>
-                            <input title="الاسم" type="text" className="w-full p-2 border border-gray-400 rounded text-black bg-white font-bold"
+                            <label className={voucherLabelClass}>اسم المؤسسة / الفرد</label>
+                            <input title="الاسم" type="text" className={voucherInputClass}
                                 value={currentSubcontractor.name || ''}
                                 onChange={e => setCurrentSubcontractor({ ...currentSubcontractor, name: e.target.value })}
                             />
                         </div>
                         <div>
-                            <label className="block text-xs font-bold mb-1">التخصص</label>
-                            <select title="التخصص" className="w-full p-2 border border-gray-400 rounded text-black bg-white font-bold"
+                            <label className={voucherLabelClass}>التخصص</label>
+                            <select title="التخصص" className={voucherInputClass}
                                 value={currentSubcontractor.specialty || ''}
                                 onChange={e => setCurrentSubcontractor({ ...currentSubcontractor, specialty: e.target.value })}
                             >
@@ -227,49 +238,49 @@ export const SubcontractModule: React.FC = () => {
                             </select>
                         </div>
                     </div>
-                    <div className="grid grid-cols-2 gap-4">
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                         <div>
-                            <label className="block text-xs font-bold mb-1">اسم المسؤول</label>
-                            <input title="المسؤول" type="text" className="w-full p-2 border border-gray-400 rounded text-black bg-white font-bold"
+                            <label className={voucherLabelClass}>اسم المسؤول</label>
+                            <input title="المسؤول" type="text" className={voucherInputClass}
                                 value={currentSubcontractor.contactPerson || ''}
                                 onChange={e => setCurrentSubcontractor({ ...currentSubcontractor, contactPerson: e.target.value })}
                             />
                         </div>
                         <div>
-                            <label className="block text-xs font-bold mb-1">الهاتف</label>
-                            <input title="الهاتف" type="text" className="w-full p-2 border border-gray-400 rounded text-black bg-white font-bold"
+                            <label className={voucherLabelClass}>الهاتف</label>
+                            <input title="الهاتف" type="text" className={voucherInputClass}
                                 value={currentSubcontractor.phone || ''}
                                 onChange={e => setCurrentSubcontractor({ ...currentSubcontractor, phone: e.target.value })}
                             />
                         </div>
                     </div>
-                    <div className="grid grid-cols-2 gap-4">
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                         <div>
-                            <label className="block text-xs font-bold mb-1">اسم البنك</label>
-                            <input title="البنك" type="text" className="w-full p-2 border border-gray-400 rounded text-black bg-white font-bold"
+                            <label className={voucherLabelClass}>اسم البنك</label>
+                            <input title="البنك" type="text" className={voucherInputClass}
                                 value={currentSubcontractor.bankName || ''}
                                 onChange={e => setCurrentSubcontractor({ ...currentSubcontractor, bankName: e.target.value })}
                             />
                         </div>
                         <div>
-                            <label className="block text-xs font-bold mb-1">رقم الحساب / الآيبان</label>
-                            <input title="الحساب" type="text" className="w-full p-2 border border-gray-400 rounded text-black bg-white font-bold"
+                            <label className={voucherLabelClass}>رقم الحساب / الآيبان</label>
+                            <input title="الحساب" type="text" className={voucherInputClass}
                                 value={currentSubcontractor.bankAccountNumber || ''}
                                 onChange={e => setCurrentSubcontractor({ ...currentSubcontractor, bankAccountNumber: e.target.value })}
                             />
                         </div>
                     </div>
-                    <div className="grid grid-cols-2 gap-4">
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                         <div>
-                            <label className="block text-xs font-bold mb-1">الرقم الضريبي / الهوية</label>
-                            <input title="الرقم" type="text" className="w-full p-2 border border-gray-400 rounded text-black bg-white font-bold"
+                            <label className={voucherLabelClass}>الرقم الضريبي / الهوية</label>
+                            <input title="الرقم" type="text" className={voucherInputClass}
                                 value={currentSubcontractor.vatNumber || ''}
                                 onChange={e => setCurrentSubcontractor({ ...currentSubcontractor, vatNumber: e.target.value })}
                             />
                         </div>
                         <div>
-                            <label className="block text-xs font-bold mb-1">التقييم</label>
-                            <select title="التقييم" className="w-full p-2 border border-gray-400 rounded text-black bg-white font-bold"
+                            <label className={voucherLabelClass}>التقييم</label>
+                            <select title="التقييم" className={voucherInputClass}
                                 value={currentSubcontractor.rating || 3}
                                 onChange={e => setCurrentSubcontractor({ ...currentSubcontractor, rating: parseInt(e.target.value) as any })}
                             >
@@ -282,33 +293,36 @@ export const SubcontractModule: React.FC = () => {
                         </div>
                     </div>
                     <div>
-                        <label className="block text-xs font-bold mb-1">ملاحظات والتزامات</label>
-                        <textarea title="ملاحظات" className="w-full p-2 border border-gray-400 rounded h-16 text-xs text-black bg-white font-bold"
+                        <label className={voucherLabelClass}>ملاحظات والتزامات</label>
+                        <textarea title="ملاحظات" className={`${voucherInputClass} h-16 resize-none`}
                             value={currentSubcontractor.notes || ''}
                             onChange={e => setCurrentSubcontractor({ ...currentSubcontractor, notes: e.target.value })}
                         />
                     </div>
                 </div>
-                <div className="flex justify-end gap-2 mt-6 pt-4 border-t border-gray-100">
-                    <button onClick={() => setShowSubcontractorForm(false)} className="px-4 py-2 text-gray-600 hover:bg-gray-100 rounded font-bold text-sm">إلغاء</button>
-                    <button disabled={busy || !canManage} onClick={handleSaveSubcontractor} className="px-6 py-2 bg-jilco-600 text-white rounded hover:bg-jilco-700 font-bold text-sm shadow-md">حفظ المقاول</button>
+                <div className="flex flex-wrap justify-end gap-1.5 border-t border-slate-300 bg-slate-50 px-3 py-2">
+                    <button onClick={() => setShowSubcontractorForm(false)} className={voucherBtnClass}>إلغاء</button>
+                    <button disabled={busy || !canManage} onClick={handleSaveSubcontractor} className={voucherBtnPrimaryClass}>{busy ? 'جارٍ الحفظ…' : 'حفظ المقاول'}</button>
                 </div>
             </div>
         </div>
     );
 
     const renderSubcontractForm = () => (
-        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
-            <div className="bg-white rounded-xl shadow-xl w-full max-w-2xl p-6 animate-fade-in max-h-[90vh] overflow-y-auto">
-                <h3 className="font-bold text-lg mb-4 text-jilco-900 flex items-center gap-2">
-                    <FileText size={20} /> {(currentSubcontract as any).id ? 'تعديل عقد باطن' : 'إنشاء عقد باطن جديد'}
-                </h3>
-
-                <div className="space-y-4">
-                    <div className="grid grid-cols-2 gap-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-2 sm:p-4 print:hidden">
+            <div className="flex max-h-[calc(100dvh-1rem)] w-full max-w-2xl flex-col rounded-md border border-slate-300 bg-white">
+                <div className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-2 border-b border-slate-300 bg-white px-3 py-2">
+                    <h3 className="flex items-center gap-2 text-[15px] font-black text-[#1b2b5b]"><FileText size={17} className="break-words text-[#065f5b]" /> {(currentSubcontract as any).id ? 'تعديل عقد باطن' : 'إنشاء عقد باطن جديد'}</h3>
+                    <div className="flex gap-1.5">
+                        <button disabled={busy || !canManage} onClick={handleSaveSubcontract} className={voucherBtnPrimaryClass}>{busy ? 'جارٍ الحفظ…' : 'حفظ العقد'}</button>
+                        <button title="إغلاق" aria-label="إغلاق" onClick={() => setShowSubcontractForm(false)} className={voucherBtnClass}><X size={16} /></button>
+                    </div>
+                </div>
+                <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-3">
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                         <div>
-                            <label className="block text-xs font-bold mb-1">المقاول</label>
-                            <select title="المقاول" className="w-full p-2 border border-gray-400 rounded text-black bg-white font-bold"
+                            <label className={voucherLabelClass}>المقاول</label>
+                            <select title="المقاول" className={voucherInputClass}
                                 value={currentSubcontract.subcontractorId || ''}
                                 onChange={e => setCurrentSubcontract({ ...currentSubcontract, subcontractorId: e.target.value })}
                             >
@@ -319,8 +333,8 @@ export const SubcontractModule: React.FC = () => {
                             </select>
                         </div>
                         <div>
-                            <label className="block text-xs font-bold mb-1">المشروع المرتبط</label>
-                            <select title="المشروع" className="w-full p-2 border border-gray-400 rounded text-black bg-white font-bold"
+                            <label className={voucherLabelClass}>المشروع المرتبط</label>
+                            <select title="المشروع" className={voucherInputClass}
                                 value={currentSubcontract.projectId || ''}
                                 onChange={e => setCurrentSubcontract({ ...currentSubcontract, projectId: e.target.value })}
                             >
@@ -332,63 +346,63 @@ export const SubcontractModule: React.FC = () => {
                         </div>
                     </div>
 
-                    <div className="grid grid-cols-3 gap-4">
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                         <div>
-                            <label className="block text-xs font-bold mb-1">رقم العقد</label>
-                            <input title="رقم العقد" type="text" className="w-full p-2 border border-gray-400 rounded text-black bg-white font-bold"
+                            <label className={voucherLabelClass}>رقم العقد</label>
+                            <input title="رقم العقد" type="text" className={voucherInputClass}
                                 value={currentSubcontract.number || ''}
                                 placeholder="يتم التوليد تلقائياً"
                                 onChange={e => setCurrentSubcontract({ ...currentSubcontract, number: e.target.value })}
                             />
                         </div>
                         <div>
-                            <label className="block text-xs font-bold mb-1">تاريخ العقد</label>
-                            <input title="التاريخ" type="date" className="w-full p-2 border border-gray-400 rounded text-black bg-white font-bold"
+                            <label className={voucherLabelClass}>تاريخ العقد</label>
+                            <input title="التاريخ" type="date" className={voucherInputClass}
                                 value={currentSubcontract.date || ''}
                                 onChange={e => setCurrentSubcontract({ ...currentSubcontract, date: e.target.value })}
                             />
                         </div>
                         <div>
-                            <label className="block text-xs font-bold mb-1">القيمة الإجمالية (ر.س)</label>
-                            <input title="القيمة" type="number" className="w-full p-2 border border-gray-400 rounded text-black bg-white font-bold"
+                            <label className={voucherLabelClass}>القيمة الإجمالية (ر.س)</label>
+                            <input title="القيمة" type="number" className={voucherInputClass}
                                 value={currentSubcontract.totalAmount || ''}
                                 onChange={e => setCurrentSubcontract({ ...currentSubcontract, totalAmount: parseFloat(e.target.value) })}
                             />
                             <label className="block text-xs font-bold mt-3 mb-1">حد الدفعة المقدمة المتفق عليها (ر.س)</label>
-                            <input type="number" min="0" aria-label="حد الدفعة المقدمة" value={currentSubcontract.advancePaymentAmount || 0} onChange={e => setCurrentSubcontract({ ...currentSubcontract, advancePaymentAmount: Number(e.target.value) })} className="w-full p-2 border rounded" />
+                            <input type="number" min="0" aria-label="حد الدفعة المقدمة" value={currentSubcontract.advancePaymentAmount || 0} onChange={e => setCurrentSubcontract({ ...currentSubcontract, advancePaymentAmount: Number(e.target.value) })} className={voucherInputClass} />
                         </div>
                     </div>
 
-                    <div className="grid grid-cols-2 gap-4">
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                         <div>
-                            <label className="block text-xs font-bold mb-1">تاريخ البدء</label>
-                            <input title="البدء" type="date" className="w-full p-2 border border-gray-400 rounded text-black bg-white font-bold"
+                            <label className={voucherLabelClass}>تاريخ البدء</label>
+                            <input title="البدء" type="date" className={voucherInputClass}
                                 value={currentSubcontract.startDate || ''}
                                 onChange={e => setCurrentSubcontract({ ...currentSubcontract, startDate: e.target.value })}
                             />
                         </div>
                         <div>
-                            <label className="block text-xs font-bold mb-1">تاريخ الانتهاء المتوقع</label>
-                            <input title="الانتهاء" type="date" className="w-full p-2 border border-gray-400 rounded text-black bg-white font-bold"
+                            <label className={voucherLabelClass}>تاريخ الانتهاء المتوقع</label>
+                            <input title="الانتهاء" type="date" className={voucherInputClass}
                                 value={currentSubcontract.endDate || ''}
                                 onChange={e => setCurrentSubcontract({ ...currentSubcontract, endDate: e.target.value })}
                             />
                         </div>
                     </div>
 
-                    <div className="grid grid-cols-2 gap-4">
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                         <label>حالة العقد
-                            <select title="حالة العقد" className="w-full p-2 border rounded" value={currentSubcontract.status || 'draft'} onChange={e => { const status = e.target.value as Subcontract['status']; setCurrentSubcontract({ ...currentSubcontract, status, progressPercentage: status === 'completed' ? 100 : currentSubcontract.progressPercentage }); }}>
+                            <select title="حالة العقد" className={voucherInputClass} value={currentSubcontract.status || 'draft'} onChange={e => { const status = e.target.value as Subcontract['status']; setCurrentSubcontract({ ...currentSubcontract, status, progressPercentage: status === 'completed' ? 100 : currentSubcontract.progressPercentage }); }}>
                                 <option value="draft">مسودة</option><option value="active">نشط</option><option value="completed">مكتمل</option><option value="cancelled">ملغي</option>
                             </select>
                         </label>
                         <label>نسبة الإنجاز %
-                            <input title="نسبة إنجاز العقد" className="w-full p-2 border rounded" type="number" min="0" max="100" value={currentSubcontract.progressPercentage ?? 0} onChange={e => setCurrentSubcontract({ ...currentSubcontract, progressPercentage: Number(e.target.value) })} />
+                            <input title="نسبة إنجاز العقد" className={voucherInputClass} type="number" min="0" max="100" value={currentSubcontract.progressPercentage ?? 0} onChange={e => setCurrentSubcontract({ ...currentSubcontract, progressPercentage: Number(e.target.value) })} />
                         </label>
                     </div>
                     <div>
-                        <label className="block text-xs font-bold mb-1">نطاق العمل (Scope of Work)</label>
-                        <textarea title="نطاق العمل" className="w-full p-2 border border-gray-400 rounded h-24 text-sm text-black bg-white font-bold"
+                        <label className={voucherLabelClass}>نطاق العمل (Scope of Work)</label>
+                        <textarea title="نطاق العمل" className={`${voucherInputClass} h-24 resize-none`}
                             placeholder="تفاصيل الأعمال المطلوبة من المقاول..."
                             value={currentSubcontract.scopeOfWork || ''}
                             onChange={e => setCurrentSubcontract({ ...currentSubcontract, scopeOfWork: e.target.value })}
@@ -396,9 +410,9 @@ export const SubcontractModule: React.FC = () => {
                     </div>
                 </div>
 
-                <div className="flex justify-end gap-2 mt-6 pt-4 border-t border-gray-100">
-                    <button onClick={() => setShowSubcontractForm(false)} className="px-4 py-2 text-gray-600 hover:bg-gray-100 rounded font-bold text-sm">إلغاء</button>
-                    <button disabled={busy || !canManage} onClick={handleSaveSubcontract} className="px-6 py-2 bg-jilco-600 text-white rounded hover:bg-jilco-700 font-bold text-sm shadow-md">حفظ العقد</button>
+                <div className="flex flex-wrap justify-end gap-1.5 border-t border-slate-300 bg-slate-50 px-3 py-2">
+                    <button onClick={() => setShowSubcontractForm(false)} className={voucherBtnClass}>إلغاء</button>
+                    <button disabled={busy || !canManage} onClick={handleSaveSubcontract} className={voucherBtnPrimaryClass}>{busy ? 'جارٍ الحفظ…' : 'حفظ العقد'}</button>
                 </div>
             </div>
         </div>
@@ -410,22 +424,22 @@ export const SubcontractModule: React.FC = () => {
         const net = Math.round((value('grossWorkValue') + value('vatAmount') - value('retentionAmount') - value('advanceRecoveryAmount') - value('deductionsAmount') + Number.EPSILON) * 100) / 100;
         const money = (n: number) => n.toLocaleString('ar-SA', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
         const amountField = (key: 'grossWorkValue' | 'vatAmount' | 'retentionAmount' | 'advanceRecoveryAmount' | 'deductionsAmount', label: string, hint?: string) => (
-            <label className="block text-sm font-bold text-slate-700">{label}{hint && <span className="block text-[11px] font-medium text-slate-400">{hint}</span>}
-                <div className="relative mt-1"><input aria-label={label} type="number" min="0" step="0.01" inputMode="decimal" className="w-full rounded-lg border border-slate-300 bg-white p-3 pl-12 font-mono font-bold text-slate-900 outline-none focus:border-jilco-500 focus:ring-2 focus:ring-jilco-100" value={currentPayment[key] ?? (key === 'grossWorkValue' ? currentPayment.amount ?? '' : '')} onChange={e => setCurrentPayment({ ...currentPayment, [key]: e.target.value === '' ? 0 : Number(e.target.value) })} /><span className="absolute left-3 top-3 text-xs text-slate-400">ر.س</span></div>
+            <label className={voucherLabelClass}>{label}{hint && <span className="block text-[11px] font-medium text-slate-400">{hint}</span>}
+                <div className="relative mt-1"><input aria-label={label} type="number" min="0" step="0.01" inputMode="decimal" className="w-full rounded border border-slate-300 bg-white p-3 pl-12 tabular-nums font-bold text-slate-900 outline-none focus:border-[#087474] focus:ring-2 focus:ring-[#eef6f6]" value={currentPayment[key] ?? (key === 'grossWorkValue' ? currentPayment.amount ?? '' : '')} onChange={e => setCurrentPayment({ ...currentPayment, [key]: e.target.value === '' ? 0 : Number(e.target.value) })} /><span className="absolute left-3 top-3 text-xs text-slate-400">ر.س</span></div>
             </label>
         );
-        return <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-3 sm:p-6" onMouseDown={e => { if (e.target === e.currentTarget) setShowPaymentForm(false); }}>
-            <div role="dialog" aria-modal="true" aria-labelledby="certificate-form-title" className="max-h-[94vh] w-full max-w-3xl overflow-y-auto rounded-2xl bg-white shadow-2xl">
-                <div className="sticky top-0 z-10 flex items-start justify-between border-b bg-white/95 p-5 backdrop-blur"><div><span className="text-xs font-bold text-jilco-600">دورة مستخلص مقاول الباطن · {linkedContract?.number}</span><h3 id="certificate-form-title" className="mt-1 flex items-center gap-2 text-xl font-black text-jilco-950"><DollarSign size={21} /> {currentPayment.id ? 'تعديل مسودة مستخلص' : 'مستخلص جديد'}</h3><p className="mt-1 text-xs text-slate-500">{linkedContract?.subcontractorName} — {linkedContract?.projectName}</p><p className="mt-1 text-xs text-slate-500">أدخل قيمة الأعمال ثم الاستقطاعات؛ يحسب النظام صافي المستحق تلقائيًا.</p></div><button aria-label="إغلاق" onClick={() => setShowPaymentForm(false)} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100"><X /></button></div>
-                <div className="space-y-5 p-5 sm:p-7">
-                    <div className="grid gap-4 sm:grid-cols-2"><label className="text-sm font-bold text-slate-700">بيان المستخلص<input className="mt-1 w-full rounded-lg border border-slate-300 p-3 font-semibold text-slate-900" placeholder="مثال: مستخلص أعمال تركيب — المرحلة الأولى" value={currentPayment.description || ''} onChange={e => setCurrentPayment({ ...currentPayment, description: e.target.value })} /></label><label className="text-sm font-bold text-slate-700">تاريخ الاستحقاق<input type="date" className="mt-1 w-full rounded-lg border border-slate-300 p-3 font-semibold text-slate-900" value={currentPayment.dueDate || ''} onChange={e => setCurrentPayment({ ...currentPayment, dueDate: e.target.value })} /></label></div>
-                    <div className="rounded-xl border border-slate-200 p-4 sm:p-5"><div className="mb-4 flex items-center justify-between"><div><h4 className="font-black text-slate-900">تفاصيل الاحتساب</h4><p className="text-xs text-slate-500">المبالغ بالريال السعودي، حتى منزلتين عشريتين</p></div><span className="rounded-lg bg-slate-100 px-3 py-1 text-xs font-bold text-slate-600">قيمة الأعمال والضريبة</span></div><div className="grid gap-4 sm:grid-cols-2">{amountField('grossWorkValue','قيمة الأعمال المنفذة قبل الضريبة','تدخل في تكلفة المشروع وقيمة المستخلص')}{amountField('vatAmount','ضريبة القيمة المضافة','صفر إذا لا تنطبق')}</div></div>
-                    <div className="rounded-xl border border-amber-200 bg-amber-50/60 p-4 sm:p-5"><div className="mb-4"><h4 className="font-black text-slate-900">الحسميات والاستقطاعات</h4><p className="text-xs text-slate-500">تظهر كحسابات مستقلة عند اعتماد وترحيل المستخلص</p></div><div className="grid gap-4 sm:grid-cols-2">{amountField('retentionAmount','استبقاء محتجز','يُسجل ضمن ذمم الاستبقاء')}{amountField('advanceRecoveryAmount','استرداد دفعة مقدمة','يخفض رصيد الدفعات المقدمة')}{amountField('deductionsAmount','خصومات وغرامات','تُسجل كتخفيض لقيمة المستخلص')}</div></div>
-                    <div className="grid gap-4 sm:grid-cols-2"><label className="text-sm font-bold text-slate-700">نسبة الإنجاز المرتبطة % <span className="font-medium text-slate-400">(اختياري)</span><input type="number" min="0" max="100" step="0.01" className="mt-1 w-full rounded-lg border border-slate-300 p-3 font-mono font-bold text-slate-900" value={currentPayment.progressPercentage ?? ''} onChange={e => setCurrentPayment({ ...currentPayment, progressPercentage: e.target.value === '' ? undefined : Number(e.target.value) })} /></label><label className="text-sm font-bold text-slate-700">ملاحظات<input className="mt-1 w-full rounded-lg border border-slate-300 p-3 font-semibold text-slate-900" value={currentPayment.notes || ''} onChange={e => setCurrentPayment({ ...currentPayment, notes: e.target.value })} placeholder="مرجع محضر الاستلام أو ملاحظات إضافية" /></label></div>
-                    <div className="overflow-hidden rounded-xl border border-jilco-200"><div className="flex items-center justify-between bg-jilco-900 px-5 py-4 text-white"><div><div className="text-xs text-jilco-100">صافي المستحق للمقاول</div><div className="mt-1 text-2xl font-black tabular-nums">{money(net)} <span className="text-xs font-semibold">ر.س</span></div></div><CheckCircle2 size={26} className="text-emerald-300" /></div><div className="grid grid-cols-2 gap-x-5 gap-y-2 bg-slate-50 p-4 text-xs sm:grid-cols-3"><div>قيمة الأعمال <b className="float-left">{money(value('grossWorkValue'))}</b></div><div>الضريبة <b className="float-left">+ {money(value('vatAmount'))}</b></div><div>الاستبقاء <b className="float-left">− {money(value('retentionAmount'))}</b></div><div>استرداد المقدّم <b className="float-left">− {money(value('advanceRecoveryAmount'))}</b></div><div>الخصومات <b className="float-left">− {money(value('deductionsAmount'))}</b></div></div></div>
-                    {net <= 0 && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm font-bold text-red-700">يجب أن يكون صافي المستحق أكبر من صفر.</p>}
+        return <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-2 sm:p-4 print:hidden" onMouseDown={e => { if (e.target === e.currentTarget) setShowPaymentForm(false); }}>
+            <div role="dialog" aria-modal="true" aria-labelledby="certificate-form-title" className="flex max-h-[calc(100dvh-1rem)] w-full max-w-3xl flex-col rounded-md border border-slate-300 bg-white">
+                <div className="sticky top-0 z-10 flex flex-wrap items-start justify-between gap-2 border-b border-slate-300 bg-white px-3 py-2"><div><span className="text-[11px] font-extrabold text-[#087474]">دورة مستخلص مقاول الباطن · {linkedContract?.number}</span><h3 id="certificate-form-title" className="mt-1 flex items-center gap-2 text-xl font-black text-[#1b2b5b]"><DollarSign size={17} className="break-words text-[#065f5b]" /> {currentPayment.id ? 'تعديل مسودة مستخلص' : 'مستخلص جديد'}</h3><p className="mt-1 text-xs text-slate-500">{linkedContract?.subcontractorName} — {linkedContract?.projectName}</p><p className="mt-1 text-xs text-slate-500">أدخل قيمة الأعمال ثم الاستقطاعات؛ يحسب النظام صافي المستحق تلقائيًا.</p></div><div className="flex gap-1.5"><button disabled={busy || !canManage || net <= 0} onClick={handleSavePayment} className={voucherBtnPrimaryClass}>{busy ? 'جارٍ الحفظ…' : 'حفظ المستخلص كمسودة'}</button><button aria-label="إغلاق" title="إغلاق" onClick={() => setShowPaymentForm(false)} className={voucherBtnClass}><X size={16} /></button></div></div>
+                <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-3">
+                    <div className="grid gap-4 sm:grid-cols-2"><label className={voucherLabelClass}>بيان المستخلص<input className={voucherInputClass} placeholder="مثال: مستخلص أعمال تركيب — المرحلة الأولى" value={currentPayment.description || ''} onChange={e => setCurrentPayment({ ...currentPayment, description: e.target.value })} /></label><label className={voucherLabelClass}>تاريخ الاستحقاق<input type="date" className={voucherInputClass} value={currentPayment.dueDate || ''} onChange={e => setCurrentPayment({ ...currentPayment, dueDate: e.target.value })} /></label></div>
+                    <div className="rounded border border-slate-300 p-3"><div className="mb-4 flex items-center justify-between"><div><h4 className="inline-block border-b-2 border-[#087474] pb-1 text-sm font-black text-[#1b2b5b]">تفاصيل الاحتساب</h4><p className="text-xs text-slate-500">المبالغ بالريال السعودي، حتى منزلتين عشريتين</p></div><span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-black text-slate-700">قيمة الأعمال والضريبة</span></div><div className="grid gap-4 sm:grid-cols-2">{amountField('grossWorkValue','قيمة الأعمال المنفذة قبل الضريبة','تدخل في تكلفة المشروع وقيمة المستخلص')}{amountField('vatAmount','ضريبة القيمة المضافة','صفر إذا لا تنطبق')}</div></div>
+                    <div className="rounded border border-amber-200 bg-amber-50 p-3"><div className="mb-4"><h4 className="inline-block border-b-2 border-[#087474] pb-1 text-sm font-black text-[#1b2b5b]">الحسميات والاستقطاعات</h4><p className="text-xs text-slate-500">تظهر كحسابات مستقلة عند اعتماد وترحيل المستخلص</p></div><div className="grid gap-4 sm:grid-cols-2">{amountField('retentionAmount','استبقاء محتجز','يُسجل ضمن ذمم الاستبقاء')}{amountField('advanceRecoveryAmount','استرداد دفعة مقدمة','يخفض رصيد الدفعات المقدمة')}{amountField('deductionsAmount','خصومات وغرامات','تُسجل كتخفيض لقيمة المستخلص')}</div></div>
+                    <div className="grid gap-4 sm:grid-cols-2"><label className={voucherLabelClass}>نسبة الإنجاز المرتبطة % <span className="font-medium text-slate-400">(اختياري)</span><input type="number" min="0" max="100" step="0.01" className={`${voucherInputClass} tabular-nums`} value={currentPayment.progressPercentage ?? ''} onChange={e => setCurrentPayment({ ...currentPayment, progressPercentage: e.target.value === '' ? undefined : Number(e.target.value) })} /></label><label className={voucherLabelClass}>ملاحظات<input className={voucherInputClass} value={currentPayment.notes || ''} onChange={e => setCurrentPayment({ ...currentPayment, notes: e.target.value })} placeholder="مرجع محضر الاستلام أو ملاحظات إضافية" /></label></div>
+                    <div className="overflow-hidden rounded border border-slate-300"><div className="flex flex-wrap items-center justify-between gap-2 bg-[#1b2b5b] px-3 py-2.5 text-white"><div><div className="text-xs text-[#eef6f6]">صافي المستحق للمقاول</div><div className="mt-0.5 text-2xl font-black tabular-nums">{money(net)} <span className="text-xs font-semibold">ر.س</span></div></div><CheckCircle2 size={22} className="text-[#7fd1d1]" /></div><div className="grid grid-cols-1 gap-x-4 gap-y-1.5 bg-slate-50 p-3 text-xs font-bold sm:grid-cols-3"><div>قيمة الأعمال <b className="float-left">{money(value('grossWorkValue'))}</b></div><div>الضريبة <b className="float-left">+ {money(value('vatAmount'))}</b></div><div>الاستبقاء <b className="float-left">− {money(value('retentionAmount'))}</b></div><div>استرداد المقدّم <b className="float-left">− {money(value('advanceRecoveryAmount'))}</b></div><div>الخصومات <b className="float-left">− {money(value('deductionsAmount'))}</b></div></div></div>
+                    {net <= 0 && <p role="alert" className="rounded border border-red-200 bg-red-50 px-3 py-2 font-bold text-red-800">يجب أن يكون صافي المستحق أكبر من صفر.</p>}
                 </div>
-                <div className="sticky bottom-0 flex justify-end gap-2 border-t bg-white p-4"><button onClick={() => setShowPaymentForm(false)} className="rounded-lg border px-5 py-2.5 font-bold text-slate-600">إلغاء</button><button disabled={busy || !canManage || net <= 0} onClick={handleSavePayment} className="rounded-lg bg-jilco-900 px-6 py-2.5 font-bold text-white shadow-sm hover:bg-jilco-800 disabled:cursor-not-allowed disabled:opacity-50">{busy ? 'جارٍ الحفظ…' : 'حفظ المستخلص كمسودة'}</button></div>
+                <div className="flex flex-wrap justify-end gap-1.5 border-t border-slate-300 bg-slate-50 px-3 py-2"><button onClick={() => setShowPaymentForm(false)} className={voucherBtnClass}>إلغاء</button><button disabled={busy || !canManage || net <= 0} onClick={handleSavePayment} className={voucherBtnPrimaryClass}>{busy ? 'جارٍ الحفظ…' : 'حفظ المستخلص كمسودة'}</button></div>
             </div>
         </div>;
     };
@@ -433,33 +447,34 @@ export const SubcontractModule: React.FC = () => {
     const renderPayPaymentForm = () => {
         if (!payingPayment) return null;
         return (
-            <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
-                <div className="bg-white rounded-xl shadow-xl w-full max-w-md p-6 animate-fade-in border-t-4 border-green-500">
-                    <h3 className="font-bold text-lg mb-4 text-green-700 flex items-center gap-2">
-                        <CheckCircle2 size={20} /> تحويل كمنصرف وإصدار سند
-                    </h3>
-                    <p className="text-xs text-gray-500 mb-4 font-bold border-b pb-2">
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-2 sm:p-4 print:hidden">
+                <div className="flex max-h-[calc(100dvh-1rem)] w-full max-w-md flex-col rounded-md border border-slate-300 bg-white">
+                    <div className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-2 border-b border-slate-300 bg-white px-3 py-2">
+                        <h3 className="flex items-center gap-2 text-[15px] font-black text-[#1b2b5b]"><CheckCircle2 size={17} className="break-words text-[#065f5b]" /> تحويل كمنصرف وإصدار سند</h3>
+                        <button title="إغلاق" aria-label="إغلاق" onClick={() => setPayingPayment(null)} className={voucherBtnClass}><X size={16} /></button>
+                    </div>
+                    <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-3">
+                    <p className="rounded border border-slate-300 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-600">
                         سيتم إنشاء سند صرف آلياً في قسم المصروفات وإدراجها ضمن تكاليف المشروع.
                     </p>
-                    <div className="space-y-4">
-                        <div className="grid grid-cols-2 gap-4">
+                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                             <div>
-                                <label className="block text-xs font-bold mb-1">المبلغ</label>
-                                <input title="المبلغ" type="number" disabled className="w-full p-2 border border-green-200 rounded text-green-800 bg-green-50 font-bold font-mono"
+                                <label className={voucherLabelClass}>المبلغ</label>
+                                <input title="المبلغ" type="number" disabled className={`${voucherInputClass} tabular-nums`}
                                     value={payingPayment.amount} />
                             </div>
                             <div>
-                                <label className="block text-xs font-bold mb-1">تاريخ الصرف</label>
-                                <input title="تاريخ الصرف" type="date" className="w-full p-2 border border-gray-400 rounded text-black bg-white font-bold"
+                                <label className={voucherLabelClass}>تاريخ الصرف</label>
+                                <input title="تاريخ الصرف" type="date" className={voucherInputClass}
                                     value={payingPayment.paymentDate}
                                     onChange={e => setPayingPayment({ ...payingPayment, paymentDate: e.target.value })}
                                 />
                             </div>
                         </div>
-                        <div className="grid grid-cols-2 gap-4">
+                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                             <div>
-                                <label className="block text-xs font-bold mb-1">طريقة الدفع</label>
-                                <select title="طريقة الدفع" className="w-full p-2 border border-gray-400 rounded text-black bg-white font-bold"
+                                <label className={voucherLabelClass}>طريقة الدفع</label>
+                                <select title="طريقة الدفع" className={voucherInputClass}
                                     value={payingPayment.paymentMethod}
                                     onChange={e => setPayingPayment({ ...payingPayment, paymentMethod: e.target.value as any })}
                                 >
@@ -469,8 +484,8 @@ export const SubcontractModule: React.FC = () => {
                                 </select>
                             </div>
                             <div>
-                                <label className="block text-xs font-bold mb-1">رقم المرجع (اختياري)</label>
-                                <input title="رقم المرجع" type="text" className="w-full p-2 border border-gray-400 rounded text-black bg-white font-bold"
+                                <label className={voucherLabelClass}>رقم المرجع (اختياري)</label>
+                                <input title="رقم المرجع" type="text" className={voucherInputClass}
                                     placeholder="رقم الحوالة أو الشيك"
                                     value={payingPayment.referenceNumber}
                                     onChange={e => setPayingPayment({ ...payingPayment, referenceNumber: e.target.value })}
@@ -478,8 +493,8 @@ export const SubcontractModule: React.FC = () => {
                             </div>
                         </div>
                     </div>
-                    <div className="flex justify-end gap-2 mt-6 pt-4 border-t border-gray-100">
-                        <button onClick={() => setPayingPayment(null)} className="px-4 py-2 text-gray-600 hover:bg-gray-100 rounded font-bold text-sm">إلغاء</button>
+                    <div className="flex flex-wrap justify-end gap-1.5 border-t border-slate-300 bg-slate-50 px-3 py-2">
+                        <button onClick={() => setPayingPayment(null)} className={voucherBtnClass}>إلغاء</button>
                         <button disabled={busy || !canFinance} onClick={async () => {
                             const saved = await updatePaymentStatus(payingPayment.contractId, payingPayment.paymentId, 'paid', {
                                 paymentMethod: payingPayment.paymentMethod,
@@ -487,7 +502,7 @@ export const SubcontractModule: React.FC = () => {
                                 paymentDate: payingPayment.paymentDate
                             });
                             if (saved) setPayingPayment(null);
-                        }} className="px-6 py-2 bg-green-600 text-white rounded hover:bg-green-700 font-bold text-sm shadow-md">
+                        }} className={voucherBtnPrimaryClass}>
                             تأكيد الدفع وإصدار السند
                         </button>
                     </div>
@@ -497,138 +512,110 @@ export const SubcontractModule: React.FC = () => {
     };
 
     return (
-        <div className="flex-1 overflow-auto bg-slate-100 p-4 text-right sm:p-6 lg:p-8 print:block print:bg-white print:p-0 print:overflow-visible print:absolute print:inset-0 print:z-50 print:h-auto" dir="rtl">
-            <div className={`print:hidden mb-5 max-w-7xl mx-auto flex flex-wrap items-center gap-3 ${activeTab === 'contracts' || activeTab === 'documents' ? 'hidden' : ''}`}>
-                <div className="relative min-w-[220px] flex-1"><Search size={16} className="absolute right-3 top-3 text-slate-400" /><input aria-label="بحث في عقود الباطن" placeholder="بحث بالاسم أو رقم العقد" className="w-full rounded-xl border border-slate-200 bg-white py-2.5 pr-9 pl-3 text-sm font-bold outline-none focus:border-jilco-500 focus:ring-2 focus:ring-jilco-100" value={searchTerm} onChange={e => setSearchTerm(e.target.value)} /></div>
-                <select aria-label="تصفية حالة العقد" className="rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-bold outline-none focus:border-jilco-500" value={contractStatusFilter} onChange={e => setContractStatusFilter(e.target.value as any)}>
-                    <option value="all">كل الحالات</option><option value="draft">مسودة</option><option value="active">نشط</option><option value="completed">مكتمل</option><option value="cancelled">ملغي</option>
-                </select>
-                <button onClick={() => { void refresh().catch(() => {}); }} className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-bold text-slate-700 transition hover:bg-slate-50">تحديث</button>
-                {busy && <span className="rounded-full bg-jilco-50 px-3 py-1.5 text-xs font-bold text-jilco-700">جارٍ الحفظ…</span>}
-            </div>
-            {error && <div role="alert" className="print:hidden fixed top-4 right-4 max-w-lg z-[10000] p-3 mb-4 bg-red-50 text-red-800 border border-red-300 rounded">{error}</div>}
-
-            <div className={`max-w-7xl mx-auto transition-opacity ${statementSubcontractor || printingPayment ? 'print:hidden' : ''}`}>
-
-                {/* Header */}
-                <div className="mb-5 rounded-xl border border-slate-200 bg-white p-5 flex flex-wrap items-center justify-between gap-4">
-                    <div>
-                        <div className="mb-2 text-xs text-slate-500">جيلكو للمصاعد / إدارة العقود</div>
-                        <h1 className="flex items-center gap-2 text-2xl font-black tracking-tight text-slate-900">
-                            <span className="rounded-xl bg-jilco-900 p-2 text-white shadow-sm"><Users size={21} /></span> مقاولو الباطن
-                        </h1>
-                        <p className="mt-2 text-sm text-slate-500">العقود والمستخلصات ومستندات التنفيذ</p>
+        <div style={voucherFontStyle} className="min-h-0 flex-1 overflow-auto bg-[#eef1f3] text-right text-[13px] text-[#14202e] print:overflow-visible print:bg-white" dir="rtl">
+            <header className="no-print sticky top-0 z-20 flex flex-wrap items-center gap-2.5 border-b border-slate-300 bg-white px-3 py-2">
+                <h1 className="m-0 flex items-center gap-2 text-[15px] font-black text-[#1b2b5b]"><Users size={17} className="break-words text-[#065f5b]" /> مقاولو الباطن</h1>
+                {activeTab !== 'documents' && (
+                    <div className="relative order-first w-full sm:order-none sm:max-w-[420px] sm:flex-1">
+                        <Search size={15} className="pointer-events-none absolute end-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
+                        <input type="search" aria-label="بحث في عقود الباطن" placeholder="بحث بالاسم أو رقم العقد أو المشروع…" className={`${voucherInputClass} pe-8`} value={searchTerm} onChange={e => setSearchTerm(e.target.value)} />
                     </div>
-                    <div className="flex flex-wrap items-center gap-3">
-                        <span className="text-xs text-slate-500" role="status">{busy ? 'جارٍ الحفظ…' : syncStatus === 'syncing' ? 'جارٍ تحديث البيانات…' : syncStatus === 'error' ? 'تعذر تحديث البيانات' : 'البيانات محدثة'}</span>
-                        <button onClick={() => void refresh().catch(() => {})} disabled={busy} className="border border-slate-200 bg-white rounded-lg px-4 py-2.5 text-sm text-slate-700 disabled:opacity-50">تحديث</button>
-                        {activeTab === 'subcontractors' && (
-                            <button disabled={!canManage || busy} onClick={() => { setCurrentSubcontractor({ status: 'active', rating: 3 }); setShowSubcontractorForm(true); }} className="flex items-center gap-2 rounded-xl bg-jilco-900 px-4 py-2.5 text-sm font-black text-white shadow-md transition hover:bg-jilco-800 disabled:cursor-not-allowed disabled:opacity-50">
-                                <Plus size={18} /> مقاول جديد
-                            </button>
-                        )}
-                        {activeTab === 'contracts' && (
-                            <button disabled={!canManage || busy} onClick={() => { setCurrentSubcontract({ status: 'draft', progressPercentage: 0, payments: [], date: new Date().toISOString().split('T')[0] }); setShowSubcontractForm(true); }} className="flex items-center gap-2 rounded-xl bg-jilco-900 px-4 py-2.5 text-sm font-black text-white shadow-md transition hover:bg-jilco-800 disabled:cursor-not-allowed disabled:opacity-50">
-                                <Plus size={18} /> عقد جديد
-                            </button>
-                        )}
-                    </div>
+                )}
+                <div className="ms-auto flex flex-wrap items-center gap-1.5">
+                    <span className="text-[11px] font-extrabold text-slate-500" role="status">{busy ? 'جارٍ الحفظ…' : syncStatus === 'syncing' ? 'جارٍ تحديث البيانات…' : syncStatus === 'error' ? 'تعذر تحديث البيانات' : 'البيانات محدثة'}</span>
+                    <button onClick={() => void refresh().catch(() => {})} disabled={busy} className={voucherBtnClass}>تحديث</button>
+                    {activeTab === 'subcontractors' && (
+                        <button disabled={!canManage || busy} onClick={() => { setCurrentSubcontractor({ status: 'active', rating: 3 }); setShowSubcontractorForm(true); }} className={voucherBtnPrimaryClass}><Plus size={15} /> مقاول جديد</button>
+                    )}
+                    {activeTab === 'contracts' && (
+                        <button disabled={!canManage || busy} onClick={() => { setCurrentSubcontract({ status: 'draft', progressPercentage: 0, payments: [], date: new Date().toISOString().split('T')[0] }); setShowSubcontractForm(true); }} className={voucherBtnPrimaryClass}><Plus size={15} /> عقد جديد</button>
+                    )}
                 </div>
+            </header>
+            {error && <div role="alert" className="no-print fixed inset-x-3 top-3 z-[10000] mx-auto max-w-lg rounded border border-red-200 bg-red-50 px-3 py-2 font-bold text-red-800">{error}</div>}
+
+            <div className={`mx-auto grid max-w-[1400px] gap-3 p-3 pb-20 sm:pb-3 ${statementSubcontractor || printingPayment ? 'print:hidden' : ''}`}>
 
                 {/* Dashboard Stats */}
-                <div className="mb-6 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
-                    <div className="rounded-xl border border-slate-200 bg-white p-4">
-                        <p className="text-xs font-bold text-gray-500 mb-1">عقود باطن نشطة</p>
-                        <p className="text-2xl font-black text-jilco-900">{stats.activeContracts}</p>
-                    </div>
-                    <div className="rounded-xl border border-slate-200 bg-white p-4">
-                        <p className="text-xs font-bold text-gray-500 mb-1">إجمالي الالتزامات (ر.س)</p>
-                        <p className="text-2xl font-black text-jilco-900 font-mono">{stats.totalCommitted.toLocaleString()}</p>
-                    </div>
-                    <div className="rounded-xl border border-slate-200 bg-white p-4">
-                        <p className="text-xs font-bold text-gray-500 mb-1">إجمالي المستخلص المنصرف</p>
-                        <p className="text-2xl font-black text-green-600 font-mono">{stats.totalPaid.toLocaleString()}</p>
-                    </div>
-                    <div className="rounded-xl border border-slate-200 bg-white p-4">
-                        <p className="text-xs font-bold text-gray-500 mb-1">دفعات قيد الانتظار</p>
-                        <p className="text-2xl font-black text-amber-600 font-mono">{stats.totalPending.toLocaleString()}</p>
-                    </div>
-                    <div className="rounded-xl border border-slate-200 bg-white p-4">
-                        <p className="text-xs font-bold text-gray-500 mb-1">بانتظار الاعتماد الهندسي</p>
-                        <p className="text-2xl font-black text-purple-600 font-mono">{stats.pendingEngineering}</p>
-                    </div>
-                    <div className="rounded-xl border border-slate-200 bg-white p-4">
-                        <p className="text-xs font-bold text-gray-500 mb-1">بانتظار الاعتماد المالي</p>
-                        <p className="text-2xl font-black text-orange-600 font-mono">{stats.pendingFinance}</p>
-                    </div>
-                </div>
+                <VoucherStats items={[
+                    { label: 'عقود باطن نشطة', value: String(stats.activeContracts), tone: 'navy' },
+                    { label: 'إجمالي الالتزامات (ر.س)', value: stats.totalCommitted.toLocaleString('ar-SA'), tone: 'red' },
+                    { label: 'إجمالي المستخلص المنصرف (ر.س)', value: stats.totalPaid.toLocaleString('ar-SA'), tone: 'teal' },
+                    { label: 'دفعات قيد الانتظار (ر.س)', value: stats.totalPending.toLocaleString('ar-SA') },
+                ]} />
+                <VoucherStats items={[
+                    { label: 'بانتظار الاعتماد الهندسي', value: String(stats.pendingEngineering) },
+                    { label: 'بانتظار الاعتماد المالي', value: String(stats.pendingFinance) },
+                    { label: 'مستحقات متأخرة', value: String(stats.overduePending), tone: 'red' },
+                    { label: 'المقاولون المسجلون', value: String(subcontractors.length), tone: 'navy' },
+                ]} />
 
                 {/* Navigation Tabs */}
-                <div className="mb-5 flex w-full overflow-x-auto rounded-xl border border-slate-200 bg-white [&>button]:min-w-[145px] [&>button]:whitespace-nowrap [&>button]:px-4">
-                    <button onClick={() => setActiveTab('dashboard')} className={`flex-1 py-3 text-sm font-bold flex justify-center items-center gap-2 transition-colors ${activeTab === 'dashboard' ? 'bg-jilco-50 text-jilco-800 border-b-4 border-jilco-600' : 'text-gray-500 hover:bg-gray-50'}`}><FileText size={18} /> نظرة عامة</button>
-                    <button onClick={() => setActiveTab('subcontractors')} className={`flex-1 py-3 text-sm font-bold flex justify-center items-center gap-2 transition-colors ${activeTab === 'subcontractors' ? 'bg-jilco-50 text-jilco-800 border-b-4 border-jilco-600' : 'text-gray-500 hover:bg-gray-50'}`}><Building2 size={18} /> قائمة المقاولين</button>
-                    <button onClick={() => setActiveTab('contracts')} className={`flex-1 py-3 text-sm font-bold flex justify-center items-center gap-2 transition-colors ${activeTab === 'contracts' ? 'bg-jilco-50 text-jilco-800 border-b-4 border-jilco-600' : 'text-gray-500 hover:bg-gray-50'}`}><Wrench size={18} /> سجل العقود</button>
-                    <button onClick={() => setActiveTab('documents')} className={`flex-1 py-3 text-sm font-bold flex justify-center items-center gap-2 transition-colors ${activeTab === 'documents' ? 'bg-jilco-50 text-jilco-800 border-b-4 border-jilco-600' : 'text-gray-500 hover:bg-gray-50'}`}><Printer size={18} /> مستندات التنفيذ</button>
+                <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="أقسام مقاولي الباطن">
+                    <button onClick={() => setActiveTab('dashboard')} className={`inline-flex min-h-10 items-center gap-1.5 rounded border px-3.5 py-1.5 text-[13px] font-extrabold transition sm:min-h-8 ${activeTab === 'dashboard' ? 'border-[#1b2b5b] bg-[#1b2b5b] text-white' : 'border-slate-300 bg-white text-slate-600 hover:bg-slate-50'}`}><FileText size={15} /> نظرة عامة</button>
+                    <button onClick={() => setActiveTab('subcontractors')} className={`inline-flex min-h-10 items-center gap-1.5 rounded border px-3.5 py-1.5 text-[13px] font-extrabold transition sm:min-h-8 ${activeTab === 'subcontractors' ? 'border-[#1b2b5b] bg-[#1b2b5b] text-white' : 'border-slate-300 bg-white text-slate-600 hover:bg-slate-50'}`}><Building2 size={15} /> قائمة المقاولين</button>
+                    <button onClick={() => setActiveTab('contracts')} className={`inline-flex min-h-10 items-center gap-1.5 rounded border px-3.5 py-1.5 text-[13px] font-extrabold transition sm:min-h-8 ${activeTab === 'contracts' ? 'border-[#1b2b5b] bg-[#1b2b5b] text-white' : 'border-slate-300 bg-white text-slate-600 hover:bg-slate-50'}`}><Wrench size={15} /> سجل العقود</button>
+                    <button onClick={() => setActiveTab('documents')} className={`inline-flex min-h-10 items-center gap-1.5 rounded border px-3.5 py-1.5 text-[13px] font-extrabold transition sm:min-h-8 ${activeTab === 'documents' ? 'border-[#1b2b5b] bg-[#1b2b5b] text-white' : 'border-slate-300 bg-white text-slate-600 hover:bg-slate-50'}`}><Printer size={15} /> مستندات التنفيذ</button>
                 </div>
 
                 {activeTab === 'documents' && <SubcontractDocumentsPanel subcontracts={subcontracts} subcontractors={subcontractors} canManage={canManage} />}
 
-                {activeTab === 'contracts' && <div className="mb-5 rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden animate-fade-in">
-                    <div className="p-4 md:p-5 border-b border-slate-100 text-slate-800 flex flex-wrap items-center justify-between gap-4">
-                        <div><h2 className="text-lg font-semibold">سجل عقود مقاولي الباطن</h2><p className="text-xs text-slate-500 mt-1">متابعة العقود والإنجاز والمستخلصات</p></div>
-                        <span className="text-xs border border-slate-200 rounded-md px-3 py-1.5">{filteredContracts.length} عقد ظاهر</span>
+                {activeTab === 'contracts' && <div className="overflow-hidden rounded-md border border-slate-300 bg-white">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-300 px-3 py-2">
+                        <div><div><h2 className="inline-block border-b-2 border-[#087474] pb-1 text-sm font-black text-[#1b2b5b]">سجل عقود مقاولي الباطن</h2><p className="mt-1 text-xs font-extrabold text-slate-500">متابعة العقود والإنجاز والمستخلصات</p></div></div>
+                        <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-black text-slate-700">{filteredContracts.length} عقد ظاهر</span>
                     </div>
-                    <div className="p-4 grid grid-cols-2 md:grid-cols-4 gap-3 border-b border-slate-100">
-                        {[['all','كل العقود',subcontracts.length,'text-slate-700'],['active','قيد التنفيذ',subcontracts.filter(c => c.status === 'active').length,'text-blue-700'],['draft','مسودات',subcontracts.filter(c => c.status === 'draft').length,'text-amber-700'],['completed','مكتملة',subcontracts.filter(c => c.status === 'completed').length,'text-emerald-700']].map(([value,label,count,color]) => <button key={value} onClick={() => setContractStatusFilter(value as any)} className={`text-right p-3 rounded-xl border transition ${contractStatusFilter === value ? 'border-jilco-500 ring-2 ring-jilco-100 bg-jilco-50' : 'border-slate-200 hover:bg-slate-50'}`}><span className="block text-xs font-bold text-slate-500">{label}</span><strong className={`text-xl font-black ${color}`}>{count}</strong></button>)}
+                    <div className="grid grid-cols-2 gap-2 border-b border-slate-300 p-3 md:grid-cols-4">
+                        {[['all','كل العقود',subcontracts.length,'text-slate-700'],['active','قيد التنفيذ',subcontracts.filter(c => c.status === 'active').length,'text-blue-700'],['draft','مسودات',subcontracts.filter(c => c.status === 'draft').length,'text-amber-700'],['completed','مكتملة',subcontracts.filter(c => c.status === 'completed').length,'text-emerald-700']].map(([value,label,count,color]) => <button key={value} onClick={() => setContractStatusFilter(value as any)} className={`text-right p-3 rounded-md border transition ${contractStatusFilter === value ? 'border-[#087474] ring-2 ring-[#eef6f6] bg-[#eef6f6]' : 'border-slate-200 hover:bg-slate-50'}`}><span className="block text-xs font-bold text-slate-500">{label}</span><strong className={`text-xl font-black ${color}`}>{count}</strong></button>)}
                     </div>
-                    <div className="px-4 py-3 flex flex-wrap gap-3 items-center bg-slate-50/70">
-                        <div className="relative flex-1 min-w-[220px]"><Search size={16} className="absolute right-3 top-3 text-slate-400" /><input aria-label="بحث متقدم في سجل العقود" value={searchTerm} onChange={e => setSearchTerm(e.target.value)} placeholder="ابحث برقم العقد أو المقاول أو المشروع" className="w-full rounded-xl border border-slate-200 bg-white py-2.5 pr-9 pl-3 text-sm font-bold outline-none focus:border-jilco-500" /></div>
-                        <button onClick={() => { setSearchTerm(''); setContractStatusFilter('all'); }} className="px-4 py-2.5 rounded-xl border border-slate-200 bg-white text-slate-600 text-sm font-bold hover:bg-slate-100">إعادة ضبط</button>
-                        <select aria-label="حالة العقد في السجل" value={contractStatusFilter} onChange={e => setContractStatusFilter(e.target.value as typeof contractStatusFilter)} className="border border-slate-200 bg-white rounded-lg px-3 py-2.5 text-sm"><option value="all">كل الحالات</option><option value="draft">مسودة</option><option value="active">قيد التنفيذ</option><option value="completed">مكتمل</option><option value="cancelled">ملغي</option></select>
+                    <div className="flex flex-wrap items-center gap-2 bg-slate-50 p-3">
+                        <div className="relative min-w-[220px] flex-1"><Search size={15} className="pointer-events-none absolute end-2.5 top-1/2 -translate-y-1/2 text-slate-400" /><input type="search" aria-label="بحث متقدم في سجل العقود" value={searchTerm} onChange={e => setSearchTerm(e.target.value)} placeholder="ابحث برقم العقد أو المقاول أو المشروع…" className={`${voucherInputClass} pe-8`} /></div>
+                        <button onClick={() => { setSearchTerm(''); setContractStatusFilter('all'); }} className={voucherBtnClass}>إعادة ضبط</button>
+                        <select aria-label="حالة العقد في السجل" value={contractStatusFilter} onChange={e => setContractStatusFilter(e.target.value as typeof contractStatusFilter)} className={`${voucherInputClass} w-auto`}><option value="all">كل الحالات</option><option value="draft">مسودة</option><option value="active">قيد التنفيذ</option><option value="completed">مكتمل</option><option value="cancelled">ملغي</option></select>
                     </div>
                 </div>}
 
                 {/* Dashboard Tab Content */}
                 {activeTab === 'dashboard' && (
-                    <div className="animate-fade-in grid grid-cols-1 lg:grid-cols-2 gap-6">
+                    <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
                         {/* Recent Contracts Content */}
-                        <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
-                            <div className="bg-gray-50 p-4 border-b border-gray-200">
-                                <h3 className="font-bold text-jilco-900 flex items-center gap-2"><FileText size={18} /> أحدث العقود النشطة</h3>
+                        <div className="overflow-hidden rounded-md border border-slate-300 bg-white">
+                            <div className="border-b border-slate-300 bg-slate-100 px-3 py-2">
+                                <h3 className="flex items-center gap-2 text-sm font-black text-[#1b2b5b]"><FileText size={18} /> أحدث العقود النشطة</h3>
                             </div>
-                            <div className="p-4 space-y-3">
-                                {subcontracts.filter(c => c.status === 'active').slice(0, 5).map(contract => (
-                                    <div key={contract.id} className="flex justify-between items-center p-3 border border-gray-100 rounded-lg hover:bg-gray-50">
+                            <div className="space-y-2 p-3">
+                                {subcontracts.filter(c => !c.archived && c.status === 'active').slice(0, 5).map(contract => (
+                                    <div key={contract.id} className="flex flex-wrap items-center justify-between gap-2 rounded border border-slate-300 px-3 py-2 hover:bg-slate-50">
                                         <div>
-                                            <p className="font-bold text-sm text-jilco-900">{contract.projectName}</p>
-                                            <p className="font-bold text-xs text-gray-500">{contract.subcontractorName}</p>
+                                            <p className="break-words font-black text-[#1b2b5b]">{contract.projectName}</p>
+                                            <p className="text-xs font-bold text-slate-500">{contract.subcontractorName}</p>
                                         </div>
-                                        <div className="text-right">
-                                            <p className="font-mono text-sm font-bold text-red-600">{contract.totalAmount.toLocaleString()} ر.س</p>
-                                            <p className="font-mono text-xs font-bold text-blue-600">{contract.progressPercentage || 0}% إنجاز</p>
+                                        <div className="text-left">
+                                            <p className="text-sm font-black tabular-nums text-red-700">{contract.totalAmount.toLocaleString()} ر.س</p>
+                                            <p className="text-xs font-extrabold tabular-nums text-[#087474]">{contract.progressPercentage || 0}% إنجاز</p>
                                         </div>
                                     </div>
                                 ))}
-                                {subcontracts.filter(c => c.status === 'active').length === 0 && (
-                                    <p className="text-center text-sm font-bold text-gray-400 py-4">لا توجد عقود نشطة حالياً</p>
+                                {subcontracts.filter(c => !c.archived && c.status === 'active').length === 0 && (
+                                    <p className="px-3 py-8 text-center font-black text-slate-500">لا توجد عقود نشطة حالياً</p>
                                 )}
                             </div>
                         </div>
 
                         {/* Recent Payments Content */}
-                        <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
-                            <div className="bg-gray-50 p-4 border-b border-gray-200">
-                                <h3 className="font-bold text-jilco-900 flex items-center gap-2"><DollarSign size={18} /> آخر الدفعات</h3>
+                        <div className="overflow-hidden rounded-md border border-slate-300 bg-white">
+                            <div className="border-b border-slate-300 bg-slate-100 px-3 py-2">
+                                <h3 className="flex items-center gap-2 text-sm font-black text-[#1b2b5b]"><DollarSign size={18} /> آخر الدفعات</h3>
                             </div>
-                            <div className="p-4 space-y-3">
-                                {subcontracts.flatMap(c => c.payments?.map(p => ({ ...p, subcontractorName: c.subcontractorName, projectName: c.projectName })) || []).sort((a, b) => new Date(b.dueDate).getTime() - new Date(a.dueDate).getTime()).slice(0, 5).map(payment => (
-                                    <div key={payment.id} className="flex justify-between items-center p-3 border border-gray-100 rounded-lg hover:bg-gray-50">
+                            <div className="space-y-2 p-3">
+                                {subcontracts.filter(c => !c.archived).flatMap(c => (c.payments || []).filter(p => !p.archived).map(p => ({ ...p, subcontractorName: c.subcontractorName, projectName: c.projectName }))).sort((a, b) => new Date(b.dueDate).getTime() - new Date(a.dueDate).getTime()).slice(0, 5).map(payment => (
+                                    <div key={payment.id} className="flex flex-wrap items-center justify-between gap-2 rounded border border-slate-300 px-3 py-2 hover:bg-slate-50">
                                         <div>
-                                            <p className="font-bold text-sm text-jilco-900">{payment.subcontractorName}</p>
-                                            <p className="font-bold text-xs text-gray-500">{payment.description}</p>
+                                            <p className="break-words font-black text-[#1b2b5b]">{payment.subcontractorName}</p>
+                                            <p className="text-xs font-bold text-slate-500">{payment.description}</p>
                                         </div>
-                                        <div className="text-right">
-                                            <p className="font-mono text-sm font-bold text-green-600">{payment.amount.toLocaleString()} ر.س</p>
+                                        <div className="text-left">
+                                            <p className="text-sm font-black tabular-nums text-[#065f5b]">{payment.amount.toLocaleString()} ر.س</p>
                                             <span className={`px-2 py-0.5 rounded text-[10px] ${payment.status === 'paid' ? 'bg-green-100 text-green-700' : payment.status === 'approved' ? 'bg-blue-100 text-blue-700' : 'bg-amber-100 text-amber-700'}`}>
                                                 {payment.status === 'paid' ? 'تم الصرف' : payment.status === 'approved' ? 'معتمد للصرف' : 'قيد الانتظار'}
                                             </span>
@@ -642,188 +629,198 @@ export const SubcontractModule: React.FC = () => {
 
                 {/* Subcontractors Tab */}
                 {activeTab === 'subcontractors' && (
-                    <div className="animate-fade-in overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-                        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 bg-slate-50/70 p-4"><div><h2 className="font-black text-slate-900">دليل المقاولين</h2><p className="mt-1 text-xs font-bold text-slate-500">بيانات التواصل والتخصص والتقييم والحالة</p></div><span className="rounded-full bg-jilco-50 px-3 py-1.5 text-xs font-black text-jilco-700">{filteredSubcontractors.length} مقاول</span></div>
-                        <div className="overflow-x-auto"><table className="w-full min-w-[760px] text-sm">
-                            <thead className="bg-slate-50 text-slate-500 font-bold border-b border-slate-200">
-                                <tr>
-                                    <th className="p-4">اسم المقاول</th>
-                                    <th className="p-4">التخصص</th>
-                                    <th className="p-4">التواصل</th>
-                                    <th className="p-4 text-center">العقود</th>
-                                    <th className="p-4 text-center">التقييم</th>
-                                    <th className="p-4 text-center">الحالة</th>
-                                    <th className="p-4 text-center">إجراءات</th>
-                                </tr>
-                            </thead>
-                            <tbody className="divide-y divide-slate-100 font-bold text-slate-700">
+                    <div className="overflow-hidden rounded-md border border-slate-300 bg-white">
+                        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-300 px-3 py-2">
+                            <div><h2 className="inline-block border-b-2 border-[#087474] pb-1 text-sm font-black text-[#1b2b5b]">دليل المقاولين</h2>
+                            <p className="mt-1 text-xs font-extrabold text-slate-500">بيانات التواصل والتخصص والتقييم والحالة</p></div>
+                            <span aria-live="polite" className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-black text-slate-700">{filteredSubcontractors.length} من {subcontractors.length} مقاول</span>
+                        </div>
+                        <div className="grid gap-2 border-b border-slate-300 p-3 sm:grid-cols-3">
+                            <div><label className={voucherLabelClass}>التخصص</label>
+                                <select aria-label="تصفية بالتخصص" value={specialtyFilter} onChange={e => setSpecialtyFilter(e.target.value)} className={voucherInputClass}>
+                                    <option value="all">كل التخصصات</option>{specialties.map(sp => <option key={sp} value={sp}>{sp}</option>)}
+                                </select></div>
+                            <div><label className={voucherLabelClass}>الحالة</label>
+                                <select aria-label="تصفية بحالة المقاول" value={contractorStatusFilter} onChange={e => setContractorStatusFilter(e.target.value as any)} className={voucherInputClass}>
+                                    <option value="all">كل الحالات</option><option value="active">نشط</option><option value="inactive">غير نشط</option>
+                                </select></div>
+                            <div className="flex items-end"><button type="button" onClick={() => { setSearchTerm(''); setSpecialtyFilter('all'); setContractorStatusFilter('all'); }} className={voucherBtnClass}>إعادة ضبط التصفية</button></div>
+                        </div>
+                        <div className="hidden overflow-x-auto md:block"><table className="w-full min-w-[820px] border-collapse">
+                            <thead><tr><th className={voucherThClass}>اسم المقاول</th><th className={voucherThClass}>التخصص</th><th className={voucherThClass}>التواصل</th><th className={voucherThClass}>العقود</th><th className={voucherThClass}>التقييم</th><th className={voucherThClass}>الحالة</th><th className={voucherThClass}>إجراءات</th></tr></thead>
+                            <tbody>
                                 {filteredSubcontractors.map(sub => (
-                                    <tr key={sub.id} className="transition-colors hover:bg-jilco-50/40">
-                                        <td className="p-4">
-                                            <div className="flex items-center gap-3"><span className="flex h-9 w-9 items-center justify-center rounded-xl bg-jilco-50 font-black text-jilco-800">{sub.name?.trim().charAt(0) || 'م'}</span><p className="border-r-2 border-jilco-500 pr-2 text-jilco-900">{sub.name}</p></div>
+                                    <tr key={sub.id} className="hover:bg-slate-50">
+                                        <td className={voucherTdClass + ' whitespace-normal'}>
+                                            <div className="flex items-center gap-3"><span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-[#087474] font-black text-white">{sub.name?.trim().charAt(0) || 'م'}</span><p className="break-words font-black text-[#1b2b5b]">{sub.name}</p></div>
                                         </td>
-                                        <td className="p-4">{sub.specialty}</td>
-                                        <td className="p-4">
+                                        <td className={voucherTdClass + ' whitespace-normal'}>{sub.specialty}</td>
+                                        <td className={voucherTdClass + ' whitespace-normal'}>
                                             <p className="text-xs">{sub.contactPerson}</p>
-                                            <p className="font-mono text-xs mt-1" dir="ltr">{sub.phone}</p>
+                                            <p className="tabular-nums text-xs mt-1" dir="ltr">{sub.phone}</p>
                                         </td>
-                                        <td className="p-4 text-center"><span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-black text-slate-700">{subcontracts.filter(c => c.subcontractorId === sub.id).length}</span></td>
-                                        <td className="p-4 text-center">
+                                        <td className={voucherTdClass}><span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-black text-slate-700">{subcontracts.filter(c => c.subcontractorId === sub.id).length}</span></td>
+                                        <td className={voucherTdClass}>
                                             <div className="flex justify-center text-amber-500">
                                                 {[...Array(5)].map((_, i) => (
                                                     <span key={i} className={i < (sub.rating || 0) ? 'text-amber-500' : 'text-gray-300'}>★</span>
                                                 ))}
                                             </div>
                                         </td>
-                                        <td className="p-4 text-center">
-                                            <span className={`px-2 py-1 rounded text-[10px] ${sub.status === 'active' ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'}`}>
+                                        <td className={voucherTdClass}>
+                                            <span className={`inline-block rounded-full px-2.5 py-0.5 text-[11px] font-black ${sub.status === 'active' ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800'}`}>
                                                 {sub.status === 'active' ? 'نشط' : 'غير نشط'}
                                             </span>
                                         </td>
-                                        <td className="p-4 text-center">
-                                            <div className="flex justify-center gap-2">
-                                                <button title="تعديل المقاول" onClick={() => { setCurrentSubcontractor(sub); setShowSubcontractorForm(true); }} className="text-blue-500 hover:text-blue-700 p-1 bg-blue-50 rounded"><Edit size={16} /></button>
-                                                <button title="كشف حساب" onClick={() => setStatementSubcontractor(sub)} className="text-purple-500 hover:text-purple-700 p-1 bg-purple-50 rounded"><FileText size={16} /></button>
-                                                <button disabled={busy || !canManage} title="حذف المقاول" onClick={() => deleteSubcontractor(sub.id)} className="text-red-500 hover:text-red-700 p-1 bg-red-50 rounded"><Trash2 size={16} /></button>
+                                        <td className={voucherTdClass}>
+                                            <div className="flex flex-wrap gap-1.5">
+                                                <button title="تعديل المقاول" onClick={() => { setCurrentSubcontractor(sub); setShowSubcontractorForm(true); }} className={voucherBtnClass}><Edit size={16} /></button>
+                                                <button title="كشف حساب" onClick={() => setStatementSubcontractor(sub)} className={voucherBtnNavyClass}><FileText size={16} /></button>
+                                                <button disabled={busy || !canManage} title="حذف المقاول" onClick={() => { const linked = subcontracts.some(c => c.subcontractorId === sub.id); if (linked) { window.alert('لا يمكن حذف مقاول مرتبط بعقود؛ عطّله من تعديل بياناته بدل الحذف.'); return; } if (window.confirm(`حذف المقاول «${sub.name}» نهائيًا؟`)) deleteSubcontractor(sub.id); }} className="inline-flex min-h-10 items-center justify-center rounded border border-red-200 bg-white px-2.5 py-1.5 text-red-700 transition hover:bg-red-50 disabled:opacity-45 sm:min-h-8"><Trash2 size={16} /></button>
                                             </div>
                                         </td>
                                     </tr>
                                 ))}
                                 {filteredSubcontractors.length === 0 && (
-                                    <tr><td colSpan={7} className="p-10 text-center text-slate-400">لا توجد نتائج مطابقة. جرّب تغيير البحث أو أضف مقاولًا جديدًا.</td></tr>
+                                    <tr><td colSpan={7} className="px-3 py-10 text-center font-black text-slate-500">لا توجد نتائج مطابقة. جرّب تغيير البحث أو أضف مقاولًا جديدًا.</td></tr>
                                 )}
                             </tbody>
                         </table></div>
+                        <div className="divide-y divide-slate-200 md:hidden">
+                            {filteredSubcontractors.map(sub => (
+                                <article key={sub.id} className="space-y-2 p-3">
+                                    <div className="flex flex-wrap items-start justify-between gap-2">
+                                        <b className="min-w-0 break-words text-[#1b2b5b]">{sub.name}</b>
+                                        <VoucherBadge tone={sub.status === 'active' ? 'ok' : 'out'}>{sub.status === 'active' ? 'نشط' : 'غير نشط'}</VoucherBadge>
+                                    </div>
+                                    <p className="text-xs font-bold text-slate-500">{sub.specialty || '—'}{sub.contactPerson ? ` · ${sub.contactPerson}` : ''}{sub.phone ? ` · ${sub.phone}` : ''} · {subcontracts.filter(c => c.subcontractorId === sub.id).length} عقد</p>
+                                    <div className="flex flex-wrap gap-1.5">
+                                        <button title="تعديل المقاول" onClick={() => { setCurrentSubcontractor(sub); setShowSubcontractorForm(true); }} className={voucherBtnClass}><Edit size={15} /> تعديل</button>
+                                        <button title="كشف حساب" onClick={() => setStatementSubcontractor(sub)} className={voucherBtnNavyClass}><FileText size={15} /> كشف حساب</button>
+                                    </div>
+                                </article>
+                            ))}
+                            {filteredSubcontractors.length === 0 && <p className="px-3 py-10 text-center font-black text-slate-500">لا توجد نتائج مطابقة. جرّب تغيير البحث أو التصفية.</p>}
+                        </div>
                     </div>
                 )}
 
                 {/* Contracts Tab */}
                 {activeTab === 'contracts' && (
-                    <div className="animate-fade-in space-y-4">
-                        <div className="flex flex-wrap gap-3 items-center text-sm"><label className="inline-flex gap-2 items-center"><input type="checkbox" checked={showArchivedContracts} onChange={e => { setShowArchivedContracts(e.target.checked); setExpandedContractId(null); }} /> العقود المؤرشفة ({subcontracts.filter(c => c.archived).length})</label><span className="text-xs text-slate-500">الأرشفة تخفي السجل وتحافظ على بياناته المالية.</span></div>
+                    <div className="grid gap-3">
+                        <div className="flex flex-wrap items-center gap-2"><label className="inline-flex min-h-10 items-center gap-2 text-[13px] font-extrabold text-slate-600"><input type="checkbox" className="h-4 w-4 accent-[#087474]" checked={showArchivedContracts} onChange={e => { setShowArchivedContracts(e.target.checked); setExpandedContractId(null); }} /> العقود المؤرشفة ({subcontracts.filter(c => c.archived).length})</label><span className="text-xs font-extrabold text-slate-500">الأرشفة تخفي السجل وتحافظ على بياناته المالية.</span></div>
                         <SubcontractRegister contracts={filteredContracts} selectedId={expandedContractId} onSelect={setExpandedContractId} onRemove={c => void handleRemoveContract(c)} canManage={canManage} busy={busy} />
                         {filteredContracts.filter(c => c.id === expandedContractId).map(contract => (
-                            <div id="subcontract-detail" key={contract.id} className="bg-white rounded-xl border border-slate-200 overflow-hidden">
-                                <div className="p-4 border-b border-slate-100 bg-slate-50 flex flex-wrap gap-3 justify-between items-center">
+                            <div id="subcontract-detail" key={contract.id} className="overflow-hidden rounded-md border border-slate-300 bg-white">
+                                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-300 bg-slate-100 px-3 py-2">
                                     <div className="flex items-center gap-4">
-                                        <h3 className="font-bold text-lg text-jilco-900 font-mono border-r-4 border-jilco-600 pr-3">{contract.number}</h3>
-                                        <span className={`px-2 py-1 rounded text-xs font-bold ${contract.status === 'active' ? 'bg-blue-100 text-blue-700' :
-                                            contract.status === 'completed' ? 'bg-green-100 text-green-700' :
-                                                contract.status === 'draft' ? 'bg-gray-200 text-gray-700' : 'bg-red-100 text-red-700'
+                                        <h3 className="break-all border-r-4 border-[#087474] pr-2 text-[15px] font-black text-[#1b2b5b]">{contract.number}</h3>
+                                        <span className={`inline-block rounded-full px-2.5 py-0.5 text-[11px] font-black ${contract.status === 'active' ? 'bg-[#e0f2f1] text-[#065f5b]' :
+                                            contract.status === 'completed' ? 'bg-green-100 text-green-800' :
+                                                contract.status === 'draft' ? 'bg-amber-100 text-amber-800' : 'bg-red-100 text-red-800'
                                             }`}>
                                             {contract.status === 'active' ? 'قيد التنفيذ' : contract.status === 'completed' ? 'مكتمل' : contract.status === 'cancelled' ? 'ملغي' : 'مسودة'}
                                         </span>
                                     </div>
                                     <div className="flex flex-wrap gap-2">
-                                        <button aria-label="إغلاق تفاصيل العقد" onClick={() => setExpandedContractId(null)} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100"><X size={16} /></button>
-                                        {contract.status === 'draft' && <button disabled={busy || !canManage} onClick={() => void updateSubcontract(contract.id, { status: 'active' })} className="text-emerald-700 bg-emerald-50 px-3 py-1.5 rounded-lg text-sm font-bold flex items-center gap-1 hover:bg-emerald-100 disabled:opacity-50"><CheckCircle2 size={14} /> تفعيل العقد</button>}
-                                        <button onClick={() => { setCurrentSubcontract(contract); setShowSubcontractForm(true); }} className="text-blue-600 bg-blue-50 px-3 py-1.5 rounded-lg text-sm font-bold flex items-center gap-1 hover:bg-blue-100"><Edit size={14} /> تعديل</button>
-                                        <button disabled={busy || !canManage} onClick={() => void handleRemoveContract(contract)} className="text-red-600 bg-red-50 px-3 py-1.5 rounded-lg text-sm font-bold flex items-center gap-1 hover:bg-red-100"><Trash2 size={14} /> {contract.archived ? 'استعادة العقد' : 'حذف / أرشفة'}</button>
+                                        <button aria-label="إغلاق تفاصيل العقد" onClick={() => setExpandedContractId(null)} className={voucherBtnClass}><X size={16} /></button>
+                                        {contract.status === 'draft' && <button disabled={busy || !canManage} onClick={() => void updateSubcontract(contract.id, { status: 'active' })} className={voucherBtnPrimaryClass}><CheckCircle2 size={14} /> تفعيل العقد</button>}
+                                        <button onClick={() => { setCurrentSubcontract(contract); setShowSubcontractForm(true); }} className={voucherBtnClass}><Edit size={14} /> تعديل</button>
+                                        <button disabled={busy || !canManage} onClick={() => void handleRemoveContract(contract)} className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded border border-red-200 bg-white px-3 py-1.5 text-[13px] font-extrabold text-red-700 transition hover:bg-red-50 disabled:opacity-45 sm:min-h-8"><Trash2 size={14} /> {contract.archived ? 'استعادة العقد' : 'حذف / أرشفة'}</button>
                                     </div>
                                 </div>
 
-                                <div className="p-5 grid grid-cols-1 md:grid-cols-3 gap-6">
-                                    <div className="space-y-3 font-bold text-sm">
-                                        <div className="flex justify-between border-b pb-1">
-                                            <span className="text-gray-500">المقاول المنفذ:</span>
-                                            <span className="text-gray-900">{contract.subcontractorName}</span>
+                                <div className="grid grid-cols-1 gap-3 p-3 md:grid-cols-3">
+                                    <div className="space-y-2 font-bold">
+                                        <div className="flex flex-wrap justify-between gap-2 border-b border-slate-200 pb-1">
+                                            <span className="text-slate-500">المقاول المنفذ:</span>
+                                            <span className="break-words text-slate-900">{contract.subcontractorName}</span>
                                         </div>
-                                        <div className="flex justify-between border-b pb-1">
-                                            <span className="text-gray-500">مرتبط بمشروع:</span>
-                                            <span className="text-jilco-700">{contract.projectName}</span>
+                                        <div className="flex flex-wrap justify-between gap-2 border-b border-slate-200 pb-1">
+                                            <span className="text-slate-500">مرتبط بمشروع:</span>
+                                            <span className="break-words text-[#065f5b]">{contract.projectName}</span>
                                         </div>
-                                        <div className="flex justify-between border-b pb-1">
-                                            <span className="text-gray-500">تاريخ العقد:</span>
-                                            <span className="font-mono text-gray-900">{contract.date}</span>
+                                        <div className="flex flex-wrap justify-between gap-2 border-b border-slate-200 pb-1">
+                                            <span className="text-slate-500">تاريخ العقد:</span>
+                                            <span className="tabular-nums text-slate-900">{contract.date}</span>
                                         </div>
                                         <div className="flex justify-between">
-                                            <span className="text-gray-500">نسبة الإنجاز:</span>
-                                            <span className="font-mono text-blue-600">{contract.progressPercentage || 0}%</span>
+                                            <span className="text-slate-500">نسبة الإنجاز:</span>
+                                            <span className="tabular-nums text-[#087474]">{contract.progressPercentage || 0}%</span>
                                         </div>
                                     </div>
 
-                                    <div className="space-y-3 font-bold text-sm bg-gray-50 p-3 rounded-lg border border-gray-100">
+                                    <div className="space-y-2 rounded border border-slate-300 bg-slate-50 p-3 font-bold">
                                         <div className="flex justify-between mb-2">
-                                            <span className="text-gray-500">إجمالي العقد:</span>
-                                            <span className="font-mono text-lg text-jilco-900">{contract.totalAmount.toLocaleString()} ر.س</span>
+                                            <span className="text-slate-500">إجمالي العقد:</span>
+                                            <span className="text-lg font-black tabular-nums text-[#1b2b5b]">{contract.totalAmount.toLocaleString()} ر.س</span>
                                         </div>
                                         <div className="flex justify-between text-xs">
-                                            <span className="text-gray-500">المنصرف:</span>
-                                            <span className="font-mono text-green-600">{(contract.payments || []).filter(p => p.status === 'paid').reduce((acc, p) => acc + p.amount, 0).toLocaleString()} ر.س</span>
+                                            <span className="text-slate-500">المنصرف:</span>
+                                            <span className="font-black tabular-nums text-[#065f5b]">{(contract.payments || []).filter(p => p.status === 'paid').reduce((acc, p) => acc + p.amount, 0).toLocaleString()} ر.س</span>
                                         </div>
-                                        <div className="w-full bg-gray-200 rounded-full h-1.5 mt-2 overflow-hidden">
-                                            <div className="bg-green-500 h-1.5 rounded-full transition-all duration-500" style={{ width: `${Math.min(100, ((contract.payments || []).filter(p => p.status === 'paid').reduce((acc, p) => acc + p.amount, 0) / contract.totalAmount) * 100)}%` }}></div>
+                                        <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-200">
+                                            <div className="h-1.5 rounded-full bg-[#087474] transition-all" style={{ width: `${Math.min(100, ((contract.payments || []).filter(p => p.status === 'paid').reduce((acc, p) => acc + p.amount, 0) / contract.totalAmount) * 100)}%` }}></div>
                                         </div>
                                     </div>
 
                                     <div>
-                                        <p className="text-xs font-bold text-gray-500 mb-2">ملخص النطاق:</p>
-                                        <p className="text-xs text-gray-700 bg-blue-50/50 p-2 rounded border border-blue-50 leading-relaxed font-bold h-24 overflow-y-auto">
+                                        <p className={voucherLabelClass}>ملخص النطاق:</p>
+                                        <p className="max-h-28 overflow-y-auto whitespace-pre-wrap break-words rounded border border-slate-300 bg-slate-50 p-2.5 font-bold leading-6">
                                             {contract.scopeOfWork || 'لا يوجد وصف'}
                                         </p>
                                     </div>
                                 </div>
 
-                                <div className="p-4 border-t print:hidden">
-                                    <label className="font-bold">مرفقات العقد
+                                <div className="no-print border-t border-slate-300 p-3">
+                                    <label className="flex flex-wrap items-center gap-2 font-extrabold">مرفقات العقد
                                         <input type="file" disabled={busy || !canManage} accept="application/pdf,image/png,image/jpeg,image/webp" onChange={async e => {
                                             const file = e.target.files?.[0]; if (file) await uploadSubcontractAttachment(contract.id, file, file.type === 'application/pdf' ? 'pdf' : 'image'); e.target.value = '';
                                         }} />
                                     </label>
-                                    {contract.attachments?.map(a => <button key={a.id} className="m-2 text-blue-700 underline" onClick={async () => {
+                                    {contract.attachments?.map(a => <button key={a.id} className="m-1 inline-flex min-h-10 items-center gap-1.5 rounded border border-slate-300 bg-white px-3 py-1.5 text-[13px] font-extrabold text-[#065f5b] transition hover:bg-[#eef6f6] sm:min-h-8" onClick={async () => {
                                         try { if (a.storagePath) window.open(await subcontractService.attachmentUrl(a.storagePath), '_blank', 'noopener,noreferrer'); }
                                         catch (e: any) { alert(e.message); }
                                     }}>{a.name}</button>)}
                                 </div>
                                 {/* Payments / المستخلصات */}
-                                <div className="p-4 border-t border-gray-100 bg-white">
+                                <div className="border-t border-slate-300 bg-white p-3">
                                     <div className="flex justify-between items-center mb-3">
-                                        <h4 className="font-bold text-sm text-gray-800 flex items-center gap-2"><DollarSign size={16} className="text-green-600" /> سجل المستخلصات</h4>
-                                        <button disabled={!canManage || busy || contract.status !== 'active'} title={contract.status !== 'active' ? 'فعّل العقد أولاً' : 'إضافة دفعة مستحقة'} onClick={() => { setSelectedContractId(contract.id); setCurrentPayment({ status: 'pending', dueDate: new Date().toISOString().split('T')[0] }); setShowPaymentForm(true); }} className="text-xs font-bold bg-green-50 text-green-700 px-3 py-1.5 rounded-lg border border-green-200 hover:bg-green-100 flex items-center gap-1 disabled:opacity-50 disabled:cursor-not-allowed">
+                                        <h4 className="flex items-center gap-2 text-sm font-black text-[#1b2b5b]"><DollarSign size={15} className="text-[#087474]" /> سجل المستخلصات</h4>
+                                        <button disabled={!canManage || busy || contract.status !== 'active'} title={contract.status !== 'active' ? 'فعّل العقد أولاً' : 'إضافة دفعة مستحقة'} onClick={() => { setSelectedContractId(contract.id); setCurrentPayment({ status: 'pending', dueDate: new Date().toISOString().split('T')[0] }); setShowPaymentForm(true); }} className={voucherBtnPrimaryClass}>
                                             <Plus size={14} /> إضافة دفعة مستحقة
                                         </button>
                                     </div>
-                                    <label className="inline-flex gap-2 items-center text-xs mb-3"><input type="checkbox" checked={showArchivedPayments} onChange={e => setShowArchivedPayments(e.target.checked)} /> عرض الدفعات المؤرشفة</label>
+                                    <label className="mb-2 inline-flex min-h-10 items-center gap-2 text-[13px] font-extrabold text-slate-600"><input type="checkbox" className="h-4 w-4 accent-[#087474]" checked={showArchivedPayments} onChange={e => setShowArchivedPayments(e.target.checked)} /> عرض الدفعات المؤرشفة</label>
                                     {(!contract.payments || contract.payments.filter(p => Boolean(p.archived) === showArchivedPayments).length === 0) ? (
-                                        <p className="text-xs text-center text-gray-400 font-bold py-4 bg-gray-50 rounded">لا توجد دفعات مسجلة</p>
+                                        <p className="rounded border border-dashed border-slate-300 bg-slate-50 px-3 py-8 text-center font-black text-slate-500">لا توجد دفعات مسجلة</p>
                                     ) : (
                                         <div className="overflow-x-auto">
-                                            <table className="w-full text-xs font-bold">
-                                                <thead className="bg-gray-50 text-gray-500 text-right">
-                                                    <tr>
-                                                        <th className="p-2">الوصف</th>
-                                                        <th className="p-2">تاريخ الاستحقاق</th>
-                                                        <th className="p-2">نسبة معتمدة</th>
-                                                        <th className="p-2">الأعمال</th>
-                                                        <th className="p-2">الاستقطاعات</th>
-                                                        <th className="p-2">صافي المستحق</th>
-                                                        <th className="p-2 text-center">الحالة</th>
-                                                        <th className="p-2 text-center">إجراءات</th>
-                                                    </tr>
-                                                </thead>
-                                                <tbody className="divide-y divide-gray-100">
+                                            <table className="w-full min-w-[860px] border-collapse">
+                                                <thead><tr><th className={voucherThClass}>الوصف</th><th className={voucherThClass}>تاريخ الاستحقاق</th><th className={voucherThClass}>نسبة معتمدة</th><th className={voucherThClass}>الأعمال</th><th className={voucherThClass}>الاستقطاعات</th><th className={voucherThClass}>صافي المستحق</th><th className={voucherThClass}>الحالة</th><th className={voucherThClass}>إجراءات</th></tr></thead>
+                                                <tbody>
                                                     {contract.payments.filter(p => Boolean(p.archived) === showArchivedPayments).map(payment => (
                                                         <tr key={payment.id}>
-                                                            <td className="p-2 text-gray-800">{payment.description}</td>
-                                                            <td className="p-2 font-mono">{payment.dueDate}</td>
-                                                            <td className="p-2 font-mono text-jilco-600">{payment.progressPercentage ? `${payment.progressPercentage}%` : '-'}</td>
-                                                            <td className="p-2 text-slate-700 font-mono">{Number(payment.grossWorkValue ?? payment.amount).toLocaleString('ar-SA', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
-                                                            <td className="p-2 text-amber-700 font-mono">{(Number(payment.retentionAmount || 0) + Number(payment.advanceRecoveryAmount || 0) + Number(payment.deductionsAmount || 0)).toLocaleString('ar-SA', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
-                                                            <td className="p-2 text-jilco-900 font-black font-mono">{payment.amount.toLocaleString('ar-SA', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
-                                                            <td className="p-2 text-center">
-                                                                <span className={`px-2 py-0.5 rounded text-[10px] ${payment.status === 'paid' ? 'bg-green-100 text-green-700 border border-green-200' :
-                                                                    payment.status === 'approved' ? 'bg-blue-100 text-blue-700 border border-blue-200' :
-                                                                        'bg-amber-100 text-amber-700 border border-amber-200'
+                                                            <td className={voucherTdClass + ' whitespace-normal font-bold'}>{payment.description}</td>
+                                                            <td className={voucherTdClass + ' tabular-nums'}>{payment.dueDate}</td>
+                                                            <td className={voucherTdClass + ' tabular-nums text-[#065f5b]'}>{payment.progressPercentage ? `${payment.progressPercentage}%` : '-'}</td>
+                                                            <td className={voucherTdClass + ' tabular-nums'}>{Number(payment.grossWorkValue ?? payment.amount).toLocaleString('ar-SA', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+                                                            <td className={voucherTdClass + ' tabular-nums text-amber-800'}>{(Number(payment.retentionAmount || 0) + Number(payment.advanceRecoveryAmount || 0) + Number(payment.deductionsAmount || 0)).toLocaleString('ar-SA', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+                                                            <td className={voucherTdClass + ' font-black tabular-nums text-[#1b2b5b]'}>{payment.amount.toLocaleString('ar-SA', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+                                                            <td className={voucherTdClass}>
+                                                                <span className={`inline-block rounded-full px-2.5 py-0.5 text-[11px] font-black ${payment.status === 'paid' ? 'bg-green-100 text-green-800' :
+                                                                    payment.status === 'approved' ? 'bg-[#e0f2f1] text-[#065f5b]' :
+                                                                        'bg-amber-100 text-amber-800'
                                                                     }`}>
                                                                     {payment.status === 'paid' ? 'تم الصرف' : payment.status === 'approved' ? 'معتمد للصرف' : 'قيد الانتظار'}
                                                                 </span>
                                                             </td>
-                                                            <td className="p-2 text-center flex justify-center gap-1">
-                                                                <button title="طباعة" onClick={() => { setPrintingPayment({ contract, payment }); setTimeout(() => window.print(), 300); }} className="bg-gray-50 text-gray-600 px-2 py-1 rounded hover:bg-gray-100 border border-gray-200"><Printer size={16} /></button>
+                                                            <td className={voucherTdClass + ' whitespace-normal'}><div className="flex flex-wrap gap-1.5">
+                                                                <button title="معاينة وطباعة المستخلص" onClick={() => setPrintingPayment({ contract, payment })} className={voucherBtnNavyClass}><Printer size={15} /> طباعة</button>
                                                                 {!payment.archived && payment.status === 'pending' && (payment.engineerApprovedAt ? canFinance : canEngineer) && (
-                                                                    <button title="اعتماد" onClick={() => updatePaymentStatus(contract.id, payment.id, 'approved')} className="bg-blue-50 text-blue-600 px-2 py-1 rounded hover:bg-blue-100 border border-blue-100">{payment.engineerApprovedAt ? 'اعتماد مالي' : 'اعتماد هندسي'}</button>
+                                                                    <button title="اعتماد" onClick={() => updatePaymentStatus(contract.id, payment.id, 'approved')} className={voucherBtnClass}>{payment.engineerApprovedAt ? 'اعتماد مالي' : 'اعتماد هندسي'}</button>
                                                                 )}
-                                                                {!payment.archived && payment.status === 'pending' && !payment.engineerApprovedAt && canManage && <button title="تعديل المسودة" onClick={() => { setSelectedContractId(contract.id); setCurrentPayment(payment); setShowPaymentForm(true); }} className="rounded border border-slate-200 bg-white px-2 py-1 text-slate-600 hover:bg-slate-50"><Edit size={15} /></button>}
+                                                                {!payment.archived && payment.status === 'pending' && !payment.engineerApprovedAt && canManage && <button title="تعديل المسودة" onClick={() => { setSelectedContractId(contract.id); setCurrentPayment(payment); setShowPaymentForm(true); }} className={voucherBtnClass}><Edit size={15} /></button>}
                                                                 {!payment.archived && payment.status === 'approved' && canFinance && (
                                                                     <button title="تحويل كمنصرف" onClick={() => setPayingPayment({
                                                                         contractId: contract.id,
@@ -832,10 +829,10 @@ export const SubcontractModule: React.FC = () => {
                                                                         paymentMethod: 'transfer',
                                                                         referenceNumber: '',
                                                                         paymentDate: new Date().toISOString().split('T')[0]
-                                                                    })} className="bg-green-50 text-green-600 px-2 py-1 rounded hover:bg-green-100 border border-green-100">تحويل كمنصرف</button>
+                                                                    })} className={voucherBtnPrimaryClass}>تحويل كمنصرف</button>
                                                                 )}
-                                                                <button disabled={busy || !canManage} title={payment.archived ? 'استعادة الدفعة' : 'حذف / أرشفة الدفعة'} onClick={() => handleDeletePayment(contract.id, payment.id)} className="bg-red-50 text-red-600 px-2 py-1 rounded hover:bg-red-100 border border-red-100">{payment.archived ? 'استعادة' : <Trash2 size={16} />}</button>
-                                                            </td>
+                                                                <button disabled={busy || !canManage} title={payment.archived ? 'استعادة الدفعة' : 'حذف / أرشفة الدفعة'} onClick={() => handleDeletePayment(contract.id, payment.id)} className="inline-flex min-h-10 items-center justify-center rounded border border-red-200 bg-white px-2.5 py-1.5 text-[13px] font-extrabold text-red-700 transition hover:bg-red-50 disabled:opacity-45 sm:min-h-8">{payment.archived ? 'استعادة' : <Trash2 size={15} />}</button>
+                                                            </div></td>
                                                         </tr>
                                                     ))}
                                                 </tbody>
@@ -846,9 +843,9 @@ export const SubcontractModule: React.FC = () => {
                             </div>
                         ))}
                         {subcontracts.length === 0 && (
-                            <div className="bg-white p-12 text-center rounded-xl border border-gray-200 shadow-sm">
+                            <div className="rounded-md border border-slate-300 bg-white px-3 py-10 text-center">
                                 <FileText size={48} className="mx-auto text-gray-300 mb-4" />
-                                <p className="text-gray-500 font-bold">لا توجد عقود باطن مسجلة حالياً</p>
+                                <p className="font-black text-slate-500">لا توجد عقود باطن مسجلة حالياً</p>
                             </div>
                         )}
                     </div>
@@ -862,98 +859,93 @@ export const SubcontractModule: React.FC = () => {
 
             {statementSubcontractor && <SubcontractStatement contractor={statementSubcontractor} contracts={subcontracts} onClose={() => setStatementSubcontractor(null)} />}
 
-            {printingPayment && (
-                <div className="fixed inset-0 bg-white z-[9999] flex justify-center items-start overflow-y-auto print:!absolute print:!inset-0 print:!block print:!bg-white print:!z-[99999] print:!h-auto print:!overflow-visible">
-                    <div className="bg-white mx-auto mt-10 p-10 w-[210mm] min-h-[148mm] relative print:!shadow-none print:!m-0 print:!p-0 print:!opacity-100 print:!visible animate-fade-in">
-                        <div className="absolute top-4 right-4 print:hidden z-50">
-                            <button title="إغلاق" onClick={() => setPrintingPayment(null)} className="p-2 bg-gray-100 hover:bg-red-100 hover:text-red-600 rounded-full text-gray-700 transition-colors"><X size={20} /></button>
+            {/* تنقّل سفلي للجوال */}
+            <nav className="no-print fixed inset-x-0 bottom-0 z-30 grid grid-cols-4 border-t border-[#142146] bg-[#1b2b5b] pb-[env(safe-area-inset-bottom)] sm:hidden" aria-label="تنقّل مقاولي الباطن">
+                {([
+                    ['dashboard', 'نظرة عامة', FileText],
+                    ['subcontractors', 'المقاولون', Building2],
+                    ['contracts', 'العقود', Wrench],
+                    ['documents', 'المستندات', Printer],
+                ] as const).map(([tab, label, Icon]) => (
+                    <button key={tab} type="button" onClick={() => setActiveTab(tab)} aria-current={activeTab === tab ? 'page' : undefined}
+                        className={`flex min-h-14 flex-col items-center justify-center gap-0.5 px-1 py-1.5 text-[11px] font-extrabold ${activeTab === tab ? 'bg-[#087474] text-white' : 'text-slate-200'}`}>
+                        <Icon size={17} />{label}
+                    </button>
+                ))}
+            </nav>
+
+            {printingPayment && (() => {
+                const { contract, payment } = printingPayment;
+                const paid = payment.status === 'paid';
+                const money = (v: number) => `${v.toLocaleString('ar-SA', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ر.س`;
+                const rows: Array<[string, string]> = [
+                    ['قيمة الأعمال', money(Number(payment.grossWorkValue ?? payment.amount))],
+                    ['ضريبة القيمة المضافة', money(Number(payment.vatAmount || 0))],
+                    ['الاستبقاء', money(Number(payment.retentionAmount || 0))],
+                    ['استرداد المقدّم', money(Number(payment.advanceRecoveryAmount || 0))],
+                    ['خصومات وغرامات', money(Number(payment.deductionsAmount || 0))],
+                ];
+                return (
+                <div className="fixed inset-0 z-[9999] overflow-y-auto bg-[#eef1f3] p-2 print:static print:overflow-visible print:bg-white print:p-0 sm:p-4" dir="rtl">
+                    <div className="no-print sticky top-0 z-10 mx-auto mb-3 flex max-w-[210mm] flex-wrap items-center justify-between gap-2 rounded-md border border-slate-300 bg-white px-3 py-2">
+                        <b className="text-sm font-black text-[#1b2b5b]">معاينة شهادة الدفع — عقد {contract.number}</b>
+                        <div className="flex gap-1.5">
+                            <button type="button" onClick={() => window.print()} className={voucherBtnPrimaryClass}><Printer size={15} /> طباعة / PDF</button>
+                            <button type="button" title="إغلاق" aria-label="إغلاق" onClick={() => setPrintingPayment(null)} className={voucherBtnClass}><X size={16} /> إغلاق</button>
                         </div>
-
-                        {/* Decorative Borders */}
-                        <div className="absolute inset-3 border-[6px] border-jilco-900 pointer-events-none z-0"></div>
-                        <div className="absolute inset-[18px] border border-gold-500 pointer-events-none z-0"></div>
-                        <div className="absolute inset-[24px] border border-gray-100 pointer-events-none z-0"></div>
-
-                        <div className="relative z-10 flex flex-col flex-1 m-[28px] bg-white h-full">
-                            {/* Header */}
-                            <div className="flex justify-between items-center mb-8 border-b-2 border-jilco-100 pb-4 px-8 pt-6">
-                                <div className="text-right">
-                                    <h1 className="text-2xl font-black text-jilco-900">جيلكو للمصاعد</h1>
-                                    <p className="text-xs font-bold text-gray-500">قسم عقود الباطن</p>
-                                </div>
-                                <div className="text-left flex flex-col items-center">
-                                    <h2 className="text-xl font-black text-red-700 uppercase tracking-widest bg-red-50 px-4 py-1 rounded border border-red-100">Payment Certificate</h2>
-                                    <p className="text-sm font-bold text-gray-600 mt-1 text-center">شهادة دفع / مستخلص مقاول</p>
+                    </div>
+                    <div id="printable-area" className="jf-print-doc mx-auto w-full max-w-[210mm] overflow-hidden rounded-md border border-slate-300 bg-white">
+                        <div className="flex flex-wrap items-center justify-between gap-3 border-b-2 border-[#087474] px-4 py-3">
+                            <div>
+                                <div className="text-lg font-black text-[#1b2b5b]">جيلكو للمصاعد</div>
+                                <div className="text-[11px] font-extrabold text-slate-500">قسم عقود الباطن</div>
+                            </div>
+                            <div className="text-left">
+                                <h2 className="text-base font-black text-[#1b2b5b]">شهادة دفع / مستخلص مقاول</h2>
+                                <p className="text-[11px] font-extrabold text-slate-500" dir="ltr">Payment Certificate</p>
+                            </div>
+                        </div>
+                        {!paid && (
+                            <div className="jf-draft-banner border-b border-amber-300 bg-amber-50 px-4 py-2 text-center text-sm font-black text-amber-900">
+                                حالة المستخلص: {payment.status === 'approved' ? 'معتمد — لم يُصرف بعد' : 'قيد الاعتماد — غير مصروف'} — هذه الشهادة لا تثبت الصرف
+                            </div>
+                        )}
+                        <div className="grid gap-3 p-4">
+                            <table className="w-full border-collapse">
+                                <tbody>
+                                    <tr><th className={voucherThClass}>رقم العقد</th><td className={voucherTdClass + ' whitespace-normal font-black tabular-nums'}>{contract.number}</td>
+                                        <th className={voucherThClass}>المقاول</th><td className={voucherTdClass + ' whitespace-normal font-black'}>{contract.subcontractorName}</td></tr>
+                                    <tr><th className={voucherThClass}>المشروع</th><td className={voucherTdClass + ' whitespace-normal'}>{contract.projectName || '—'}</td>
+                                        <th className={voucherThClass}>نسبة الإنجاز</th><td className={voucherTdClass + ' tabular-nums'}>{payment.progressPercentage ? `${payment.progressPercentage}%` : '—'}</td></tr>
+                                    <tr><th className={voucherThClass}>تاريخ الاستحقاق</th><td className={voucherTdClass + ' tabular-nums'}>{payment.dueDate || '—'}</td>
+                                        <th className={voucherThClass}>تاريخ الصرف</th><td className={voucherTdClass + ' tabular-nums'}>{paid ? (payment.paymentDate || '—') : 'لم يُصرف'}</td></tr>
+                                    <tr><th className={voucherThClass}>الوصف</th><td colSpan={3} className={voucherTdClass + ' whitespace-normal'}>مقاولات باطن لمشروع ({contract.projectName || '—'}) — {payment.description || '—'}</td></tr>
+                                </tbody>
+                            </table>
+                            <div className="overflow-hidden rounded border border-slate-300">
+                                <table className="w-full border-collapse">
+                                    <thead><tr><th className={voucherThClass}>البند</th><th className={voucherThClass}>المبلغ</th></tr></thead>
+                                    <tbody>{rows.map(([label, value]) => (
+                                        <tr key={label}><td className={voucherTdClass + ' whitespace-normal font-bold'}>{label}</td><td className={voucherTdClass + ' tabular-nums'}>{value}</td></tr>
+                                    ))}</tbody>
+                                </table>
+                                <div className="jf-keep flex flex-wrap items-center justify-between gap-2 bg-[#1b2b5b] px-3 py-2.5 font-black text-white">
+                                    <span>صافي المستحق</span><span className="tabular-nums">{money(payment.amount)}</span>
                                 </div>
                             </div>
-
-                            {/* Content */}
-                            <div className="flex-1 space-y-6 px-8 relative z-10">
-                                <div className="flex justify-between items-center">
-                                    <div className="flex items-center gap-2 bg-gray-50 px-4 py-2 rounded-lg border border-gray-200">
-                                        <span className="font-bold text-gray-500 text-sm">رقم العقد:</span>
-                                        <span className="font-mono font-black text-lg text-red-600">{printingPayment.contract.number}</span>
+                            <div className="jf-keep grid grid-cols-1 gap-6 pt-8 text-center sm:grid-cols-3">
+                                {['مهندس المشروع / الاعتماد', 'المالية / الصندوق', 'توقيع المستلم (المقاول)'].map(label => (
+                                    <div key={label}>
+                                        <p className="mb-10 text-[11px] font-extrabold text-slate-500">{label}</p>
+                                        <div className="mx-auto w-40 max-w-full border-b-2 border-slate-700" />
                                     </div>
-                                    <div className="flex items-center gap-2">
-                                        <span className="font-bold text-gray-500 text-sm">التاريخ:</span>
-                                        <span className="font-mono font-bold text-black border-b border-gray-300 px-4">
-                                            {printingPayment.payment.paymentDate || new Date().toISOString().split('T')[0]}
-                                        </span>
-                                    </div>
-                                </div>
-
-                                <div className="flex items-center gap-4 bg-red-50 p-6 rounded-xl border border-red-200 shadow-inner">
-                                    <span className="font-bold text-red-900 text-sm w-24">المبلغ:</span>
-                                    <div className="flex-1 flex justify-between items-center bg-white p-3 rounded border border-red-100">
-                                        <span className="font-mono font-black text-3xl text-red-700">{printingPayment.payment.amount.toLocaleString()}</span>
-                                        <span className="text-xs font-bold bg-gray-100 px-2 py-1 rounded text-red-800 border border-gray-200">ريال سعودي SAR</span>
-                                    </div>
-                                </div>
-
-                                <div className="space-y-6 text-sm bg-gray-50 p-6 rounded-xl border border-gray-200">
-                                    <div className="flex items-end gap-2">
-                                        <span className="font-bold text-gray-600 w-28 shrink-0">يصرف إلى السادة:</span>
-                                        <span className="flex-1 border-b-2 border-dotted border-gray-400 pb-1 font-black text-jilco-900 px-2 text-lg">{printingPayment.contract.subcontractorName}</span>
-                                    </div>
-                                    <div className="flex items-end gap-2">
-                                        <span className="font-bold text-gray-600 w-28 shrink-0">وذلك مقابل:</span>
-                                        <span className="flex-1 border-b-2 border-dotted border-gray-400 pb-1 font-bold text-gray-800 px-2 leading-loose">
-                                            مقاولات باطن لمشروع ({printingPayment.contract.projectName}) - {printingPayment.payment.description}
-                                            {printingPayment.payment.progressPercentage ? ` بنسبة إنجاز (${printingPayment.payment.progressPercentage}%)` : ''}
-                                        </span>
-                                    </div>
-                                </div>
-                                <div className="rounded-xl border border-gray-200 overflow-hidden text-sm">
-                                    <div className="grid grid-cols-2 gap-3 p-4 sm:grid-cols-3">
-                                        <div>قيمة الأعمال <b className="block font-mono">{Number(printingPayment.payment.grossWorkValue ?? printingPayment.payment.amount).toLocaleString('ar-SA', { minimumFractionDigits: 2 })} ر.س</b></div>
-                                        <div>ضريبة القيمة المضافة <b className="block font-mono">{Number(printingPayment.payment.vatAmount || 0).toLocaleString('ar-SA', { minimumFractionDigits: 2 })} ر.س</b></div>
-                                        <div>الاستبقاء <b className="block font-mono">{Number(printingPayment.payment.retentionAmount || 0).toLocaleString('ar-SA', { minimumFractionDigits: 2 })} ر.س</b></div>
-                                        <div>استرداد المقدّم <b className="block font-mono">{Number(printingPayment.payment.advanceRecoveryAmount || 0).toLocaleString('ar-SA', { minimumFractionDigits: 2 })} ر.س</b></div>
-                                        <div>خصومات وغرامات <b className="block font-mono">{Number(printingPayment.payment.deductionsAmount || 0).toLocaleString('ar-SA', { minimumFractionDigits: 2 })} ر.س</b></div>
-                                    </div>
-                                    <div className="flex justify-between bg-jilco-900 px-4 py-3 font-black text-white"><span>صافي المستحق</span><span className="font-mono">{printingPayment.payment.amount.toLocaleString('ar-SA', { minimumFractionDigits: 2 })} ر.س</span></div>
-                                </div>
-                            </div>
-
-                            {/* Signatures */}
-                            <div className="mt-auto flex justify-between items-end px-8 pb-8 pt-12 text-center">
-                                <div>
-                                    <p className="text-xs font-bold text-gray-500 mb-8 uppercase tracking-wider">مهندس المشروع / الاعتماد</p>
-                                    <div className="w-40 border-b-2 border-gray-900 mx-auto"></div>
-                                </div>
-                                <div className="relative">
-                                    <p className="text-xs font-bold text-gray-500 mb-8 uppercase tracking-wider">المالية / الصندوق</p>
-                                    <div className="w-40 border-b-2 border-gray-900 mx-auto"></div>
-                                </div>
-                                <div>
-                                    <p className="text-xs font-bold text-gray-500 mb-8 uppercase tracking-wider">توقيع المستلم (المقاول)</p>
-                                    <div className="w-40 border-b-2 border-gray-900 mx-auto"></div>
-                                </div>
+                                ))}
                             </div>
                         </div>
                     </div>
                 </div>
-            )}
+                );
+            })()}
         </div>
     );
 };

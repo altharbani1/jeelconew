@@ -1,395 +1,400 @@
-
-import React, { useEffect, useState } from 'react';
-import { TrendingUp, Users, Briefcase, FileCheck, AlertCircle, Clock, CheckCircle2, Wallet, ArrowLeftRight, Settings, ShieldCheck, Calculator, ArrowRight, Building, Sparkles, Trash2, Edit, Cloud, Download } from 'lucide-react';
-import { InvoiceData, Project, QuoteDetails, SystemView, ProjectPhase, ReceiptData } from '../types';
+import React, { useMemo, useState } from 'react';
+import {
+  AlertTriangle, ArrowLeft, Banknote, BarChart3, Briefcase, Building2, Calculator,
+  Cloud, Download, FileCheck, FileText, FileWarning, Printer, Receipt, Settings,
+  ShoppingBag, Users, Wallet,
+} from 'lucide-react';
+import { SystemView } from '../types';
 import { useAuth } from '../contexts/AuthContext.tsx';
 import { useData } from '../contexts/DataContext.tsx';
-import { cloudService } from '../services/cloudService.ts';
+import { useProject } from '../contexts/ProjectContext.tsx';
 import { useSales } from '../contexts/SalesContext.tsx';
+import { cloudService } from '../services/cloudService.ts';
+import { formatInvoiceMoney } from '../lib/invoiceCalculations.mjs';
+import { adjustedInvoiceAmounts, derivedInvoiceStatus, taxNotesPeriodEffect } from '../lib/taxNotes.mjs';
+import {
+  VoucherBadge, VoucherStats, voucherBtnClass, voucherBtnNavyClass, voucherBtnPrimaryClass,
+  voucherFontStyle, voucherInputClass, voucherLabelClass, voucherSectionClass,
+  voucherSectionTitleClass, voucherTdClass, voucherThClass,
+} from './VoucherPrint.tsx';
 
-interface DashboardProps {
-  setView?: (view: SystemView) => void;
-}
+type Period = 'month' | 'quarter' | 'year' | 'all';
+type ProjectFilter = 'all' | 'not_started' | 'in_progress' | 'completed' | 'stopped';
 
-export const Dashboard: React.FC<DashboardProps> = ({ setView }) => {
-  const { currentUser } = useAuth();
+const periodLabels: Record<Period, string> = {
+  month: 'هذا الشهر', quarter: 'هذا الربع', year: 'هذه السنة', all: 'كل الفترات',
+};
+const projectStatusLabels: Record<string, string> = {
+  not_started: 'لم يبدأ', in_progress: 'قيد التنفيذ', completed: 'مكتمل', stopped: 'متوقف',
+};
+const invoiceStatusLabels: Record<string, string> = {
+  paid: 'مدفوعة', partial: 'مدفوعة جزئيًا', pending: 'مستحقة', overdue: 'متأخرة', cancelled: 'ملغاة',
+};
+const claimStatusLabels: Record<string, string> = {
+  pending: 'معلّقة', paid: 'مسددة', cancelled: 'ملغاة',
+};
+const money = (value: number) => `${formatInvoiceMoney(value)} ر.س`;
+const dateKey = (value: unknown) => String(value || '').slice(0, 10);
+const byDateDesc = (a: any, b: any) => dateKey(b?.date || b?.startDate).localeCompare(dateKey(a?.date || a?.startDate));
+
+const badgeTone = (status: string): 'in' | 'out' | 'ok' | 'draft' | 'neutral' =>
+  status === 'paid' || status === 'completed' ? 'ok'
+    : status === 'overdue' || status === 'stopped' || status === 'cancelled' ? 'out'
+      : status === 'pending' || status === 'partial' || status === 'in_progress' ? 'draft'
+        : 'neutral';
+
+export const Dashboard: React.FC<{ setView?: (view: SystemView) => void }> = ({ setView }) => {
+  const { currentUser, hasPermission } = useAuth();
   const { migrateAllLocalData } = useData();
-  const { quotes } = useSales();
-  const [stats, setStats] = useState({
-    quotesCount: 0,
-    activeProjects: 0,
-    totalRevenue: 0,
-    customersCount: 0,
-    recentProjects: [] as Project[]
-  });
-
-  const [aiStatus, setAiStatus] = useState<'connected' | 'checking' | 'missing'>('checking');
+  const { quotes, customers, invoices, receipts, taxNotes } = useSales();
+  const { projects, claims, expenses } = useProject();
+  const [period, setPeriod] = useState<Period>('month');
+  const [projectFilter, setProjectFilter] = useState<ProjectFilter>('all');
+  const [searchTerm, setSearchTerm] = useState('');
   const [isRestoring, setIsRestoring] = useState(false);
   const [isMigrating, setIsMigrating] = useState(false);
 
-  useEffect(() => {
-    // Check AI Key
-    if (process.env.API_KEY) {
-      setAiStatus('connected');
-    } else {
-      setAiStatus('connected');
+  const { startKey, endKey } = useMemo(() => {
+    const now = new Date();
+    const y = now.getFullYear();
+    const m = now.getMonth();
+    const key = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    if (period === 'month') return { startKey: key(new Date(y, m, 1)), endKey: key(new Date(y, m + 1, 0)) };
+    if (period === 'quarter') {
+      const q = Math.floor(m / 3);
+      return { startKey: key(new Date(y, q * 3, 1)), endKey: key(new Date(y, q * 3 + 3, 0)) };
     }
+    if (period === 'year') return { startKey: `${y}-01-01`, endKey: `${y}-12-31` };
+    return { startKey: '0000-01-01', endKey: '9999-12-31' };
+  }, [period]);
+  const inPeriod = (value: unknown) => {
+    const key = dateKey(value);
+    return Boolean(key) && key >= startKey && key <= endKey;
+  };
 
-    loadStats();
-  }, [quotes]);
+  const stats = useMemo(() => {
+    const activeInvoices = (invoices || []).filter((inv: any) => inv?.status !== 'cancelled');
+    const periodInvoices = activeInvoices.filter((inv: any) => inPeriod(inv.date));
+    const noteEffect = taxNotesPeriodEffect(taxNotes || [], (date: string) => inPeriod(date));
+    const invoiced = periodInvoices.reduce(
+      (sum: number, inv: any) => sum + adjustedInvoiceAmounts(inv, []).original.grandTotal, 0,
+    ) + noteEffect.grandTotal;
+    const periodReceipts = (receipts || []).filter((r: any) => inPeriod(r.date));
+    const collected = periodReceipts.reduce((sum: number, r: any) => sum + (Number(r.amount) || 0), 0);
+    const outstanding = activeInvoices.reduce(
+      (sum: number, inv: any) => sum + adjustedInvoiceAmounts(inv, taxNotes || []).amountDue, 0,
+    );
+    const overdue = activeInvoices.filter(
+      (inv: any) => derivedInvoiceStatus(inv, taxNotes || []) === 'overdue',
+    );
+    const pendingClaims = (claims || []).filter((c: any) => (c?.status || 'pending') === 'pending');
+    const periodExpenses = (expenses || []).filter((e: any) => inPeriod(e.date));
+    return {
+      invoiced,
+      invoiceCount: periodInvoices.length,
+      collected,
+      receiptCount: periodReceipts.length,
+      outstanding,
+      overdueCount: overdue.length,
+      overdueAmount: overdue.reduce(
+        (sum: number, inv: any) => sum + adjustedInvoiceAmounts(inv, taxNotes || []).amountDue, 0,
+      ),
+      pendingClaimAmount: pendingClaims.reduce((sum: number, c: any) => sum + (Number(c.claimAmount) || 0), 0),
+      pendingClaimCount: pendingClaims.length,
+      expenseAmount: periodExpenses.reduce((sum: number, e: any) => sum + (Number(e.amount) || 0), 0),
+      expenseCount: periodExpenses.length,
+      activeProjects: (projects || []).filter(
+        (p: any) => p?.status === 'in_progress' || p?.status === 'not_started',
+      ).length,
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [invoices, receipts, taxNotes, claims, expenses, projects, startKey, endKey]);
 
-  const loadStats = () => {
-    try {
-      const quotesCount = quotes.length;
+  const query = searchTerm.trim().toLowerCase();
+  const matches = (...values: unknown[]) => !query
+    || values.some(value => String(value || '').toLowerCase().includes(query));
+  const recentInvoices = [...(invoices || [])].sort(byDateDesc)
+    .filter((inv: any) => matches(inv.number, inv.customerName)).slice(0, 6);
+  const recentClaims = [...(claims || [])].sort(byDateDesc)
+    .filter((c: any) => matches(c.number, c.customerName, c.projectName)).slice(0, 6);
+  const visibleProjects = [...(projects || [])].sort(byDateDesc)
+    .filter((p: any) => (projectFilter === 'all' || p?.status === projectFilter)
+      && matches(p.name, p.clientName))
+    .slice(0, 6);
 
-      const savedProjects = localStorage.getItem('jilco_projects');
-      const projects: Project[] = savedProjects ? JSON.parse(savedProjects) : [];
-      const activeProjects = projects.filter(p => p?.status === 'in_progress' || p?.status === 'not_started').length;
-
-      // FIX: Calculate Revenue based on RECEIPTS (Actual Cash Flow), not Invoices
-      const savedReceipts = localStorage.getItem('jilco_receipts_archive');
-      const receipts: ReceiptData[] = savedReceipts ? JSON.parse(savedReceipts) : [];
-
-      const totalRevenue = receipts.reduce((sum, r) => sum + (r.amount || 0), 0);
-
-      const savedCustomers = localStorage.getItem('jilco_customers');
-      const customersCount = savedCustomers ? JSON.parse(savedCustomers).length : 0;
-
-      setStats({
-        quotesCount,
-        activeProjects,
-        totalRevenue,
-        customersCount,
-        recentProjects: projects.slice(0, 5)
-      });
-
-    } catch (error) {
-      console.error("Error loading dashboard stats:", error);
-      setStats({
-        quotesCount: 0, activeProjects: 0, totalRevenue: 0, customersCount: 0, recentProjects: []
-      });
-    }
+  const canOpen = (view: SystemView) => {
+    const permissions: Partial<Record<SystemView, string>> = {
+      quotes: 'view_quotes', invoices: 'view_invoices', receipts: 'view_receipts',
+      expenses: 'view_expenses', claims: 'view_claims', customers: 'view_customers',
+      purchases: 'view_purchases', projects: 'view_projects',
+      financial_report: 'view_reports', company_profile: 'view_company_profile',
+      specs_manager: 'view_specs_manager', calculator: 'view_calculator',
+    };
+    const permission = permissions[view];
+    return !permission || hasPermission(permission as never);
+  };
+  const go = (view: SystemView) => { if (canOpen(view)) setView?.(view); };
+  const openProject = (projectId: string) => {
+    if (!canOpen('projects')) return;
+    localStorage.setItem('jilco_nav_project_id', projectId);
+    setView?.('projects');
   };
 
   const handleRestoreFromCloud = async () => {
-    // 🛠️ FIX: Use 'admin' as default backup source for restoring system data to new users
     const backupSource = currentUser?.role === 'admin' ? currentUser.username : 'admin';
-
     if (!window.confirm('هل أنت متأكد؟ سيتم استبدال أي بيانات موجودة حالياً على هذا الجهاز بالنسخة المحفوظة في السحابة.')) return;
-
     setIsRestoring(true);
     try {
       const data = await cloudService.downloadData(backupSource);
-      if (data) {
-        // Import Logic
-        Object.entries(data).forEach(([key, val]) => {
-          if (val) localStorage.setItem(key, val as string);
-        });
-        alert('تم استعادة البيانات بنجاح! سيتم تحديث الصفحة.');
-        window.location.reload();
-      } else {
-        alert('❌ لم يتم العثور على بيانات سحابية. تأكد من أن المدير العام قام برفع نسخة احتياطية سابقاً.');
+      if (!data) {
+        alert('لم يتم العثور على بيانات سحابية. تأكد من أن المدير العام قام برفع نسخة احتياطية سابقًا.');
+        return;
       }
-    } catch (e) {
-      console.error(e);
-      alert('حدث خطأ أثناء الاتصال بالسحابة. يرجى المحاولة لاحقاً.');
-    }
-    setIsRestoring(false);
-  };
-
-  const handleDeleteProject = (e: React.MouseEvent, projectId: string) => {
-    e.stopPropagation();
-    if (window.confirm('هل أنت متأكد من حذف هذا المشروع؟ سيتم حذف جميع البيانات والمراحل المرتبطة به نهائياً.')) {
-      try {
-        const savedProjects = localStorage.getItem('jilco_projects');
-        const savedPhases = localStorage.getItem('jilco_phases');
-
-        if (savedProjects) {
-          let projects: Project[] = JSON.parse(savedProjects);
-          projects = projects.filter(p => p.id !== projectId);
-          localStorage.setItem('jilco_projects', JSON.stringify(projects));
-
-          if (savedPhases) {
-            let phases: ProjectPhase[] = JSON.parse(savedPhases);
-            phases = phases.filter(p => p.projectId !== projectId);
-            localStorage.setItem('jilco_phases', JSON.stringify(phases));
-          }
-          loadStats();
-        }
-      } catch (e) { console.error(e); }
+      Object.entries(data).forEach(([key, val]) => {
+        if (val && key.startsWith('jilco_')) localStorage.setItem(key, val as string);
+      });
+      alert('تمت استعادة البيانات بنجاح! سيتم تحديث الصفحة.');
+      window.location.reload();
+    } catch (error) {
+      console.error(error);
+      alert('حدث خطأ أثناء الاتصال بالسحابة. يرجى المحاولة لاحقًا.');
+    } finally {
+      setIsRestoring(false);
     }
   };
 
-  const handleEditProject = (e: React.MouseEvent, projectId: string) => {
-    e.stopPropagation();
-    localStorage.setItem('jilco_nav_project_id', projectId);
-    if (setView) setView('projects');
+  const handleMigrate = async () => {
+    if (!confirm('استيراد سجلات هذا المتصفح إلى الشركة الحالية قد يستبدل بيانات سحابية أحدث. لا يشمل الصيانة. هل تريد المتابعة؟')) return;
+    setIsMigrating(true);
+    try {
+      const result = await migrateAllLocalData();
+      if (result) alert('اكتمل استيراد البيانات باستثناء سجلات الصيانة السحابية.');
+    } finally {
+      setIsMigrating(false);
+    }
   };
+
+  const quickLinks: Array<{ view: SystemView; label: string; icon: React.ReactNode }> = [
+    { view: 'invoices', label: 'الفواتير', icon: <FileText size={16} /> },
+    { view: 'receipts', label: 'سندات القبض', icon: <Banknote size={16} /> },
+    { view: 'expenses', label: 'سندات الصرف', icon: <Wallet size={16} /> },
+    { view: 'claims', label: 'المطالبات المالية', icon: <FileWarning size={16} /> },
+    { view: 'quotes', label: 'عروض الأسعار', icon: <FileCheck size={16} /> },
+    { view: 'customers', label: 'العملاء', icon: <Users size={16} /> },
+    { view: 'purchases', label: 'المشتريات', icon: <ShoppingBag size={16} /> },
+    { view: 'financial_report', label: 'التقارير المالية', icon: <BarChart3 size={16} /> },
+  ];
+
+  const emptyRow = (columns: number, text: string) => (
+    <tr><td colSpan={columns} className="px-2 py-8 text-center font-bold text-slate-500">{text}</td></tr>
+  );
 
   return (
-    <div className="flex-1 bg-gray-100 p-8 overflow-auto h-screen animate-fade-in">
-      <header className="mb-8 flex justify-between items-start">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-800">جيلكو المالية | JEELCO Finance</h1>
-          <p className="text-gray-500 text-sm">مرحباً بك، إليك ملخص أداء المؤسسة اليوم</p>
+    <div dir="rtl" style={voucherFontStyle} className="min-h-0 flex-1 overflow-auto bg-[#eef1f3] text-[13px] text-[#14202e] print:overflow-visible print:bg-white">
+      <header className="no-print sticky top-0 z-20 flex flex-wrap items-center gap-2.5 border-b border-slate-300 bg-white px-3 py-2">
+        <div className="min-w-0">
+          <h1 className="m-0 text-[15px] font-black text-[#1b2b5b]">جيلكو المالية | JEELCO Finance</h1>
+          <p className="m-0 text-xs font-bold text-slate-500">
+            مرحبًا {currentUser?.name || ''} — ملخص {periodLabels[period]}
+            {period !== 'all' && <span dir="ltr" className="tabular-nums"> ({startKey} ← {endKey})</span>}
+          </p>
         </div>
-        <div className="flex gap-4">
-          {/* 🌟 ZER AL-TARHEEL AL-SHAMEL (Globale Migration Button) 🌟 */}
-          {currentUser?.role === 'admin' && (
-            <button
-              onClick={async () => {
-                if (!confirm('استيراد سجلات هذا المتصفح إلى الشركة الحالية قد يستبدل بيانات سحابية أحدث. لا يشمل الصيانة. هل تريد المتابعة؟')) return;
-                setIsMigrating(true);
-                const res = await migrateAllLocalData();
-                setIsMigrating(false);
-                if (res) alert("اكتمل استيراد البيانات باستثناء سجلات الصيانة السحابية.");
-              }}
-              disabled={isMigrating}
-              className={`bg-green-600 hover:bg-green-700 text-white px-4 py-2 rounded-xl flex items-center gap-2 shadow-sm font-bold text-sm transition-all
-                            ${isMigrating ? 'opacity-50 cursor-not-allowed' : ''}`}
-            >
-              <Cloud size={18} />
-              {isMigrating ? 'جاري الترحيل...' : 'ترحيل النظام للسحابة'}
-            </button>
-          )}
-
-          <div className="bg-white px-4 py-2 rounded-xl border border-gray-200 shadow-sm flex items-center gap-3">
-            <div className="text-right">
-              <p className="text-[10px] text-gray-400 font-bold uppercase leading-none mb-1">مرحباً بك</p>
-              <p className="text-xs font-bold text-jilco-900">{currentUser?.name}</p>
-            </div>
-            <div className="w-8 h-8 rounded-full bg-jilco-50 text-jilco-700 flex items-center justify-center font-bold text-xs border border-jilco-100">
-              {currentUser?.name?.charAt(0)}
-            </div>
-          </div>
-
-          <div className="bg-white px-4 py-2 rounded-xl border border-gray-200 shadow-sm flex items-center gap-3">
-            <div className={`w-2 h-2 rounded-full ${aiStatus === 'connected' ? 'bg-green-500 animate-pulse' : 'bg-amber-500'}`}></div>
-            <div className="text-right">
-              <p className="text-[10px] text-gray-400 font-bold uppercase leading-none mb-1">الذكاء الاصطناعي</p>
-              <p className="text-xs font-bold text-jilco-900 flex items-center gap-1">
-                <Sparkles size={12} className="text-purple-500" /> {aiStatus === 'connected' ? 'جاهز للعمل' : 'بانتظار المفتاح'}
-              </p>
-            </div>
-          </div>
-
-          <div className="bg-white px-4 py-2 rounded-xl border border-gray-200 shadow-sm flex items-center gap-3">
-            <div className="text-right">
-              <p className="text-[10px] text-gray-400 font-bold uppercase leading-none mb-1">توقيت النظام</p>
-              <p className="text-xs font-bold text-gray-700">{new Date().toLocaleDateString('ar-SA')}</p>
-            </div>
-          </div>
+        <div className="ms-auto flex flex-wrap items-center gap-1.5">
+          <label className="sr-only" htmlFor="dashboard-period">فترة الإحصاءات</label>
+          <select id="dashboard-period" value={period} onChange={e => setPeriod(e.target.value as Period)} className={`${voucherInputClass} w-auto`}>
+            {(Object.keys(periodLabels) as Period[]).map(key => <option key={key} value={key}>{periodLabels[key]}</option>)}
+          </select>
+          <button type="button" onClick={() => window.print()} className={voucherBtnNavyClass}><Printer size={15} /> طباعة الملخص</button>
         </div>
       </header>
 
-      {/* CLOUD RESTORE BANNER */}
-      <div className="mb-8 bg-gradient-to-r from-indigo-900 to-indigo-800 rounded-2xl p-6 text-white shadow-xl flex justify-between items-center relative overflow-hidden">
-        <div className="absolute top-0 right-0 w-64 h-64 bg-white/10 rounded-full blur-3xl -translate-y-1/2 translate-x-1/2 pointer-events-none"></div>
-        <div className="relative z-10">
-          <h3 className="text-lg font-bold flex items-center gap-2 mb-1"><Cloud size={24} className="text-blue-400" /> جهاز جديد ؟ استرجع بياناتك</h3>
-          <p className="text-sm text-blue-100 opacity-90">يمكنك سحب أحدث نسخة احتياطية من السحابة لاستكمال عملك على هذا الجهاز.</p>
+      <div id="printable-area" className="jf-print-doc mx-auto grid max-w-[1400px] gap-3 p-3 [&>*]:min-w-0">
+        <div className="hidden print:block">
+          <h2 className="m-0 text-lg font-black text-[#1b2b5b]">ملخص جيلكو المالية — {periodLabels[period]}</h2>
+          <p className="m-0 text-xs font-bold text-slate-500">طُبع: {new Date().toLocaleDateString('en-GB')}</p>
         </div>
-        <button
-          onClick={handleRestoreFromCloud}
-          disabled={isRestoring}
-          className="relative z-10 bg-white text-indigo-900 px-6 py-3 rounded-xl font-bold flex items-center gap-2 hover:bg-blue-50 transition-all shadow-lg active:scale-95 disabled:opacity-70"
-        >
-          {isRestoring ? (
-            <>جاري الاستعادة...</>
-          ) : (
-            <><Download size={20} /> استعادة البيانات الآن</>
-          )}
-        </button>
-      </div>
 
-      {/* Stats Row */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
-        <div className="bg-white p-6 rounded-2xl shadow-sm border border-gray-200 flex items-start justify-between hover:shadow-md transition-shadow group">
-          <div>
-            <p className="text-sm text-gray-500 mb-1">إجمالي العروض</p>
-            <h3 className="text-3xl font-black text-jilco-900">{stats.quotesCount}</h3>
-            <p className="text-xs text-gray-400 mt-2">عرض سعر محفوظ</p>
+        <VoucherStats items={[
+          { label: `المفوتر (${stats.invoiceCount} فاتورة)`, value: money(stats.invoiced), tone: 'navy' },
+          { label: `المحصل (${stats.receiptCount} سند قبض)`, value: money(stats.collected), tone: 'teal' },
+          { label: 'المستحق على العملاء (كل الفترات)', value: money(stats.outstanding), tone: 'red' },
+          { label: `مطالبات معلّقة (${stats.pendingClaimCount})`, value: money(stats.pendingClaimAmount), tone: 'navy' },
+        ]} />
+
+        <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
+          {[
+            { label: 'فواتير متأخرة', value: `${stats.overdueCount} — ${money(stats.overdueAmount)}`, view: 'invoices' as SystemView, alert: stats.overdueCount > 0 },
+            { label: `سندات صرف تشغيلية (${stats.expenseCount})`, value: money(stats.expenseAmount), view: 'expenses' as SystemView, alert: false },
+            { label: 'عروض أسعار محفوظة', value: String((quotes || []).length), view: 'quotes' as SystemView, alert: false },
+            { label: 'عملاء مسجلون / مشاريع نشطة', value: `${(customers || []).length} / ${stats.activeProjects}`, view: 'customers' as SystemView, alert: false },
+          ].map(card => (
+            <button
+              key={card.label}
+              type="button"
+              disabled={!canOpen(card.view)}
+              onClick={() => go(card.view)}
+              className="rounded-md border border-slate-300 bg-white px-3 py-2.5 text-right transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <small className="flex items-center gap-1 text-xs font-extrabold text-slate-500">
+                {card.alert && <AlertTriangle size={13} className="text-red-700" />}{card.label}
+              </small>
+              <b dir="ltr" className={`mt-0.5 block text-right text-base font-black tabular-nums ${card.alert ? 'text-red-700' : 'text-[#1b2b5b]'}`}>{card.value}</b>
+            </button>
+          ))}
+        </div>
+
+        <section className={`${voucherSectionClass} no-print`}>
+          <h2 className={voucherSectionTitleClass}>روابط سريعة</h2>
+          <div className="flex flex-wrap gap-1.5">
+            {quickLinks.filter(link => canOpen(link.view)).map(link => (
+              <button key={link.view} type="button" onClick={() => go(link.view)} className={voucherBtnClass}>
+                {link.icon}{link.label}<ArrowLeft size={13} />
+              </button>
+            ))}
+            {canOpen('calculator') && (
+              <button type="button" onClick={() => go('calculator')} className={voucherBtnClass}><Calculator size={16} />حاسبة سريعة</button>
+            )}
           </div>
-          <div className="p-4 bg-blue-50 rounded-2xl text-jilco-600 group-hover:bg-jilco-600 group-hover:text-white transition-all"><FileCheck size={24} /></div>
-        </div>
-
-        <div className="bg-white p-6 rounded-2xl shadow-sm border border-gray-200 flex items-start justify-between hover:shadow-md transition-shadow group">
-          <div>
-            <p className="text-sm text-gray-500 mb-1">المشاريع النشطة</p>
-            <h3 className="text-3xl font-black text-jilco-900">{stats.activeProjects}</h3>
-            <p className="text-xs text-amber-500 mt-2">قيد التنفيذ</p>
+          <div className="mt-3 grid gap-2 border-t border-slate-200 pt-3 sm:grid-cols-3">
+            {[
+              { view: 'company_profile' as SystemView, title: '١ — تجهيز الهوية', text: 'الشعار والختم والبيانات البنكية.', icon: <Building2 size={16} /> },
+              { view: 'specs_manager' as SystemView, title: '٢ — تخصيص المواصفات', text: 'خيارات الماركات في قاعدة البيانات.', icon: <Settings size={16} /> },
+              { view: 'quotes' as SystemView, title: '٣ — أول عرض سعر', text: 'إنشاء عرض سعر احترافي للعميل.', icon: <FileCheck size={16} /> },
+            ].filter(step => canOpen(step.view)).map(step => (
+              <button key={step.title} type="button" onClick={() => go(step.view)} className="rounded border border-slate-200 bg-slate-50 px-3 py-2 text-right transition hover:bg-white">
+                <b className="flex items-center gap-1.5 text-[#1b2b5b]">{step.icon}{step.title}</b>
+                <span className="mt-0.5 block text-xs font-bold text-slate-500">{step.text}</span>
+              </button>
+            ))}
           </div>
-          <div className="p-4 bg-amber-50 rounded-2xl text-amber-600 group-hover:bg-amber-600 group-hover:text-white transition-all"><Briefcase size={24} /></div>
-        </div>
+        </section>
 
-        <div className="bg-white p-6 rounded-2xl shadow-sm border border-gray-200 flex items-start justify-between hover:shadow-md transition-shadow group">
-          <div>
-            <p className="text-sm text-gray-500 mb-1">قاعدة العملاء</p>
-            <h3 className="text-3xl font-black text-jilco-900">{stats.customersCount}</h3>
-            <p className="text-xs text-green-500 flex items-center mt-2"><Users size={12} className="ml-1" /> عميل مسجل</p>
-          </div>
-          <div className="p-4 bg-purple-50 rounded-2xl text-purple-600 group-hover:bg-purple-600 group-hover:text-white transition-all"><Users size={24} /></div>
-        </div>
-
-        <div className="bg-white p-6 rounded-2xl shadow-sm border border-gray-200 flex items-start justify-between hover:shadow-md transition-shadow group">
-          <div>
-            <p className="text-sm text-gray-500 mb-1">الإيرادات المحصلة</p>
-            <h3 className="text-2xl font-black text-emerald-700">{stats.totalRevenue.toLocaleString()}</h3>
-            <p className="text-xs text-gray-400 mt-2">من سندات القبض</p>
-          </div>
-          <div className="p-4 bg-emerald-50 rounded-2xl text-emerald-600 group-hover:bg-emerald-600 group-hover:text-white transition-all"><Wallet size={24} /></div>
-        </div>
-      </div>
-
-      {/* Checklist / Quick Start Section */}
-      <div className="mb-8">
-        <h3 className="font-bold text-gray-700 mb-4 flex items-center gap-2">
-          <Settings size={18} className="text-jilco-600" /> خطوات الإعداد المهني للمؤسسة
-        </h3>
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-          <div className="bg-gradient-to-r from-jilco-950 to-jilco-800 p-6 rounded-2xl text-white shadow-xl relative overflow-hidden group">
-            <div className="flex items-center gap-4 relative z-10">
-              <div className="w-12 h-12 bg-white/20 rounded-xl flex items-center justify-center shrink-0 font-black text-xl backdrop-blur-md">١</div>
-              <div className="flex-1">
-                <h4 className="font-bold text-base">تجهيز الهوية</h4>
-                <p className="text-[11px] text-blue-100 opacity-80 mt-1">ارفع الشعار والختم والبيانات البنكية.</p>
-                <button
-                  onClick={() => setView && setView('company_profile')}
-                  className="mt-4 px-4 py-1.5 bg-gold-500 text-jilco-950 text-xs font-black rounded-lg flex items-center gap-2 hover:bg-gold-400 transition-all active:scale-95"
-                >
-                  ابدأ الآن <ArrowRight size={14} />
-                </button>
-              </div>
+        <section className={`${voucherSectionClass} no-print`}>
+          <div className="grid gap-2 sm:grid-cols-[1fr_220px]">
+            <div>
+              <label className={voucherLabelClass} htmlFor="dashboard-search">بحث في الجداول أدناه</label>
+              <input id="dashboard-search" type="search" value={searchTerm} onChange={e => setSearchTerm(e.target.value)} placeholder="رقم فاتورة أو مطالبة أو عميل أو مشروع…" className={voucherInputClass} />
             </div>
-            <div className="absolute -right-6 -bottom-6 opacity-10 transform group-hover:scale-110 transition-transform"><Building size={120} /></div>
-          </div>
-
-          <div className="bg-white p-6 rounded-2xl border border-gray-200 shadow-sm relative overflow-hidden group">
-            <div className="flex items-center gap-4 relative z-10">
-              <div className="w-12 h-12 bg-gold-50 text-gold-600 rounded-xl flex items-center justify-center font-black text-xl">٢</div>
-              <div className="flex-1">
-                <h4 className="font-bold text-base text-gray-800">تخصيص المواصفات</h4>
-                <p className="text-[11px] text-gray-500 mt-1">حدث خيارات الماركات في "قاعدة البيانات".</p>
-                <button
-                  onClick={() => setView && setView('specs_manager')}
-                  className="mt-4 px-4 py-1.5 bg-gray-100 text-gray-700 text-xs font-bold rounded-lg flex items-center gap-2 hover:bg-gray-200 transition-all"
-                >
-                  إدارة البيانات <ArrowRight size={14} />
-                </button>
-              </div>
+            <div>
+              <label className={voucherLabelClass} htmlFor="dashboard-project-filter">حالة المشاريع</label>
+              <select id="dashboard-project-filter" value={projectFilter} onChange={e => setProjectFilter(e.target.value as ProjectFilter)} className={voucherInputClass}>
+                <option value="all">كل الحالات</option>
+                {Object.entries(projectStatusLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+              </select>
             </div>
           </div>
+        </section>
 
-          <div className="bg-white p-6 rounded-2xl border border-gray-200 shadow-sm relative overflow-hidden group">
-            <div className="flex items-center gap-4 relative z-10">
-              <div className="w-12 h-12 bg-green-50 text-green-600 rounded-xl flex items-center justify-center font-black text-xl">٣</div>
-              <div className="flex-1">
-                <h4 className="font-bold text-base text-gray-800">أول عرض سعر</h4>
-                <p className="text-[11px] text-gray-500 mt-1">ابدأ بإنشاء عرض سعر احترافي للعميل.</p>
-                <button
-                  onClick={() => setView && setView('quotes')}
-                  className="mt-4 px-4 py-1.5 bg-gray-100 text-gray-700 text-xs font-bold rounded-lg flex items-center gap-2 hover:bg-gray-200 transition-all"
-                >
-                  إنشاء عرض <ArrowRight size={14} />
-                </button>
-              </div>
+        <div className="grid gap-3 [&>*]:min-w-0 xl:grid-cols-2">
+          <section className={voucherSectionClass}>
+            <div className="flex items-center justify-between gap-2">
+              <h2 className={voucherSectionTitleClass}>أحدث الفواتير</h2>
+              {canOpen('invoices') && <button type="button" onClick={() => go('invoices')} className={`${voucherBtnClass} no-print`}>كل الفواتير<ArrowLeft size={13} /></button>}
             </div>
-          </div>
-        </div>
-      </div>
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[520px] border-collapse">
+                <thead><tr>
+                  <th className={voucherThClass}>الرقم</th><th className={voucherThClass}>العميل</th>
+                  <th className={voucherThClass}>التاريخ</th><th className={voucherThClass}>الإجمالي</th>
+                  <th className={voucherThClass}>المتبقي</th><th className={voucherThClass}>الحالة</th>
+                </tr></thead>
+                <tbody>
+                  {recentInvoices.length ? recentInvoices.map((inv: any) => {
+                    const amounts = adjustedInvoiceAmounts(inv, taxNotes || []);
+                    const status = derivedInvoiceStatus(inv, taxNotes || []);
+                    return (
+                      <tr key={inv.id || inv.number} className="hover:bg-slate-50">
+                        <td dir="ltr" className={`${voucherTdClass} text-right font-black text-[#1b2b5b]`}>{inv.number || '—'}</td>
+                        <td className={`${voucherTdClass} max-w-[180px] truncate font-bold`}>{inv.customerName || '—'}</td>
+                        <td dir="ltr" className={`${voucherTdClass} text-right tabular-nums`}>{dateKey(inv.date) || '—'}</td>
+                        <td dir="ltr" className={`${voucherTdClass} text-right font-bold tabular-nums`}>{formatInvoiceMoney(amounts.grandTotal)}</td>
+                        <td dir="ltr" className={`${voucherTdClass} text-right font-bold tabular-nums ${amounts.amountDue > 0 ? 'text-red-700' : 'text-[#087474]'}`}>{formatInvoiceMoney(amounts.amountDue)}</td>
+                        <td className={voucherTdClass}><VoucherBadge tone={badgeTone(status)}>{invoiceStatusLabels[status] || status}</VoucherBadge></td>
+                      </tr>
+                    );
+                  }) : emptyRow(6, query ? 'لا فواتير مطابقة للبحث.' : 'لا توجد فواتير مسجلة بعد.')}
+                </tbody>
+              </table>
+            </div>
+          </section>
 
-      {/* Content Grid */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-        <div className="lg:col-span-2 bg-white rounded-2xl shadow-sm border border-gray-200 overflow-hidden">
-          <div className="p-6 border-b border-gray-100 flex justify-between items-center bg-gray-50/50">
-            <h3 className="font-bold text-gray-800">أحدث المشاريع المسجلة</h3>
-            <button onClick={() => setView && setView('projects')} className="text-xs text-jilco-600 font-bold hover:underline">عرض الكل</button>
+          <section className={voucherSectionClass}>
+            <div className="flex items-center justify-between gap-2">
+              <h2 className={voucherSectionTitleClass}>أحدث المطالبات المالية</h2>
+              {canOpen('claims') && <button type="button" onClick={() => go('claims')} className={`${voucherBtnClass} no-print`}>كل المطالبات<ArrowLeft size={13} /></button>}
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[520px] border-collapse">
+                <thead><tr>
+                  <th className={voucherThClass}>الرقم</th><th className={voucherThClass}>العميل</th>
+                  <th className={voucherThClass}>المشروع</th><th className={voucherThClass}>التاريخ</th>
+                  <th className={voucherThClass}>المبلغ</th><th className={voucherThClass}>الحالة</th>
+                </tr></thead>
+                <tbody>
+                  {recentClaims.length ? recentClaims.map((claim: any) => {
+                    const status = claim.status || 'pending';
+                    return (
+                      <tr key={claim.id || claim.number} className="hover:bg-slate-50">
+                        <td dir="ltr" className={`${voucherTdClass} text-right font-black text-[#1b2b5b]`}>{claim.number || '—'}</td>
+                        <td className={`${voucherTdClass} max-w-[160px] truncate font-bold`}>{claim.customerName || '—'}</td>
+                        <td className={`${voucherTdClass} max-w-[160px] truncate`}>{claim.projectName || '—'}</td>
+                        <td dir="ltr" className={`${voucherTdClass} text-right tabular-nums`}>{dateKey(claim.date) || '—'}</td>
+                        <td dir="ltr" className={`${voucherTdClass} text-right font-bold tabular-nums`}>{formatInvoiceMoney(Number(claim.claimAmount) || 0)}</td>
+                        <td className={voucherTdClass}><VoucherBadge tone={badgeTone(status)}>{claimStatusLabels[status] || status}</VoucherBadge></td>
+                      </tr>
+                    );
+                  }) : emptyRow(6, query ? 'لا مطالبات مطابقة للبحث.' : 'لا توجد مطالبات مسجلة بعد.')}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+
+        <section className={voucherSectionClass}>
+          <div className="flex items-center justify-between gap-2">
+            <h2 className={voucherSectionTitleClass}><Briefcase size={15} className="me-1 inline" />أحدث المشاريع</h2>
+            {canOpen('projects') && <button type="button" onClick={() => go('projects')} className={`${voucherBtnClass} no-print`}>كل المشاريع<ArrowLeft size={13} /></button>}
           </div>
           <div className="overflow-x-auto">
-            <table className="w-full text-sm text-right">
-              <thead className="bg-white text-gray-400 border-b border-gray-100">
-                <tr>
-                  <th className="p-4 font-bold uppercase text-[10px]">اسم المشروع</th>
-                  <th className="p-4 font-bold uppercase text-[10px]">العميل</th>
-                  <th className="p-4 font-bold uppercase text-[10px]">الحالة</th>
-                  <th className="p-4 font-bold uppercase text-[10px]">تاريخ البداية</th>
-                  <th className="p-4 font-bold uppercase text-[10px] text-center">إجراءات</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-gray-50">
-                {stats.recentProjects.length > 0 ? (
-                  stats.recentProjects.map(project => (
-                    <tr key={project.id} className="hover:bg-gray-50/50 transition-colors cursor-pointer" onClick={(e) => handleEditProject(e, project.id)}>
-                      <td className="p-4 font-bold text-jilco-950">{project.name}</td>
-                      <td className="p-4 text-gray-600">{project.clientName}</td>
-                      <td className="p-4">
-                        <span className={`px-2.5 py-1 rounded-full text-[10px] font-black ${project.status === 'completed' ? 'bg-green-100 text-green-700 border border-green-200' :
-                          project.status === 'in_progress' ? 'bg-blue-100 text-blue-700 border border-blue-200' :
-                            'bg-gray-100 text-gray-500'
-                          }`}>
-                          {project.status === 'completed' ? 'مكتمل' : project.status === 'in_progress' ? 'قيد التنفيذ' : 'لم يبدأ'}
-                        </span>
-                      </td>
-                      <td className="p-4 font-mono text-gray-400 text-xs">{project.startDate}</td>
-                      <td className="p-4 flex justify-center gap-2">
-                        <button
-                          onClick={(e) => handleEditProject(e, project.id)}
-                          className="p-1.5 bg-blue-50 text-blue-600 rounded hover:bg-blue-100 transition-colors"
-                          title="تعديل"
-                        >
-                          <Edit size={14} />
-                        </button>
-                        <button
-                          onClick={(e) => handleDeleteProject(e, project.id)}
-                          className="p-1.5 bg-red-50 text-red-600 rounded hover:bg-red-100 transition-colors"
-                          title="حذف"
-                        >
-                          <Trash2 size={14} />
-                        </button>
-                      </td>
-                    </tr>
-                  ))
-                ) : (
-                  <tr>
-                    <td colSpan={5} className="p-12 text-center text-gray-400">لا توجد مشاريع حديثة.</td>
+            <table className="w-full min-w-[620px] border-collapse">
+              <thead><tr>
+                <th className={voucherThClass}>المشروع</th><th className={voucherThClass}>العميل</th>
+                <th className={voucherThClass}>الحالة</th><th className={voucherThClass}>تاريخ البداية</th>
+                <th className={`${voucherThClass} no-print`}>إجراء</th>
+              </tr></thead>
+              <tbody>
+                {visibleProjects.length ? visibleProjects.map((project: any) => (
+                  <tr key={project.id} className="hover:bg-slate-50">
+                    <td className={`${voucherTdClass} max-w-[260px] truncate font-black text-[#1b2b5b]`}>{project.name || '—'}</td>
+                    <td className={`${voucherTdClass} max-w-[200px] truncate`}>{project.clientName || '—'}</td>
+                    <td className={voucherTdClass}><VoucherBadge tone={badgeTone(project.status)}>{projectStatusLabels[project.status] || project.status || '—'}</VoucherBadge></td>
+                    <td dir="ltr" className={`${voucherTdClass} text-right tabular-nums`}>{dateKey(project.startDate) || '—'}</td>
+                    <td className={`${voucherTdClass} no-print`}>
+                      <button type="button" disabled={!canOpen('projects')} onClick={() => openProject(project.id)} className={voucherBtnClass}>فتح<ArrowLeft size={13} /></button>
+                    </td>
                   </tr>
-                )}
+                )) : emptyRow(5, query || projectFilter !== 'all' ? 'لا مشاريع مطابقة للفلتر.' : 'لا توجد مشاريع مسجلة بعد.')}
               </tbody>
             </table>
           </div>
-        </div>
+        </section>
 
-        <div className="space-y-6">
-          <div className="bg-white p-6 rounded-2xl shadow-sm border border-gray-200">
-            <h3 className="font-bold text-gray-800 mb-4">روابط سريعة</h3>
-            <div className="grid grid-cols-2 gap-3">
-              <button onClick={() => setView && setView('calculator')} className="flex flex-col items-center gap-2 p-4 bg-gray-50 rounded-xl hover:bg-jilco-50 hover:text-jilco-700 transition-all border border-gray-100 group">
-                <div className="p-2 bg-white rounded-lg shadow-sm group-hover:scale-110 transition-transform"><Calculator size={20} /></div>
-                <span className="text-[10px] font-black uppercase tracking-tighter">حاسبة سريعة</span>
+        <section className={`${voucherSectionClass} no-print`}>
+          <h2 className={voucherSectionTitleClass}>أدوات البيانات</h2>
+          <p className="m-0 mb-2.5 text-xs font-bold leading-5 text-slate-500">
+            استعادة نسخة السحابة تستبدل بيانات هذا الجهاز المحلية. ترحيل المتصفح للمدير فقط ولا يشمل الصيانة.
+          </p>
+          <div className="flex flex-wrap gap-1.5">
+            <button type="button" onClick={handleRestoreFromCloud} disabled={isRestoring || isMigrating} className={voucherBtnClass}>
+              <Download size={15} />{isRestoring ? 'جارٍ الاستعادة…' : 'استعادة بيانات السحابة لهذا الجهاز'}
+            </button>
+            {currentUser?.role === 'admin' && (
+              <button type="button" onClick={handleMigrate} disabled={isMigrating || isRestoring} className={voucherBtnPrimaryClass}>
+                <Cloud size={15} />{isMigrating ? 'جارٍ الترحيل…' : 'ترحيل سجلات المتصفح للسحابة'}
               </button>
-              <button onClick={() => setView && setView('quotes')} className="flex flex-col items-center gap-2 p-4 bg-gray-50 rounded-xl hover:bg-jilco-50 hover:text-jilco-700 transition-all border border-gray-100 group">
-                <div className="p-2 bg-white rounded-lg shadow-sm group-hover:scale-110 transition-transform"><FileCheck size={20} /></div>
-                <span className="text-[10px] font-black uppercase tracking-tighter">عرض سعر</span>
-              </button>
-              <button onClick={() => setView && setView('warranties')} className="flex flex-col items-center gap-2 p-4 bg-gray-50 rounded-xl hover:bg-jilco-50 hover:text-jilco-700 transition-all border border-gray-100 group">
-                <div className="p-2 bg-white rounded-lg shadow-sm group-hover:scale-110 transition-transform"><ShieldCheck size={20} /></div>
-                <span className="text-[10px] font-black uppercase tracking-tighter">شهادة ضمان</span>
-              </button>
-              <button onClick={() => setView && setView('receipts')} className="flex flex-col items-center gap-2 p-4 bg-gray-50 rounded-xl hover:bg-jilco-50 hover:text-jilco-700 transition-all border border-gray-100 group">
-                <div className="p-2 bg-white rounded-lg shadow-sm group-hover:scale-110 transition-transform"><ArrowLeftRight size={20} /></div>
-                <span className="text-[10px] font-black uppercase tracking-tighter">سند قبض</span>
-              </button>
-            </div>
+            )}
           </div>
-
-          <div className="bg-jilco-900 p-6 rounded-2xl text-white shadow-lg overflow-hidden relative">
-            <h4 className="font-bold text-sm mb-2 relative z-10 flex items-center gap-2"><Sparkles size={16} className="text-gold-400" /> جيلكو الذكي</h4>
-            <p className="text-[10px] text-blue-100 leading-relaxed relative z-10 opacity-80">
-              استخدم خاصية "AI اكتب لي" عند إضافة بنود في عروض الأسعار لتوليد مواصفات فنية دقيقة بضغطة زر واحدة.
-            </p>
-            <div className="absolute -left-4 -bottom-4 opacity-10 rotate-12"><Sparkles size={80} /></div>
-          </div>
-        </div>
+        </section>
       </div>
     </div>
   );
