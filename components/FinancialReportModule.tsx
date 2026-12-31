@@ -6,6 +6,7 @@ import { useProject } from '../contexts/ProjectContext';
 import { useHR } from '../contexts/HRContext';
 import { getPaidPayrollAmount, getPaidPayrollsInRange, sumPaidPayroll } from '../lib/hrIntegration';
 import { getSalesInvoiceTotal } from '../lib/financialCalculations';
+import { adjustedInvoiceAmounts, taxNotesPeriodEffect } from '../lib/taxNotes.mjs';
 import { PurchaseModule } from './PurchaseModule';
 import { CustomerModule } from './CustomerModule';
 import { ReceiptModule } from './ReceiptModule';
@@ -33,7 +34,7 @@ const StatCard: React.FC<{ label: string; value: number; sub?: string; color: st
 );
 
 export const FinancialReportModule: React.FC = () => {
-    const { invoices: salesInvoices, receipts: salesReceipts } = useSales();
+    const { invoices: salesInvoices, receipts: salesReceipts, taxNotes } = useSales();
     const { purchaseInvoices, supplierPayments } = usePurchase();
     const { expenses } = useProject();
     const { hrPayrolls: payrolls } = useHR();
@@ -84,15 +85,20 @@ export const FinancialReportModule: React.FC = () => {
 
     // 1. الإيرادات — فواتير العملاء المدفوعة أو المستحقة في الفترة
     const revenueInvoices = salesInvoices.filter((inv: any) => inv.status !== 'cancelled' && inRange(inv.date));
-    const totalRevenue = revenueInvoices.reduce((s: number, inv: any) => s + getSalesInvoiceTotal(inv), 0);
+    const taxNoteEffect = taxNotesPeriodEffect(taxNotes || [], inRange);
+    const totalRevenue = revenueInvoices.reduce((s: number, inv: any) => s + getSalesInvoiceTotal(inv), 0)
+        + taxNoteEffect.grandTotal;
+    const outputVat = revenueInvoices.reduce(
+        (s: number, inv: any) => s + adjustedInvoiceAmounts(inv, []).original.taxAmount, 0)
+        + taxNoteEffect.taxAmount;
     // النقد المحصل فعلياً يعتمد على سندات القبض، بينما الإيراد المفوتر
     // يعتمد على الفواتير؛ إبقاؤهما منفصلين يمنع تضخيم الربح النقدي.
     const receiptsInPeriod = salesReceipts.filter((r: any) => inRange(r.date));
     const collectedRevenue = receiptsInPeriod.reduce((s: number, r: any) => s + (Number(r.amount) || 0), 0);
-    const outstandingRevenue = revenueInvoices.reduce((s: number, inv: any) => s + Math.max(0, getSalesInvoiceTotal(inv) - (Number(inv.paidAmount) || 0)), 0);
+    const outstandingRevenue = revenueInvoices.reduce((s: number, inv: any) => s + adjustedInvoiceAmounts(inv, taxNotes || []).amountDue, 0);
 
     // 2. تكلفة المشتريات — فواتير الشراء في الفترة
-    const purchasesInPeriod = purchaseInvoices.filter((inv: any) => inRange(inv.date));
+    const purchasesInPeriod = purchaseInvoices.filter((inv: any) => inRange(inv.date) && inv.status !== 'draft');
     const totalPurchases = purchasesInPeriod.reduce((s: number, inv: any) => s + (inv.grandTotal || 0), 0);
 
     // 3. مصروفات التشغيل — من وحدة المصروفات
@@ -196,6 +202,7 @@ export const FinancialReportModule: React.FC = () => {
                         <StatCard label="الإيرادات المفوترة" value={totalRevenue} sub={`${revenueInvoices.length} فاتورة`} color="border-l-gold-500" icon={<RefreshCw size={20} className="text-gold-500" />} />
                         <StatCard label="المحصل فعلياً" value={collectedRevenue} sub={`${receiptsInPeriod.length} سند قبض`} color="border-l-emerald-500" icon={<TrendingUp size={20} className="text-emerald-500" />} />
                         <StatCard label="المستحق على العملاء" value={outstandingRevenue} sub="مفوترة غير محصلة" color="border-l-amber-500" icon={<DollarSign size={20} className="text-amber-500" />} />
+                        <StatCard label="ضريبة المخرجات بعد الإشعارات" value={outputVat} sub={`${taxNoteEffect.notes.length} إشعار دائن/مدين في الفترة`} color="border-l-teal-500" icon={<TrendingUp size={20} className="text-teal-600" />} />
                     </div>
 
                     {/* P&L Statement Table */}
@@ -215,7 +222,7 @@ export const FinancialReportModule: React.FC = () => {
                                         الإيرادات
                                     </td>
                                     <td className="p-4 text-center font-black text-blue-900 font-mono">{fmt(totalRevenue)}</td>
-                                    <td className="p-4 text-center text-xs text-blue-700">{revenueInvoices.length} فاتورة</td>
+                                    <td className="p-4 text-center text-xs text-blue-700">{revenueInvoices.length} فاتورة · {taxNoteEffect.notes.length} إشعار</td>
                                 </tr>
                                 {expandedSection === 'revenue' && revenueInvoices.slice(0, 10).map((inv: any) => (
                                     <tr key={inv.id} className="bg-blue-50/30 text-xs">
@@ -224,6 +231,13 @@ export const FinancialReportModule: React.FC = () => {
                                             {fmt(getSalesInvoiceTotal(inv))}
                                         </td>
                                         <td className="p-2 text-center text-gray-400">{inv.date}</td>
+                                    </tr>
+                                ))}
+                                {expandedSection === 'revenue' && taxNoteEffect.notes.slice(0, 10).map((note: any) => (
+                                    <tr key={note.id} className="bg-teal-50/40 text-xs">
+                                        <td className="pr-12 py-2 text-gray-600">{note.kind === 'credit' ? 'إشعار دائن' : 'إشعار مدين'} {note.number} — {note.customerName} — الفاتورة {note.originalInvoiceNumber}</td>
+                                        <td className="p-2 text-center font-mono text-gray-700">{note.kind === 'credit' ? '(' : ''}{fmt(Number(note.grandTotal) || 0)}{note.kind === 'credit' ? ')' : ''}</td>
+                                        <td className="p-2 text-center text-gray-400">{note.date}</td>
                                     </tr>
                                 ))}
                                 {expandedSection === 'revenue' && revenueInvoices.length > 10 && (

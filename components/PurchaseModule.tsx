@@ -170,7 +170,7 @@ export const PurchaseModule: React.FC<{ initialTab?: PurchaseTab; reportOnly?: b
         projectName: proj ? proj.name : undefined,
         stockApplied: alreadyStocked || shouldStock,
       };
-      await saveRecord('jilco_purchase_invoices', invoiceData.id, invoiceData);
+      if (!await saveRecord('jilco_purchase_invoices', invoiceData.id, invoiceData)) throw new Error('purchase save failed');
       if (shouldStock) {
         for (const item of invoiceData.items) {
           const product = products.find(pr => pr.name === item.description);
@@ -202,6 +202,9 @@ export const PurchaseModule: React.FC<{ initialTab?: PurchaseTab; reportOnly?: b
   // Payments
   const handleSavePayment = async () => {
     if (!currentPayment.supplierId || !currentPayment.amount) return alert('بيانات ناقصة');
+    if (!(Number(currentPayment.amount) > 0)) return alert('مبلغ الدفعة يجب أن يكون أكبر من صفر');
+    if (currentPayment.invoiceId) { const inv = invoices.find(i => i.id === currentPayment.invoiceId);
+      if (inv && Number(currentPayment.amount) > (inv.grandTotal || 0) - (inv.paidAmount || 0) + 0.01 && !window.confirm('الدفعة أكبر من متبقي الفاتورة. متابعة؟')) return; }
 
     const paymentData: SupplierPayment = {
       ...currentPayment as SupplierPayment,

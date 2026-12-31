@@ -8,7 +8,7 @@ import { useAuth } from '../contexts/AuthContext.tsx';
 import { useData } from '../contexts/DataContext.tsx';
 import { useSales } from '../contexts/SalesContext.tsx';
 import { useMaintenance } from '../contexts/MaintenanceContext.tsx';
-import { getSalesInvoiceTotal } from '../lib/financialCalculations';
+import { adjustedInvoiceAmounts } from '../lib/taxNotes.mjs';
 import { amountInArabicWords } from '../lib/invoiceCalculations.mjs';
 import { VoucherPrint, VoucherSaveNotice, VoucherPage, VoucherTabs, VoucherStats, VoucherBadge, paymentMethodLabels, voucherInputClass, voucherLabelClass, voucherSectionClass, voucherSectionTitleClass, voucherBtnClass, voucherBtnPrimaryClass, voucherBtnNavyClass, voucherIconBtnClass, voucherThClass, voucherTdClass } from './VoucherPrint.tsx';
 
@@ -28,7 +28,7 @@ export const ReceiptModule: React.FC<{ initialView?: 'list' | 'editor' | 'statem
     const { config: companyConfig } = useData();
     const { currentUser } = useAuth();
     const {
-        receipts, customers, invoices, setReceipts,
+        receipts, customers, invoices, taxNotes, setReceipts,
         saveSalesRecord, deleteSalesRecord
     } = useSales();
     const { contracts, tickets } = useMaintenance();
@@ -120,7 +120,7 @@ export const ReceiptModule: React.FC<{ initialView?: 'list' | 'editor' | 'statem
         if (linkedInvoice) {
             const toHalalas = (amount: number) => Math.round(amount * 100);
             const priorReceiptAmount = previousReceipt?.invoiceId === linkedInvoice.number ? previousReceipt.amount : 0;
-            const remaining = Math.max(0, toHalalas(getSalesInvoiceTotal(linkedInvoice))
+            const remaining = Math.max(0, toHalalas(adjustedInvoiceAmounts(linkedInvoice, taxNotes || []).grandTotal)
                 - toHalalas(Number(linkedInvoice.paidAmount) || 0) + toHalalas(priorReceiptAmount));
             if (toHalalas(currentReceipt.amount) > remaining) return alert(`مبلغ السداد يتجاوز المتبقي على الفاتورة (${(remaining / 100).toLocaleString()} ريال)`);
         }
@@ -327,7 +327,7 @@ export const ReceiptModule: React.FC<{ initialView?: 'list' | 'editor' | 'statem
                                 {customers.map(c => <option key={c.id} value={c.id}>{c.fullName}</option>)}
                             </select>
                         </div>
-                        <div className="mt-3"><label className={voucherLabelClass}>ربط بالفاتورة (اختياري)</label><select title="الفاتورة المرتبطة" value={currentReceipt.invoiceId || ''} onChange={e => { const inv = invoices.find(i => i.number === e.target.value); setCurrentReceipt(prev => ({ ...prev, invoiceId: e.target.value || undefined, customerId: inv?.customerId, receivedFrom: inv?.customerName ?? prev.receivedFrom, forReason: e.target.value ? `سداد الفاتورة رقم ${e.target.value}` : prev.forReason })); }} className={voucherInputClass}><option value="">بدون ربط</option>{invoices.filter(i => i.number === currentReceipt.invoiceId || (i.status !== 'paid' && i.status !== 'cancelled')).map(i => <option key={i.number} value={i.number}>{i.number} — {i.customerName}</option>)}</select></div>
+                        <div className="mt-3"><label className={voucherLabelClass}>ربط بالفاتورة (اختياري)</label><select title="الفاتورة المرتبطة" value={currentReceipt.invoiceId || ''} onChange={e => { const inv = invoices.find(i => i.number === e.target.value); setCurrentReceipt(prev => ({ ...prev, invoiceId: e.target.value || undefined, customerId: inv?.customerId, receivedFrom: inv?.customerName ?? prev.receivedFrom, forReason: e.target.value ? `سداد الفاتورة رقم ${e.target.value}` : prev.forReason })); }} className={voucherInputClass}><option value="">بدون ربط</option>{invoices.filter(i => i.number === currentReceipt.invoiceId || (i.status !== 'cancelled' && adjustedInvoiceAmounts(i, taxNotes || []).amountDue > 0.005)).map(i => <option key={i.number} value={i.number}>{i.number} — {i.customerName} — متبقي {adjustedInvoiceAmounts(i, taxNotes || []).amountDue.toLocaleString()} ر.س</option>)}</select></div>
                     </section>
 
                     <section className={voucherSectionClass}>

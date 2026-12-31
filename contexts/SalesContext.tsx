@@ -7,10 +7,12 @@ interface SalesContextType {
     customers: any[];
     invoices: any[];
     receipts: any[];
+    taxNotes: any[];
     setQuotes: React.Dispatch<React.SetStateAction<any[]>>;
     setCustomers: React.Dispatch<React.SetStateAction<any[]>>;
     setInvoices: React.Dispatch<React.SetStateAction<any[]>>;
     setReceipts: React.Dispatch<React.SetStateAction<any[]>>;
+    setTaxNotes: React.Dispatch<React.SetStateAction<any[]>>;
     saveSalesRecord: (collection: string, id: string, data: any, previousCustomer?: { status: string; notes: unknown[] }) => Promise<boolean>;
     deleteSalesRecord: (collection: string, id: string) => Promise<boolean>;
     voidInvoiceRecord: (id: string, reason: string) => Promise<boolean>;
@@ -28,12 +30,14 @@ export const SalesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
     const [customers, setCustomers] = useState<any[]>([]);
     const [invoices, setInvoices] = useState<any[]>([]);
     const [receipts, setReceipts] = useState<any[]>([]);
+    const [taxNotes, setTaxNotes] = useState<any[]>([]);
 
     const modules = [
         { collection: 'jilco_quotes_archive', stateSetter: setQuotes },
         { collection: 'jilco_customers', stateSetter: setCustomers },
         { collection: 'jilco_invoices_archive', stateSetter: setInvoices },
-        { collection: 'jilco_receipts_archive', stateSetter: setReceipts }
+        { collection: 'jilco_receipts_archive', stateSetter: setReceipts },
+        { collection: 'jilco_tax_notes', stateSetter: setTaxNotes }
     ];
 
     // SupabaseAuthContext contains the verified cloud identity, unlike a local
@@ -54,8 +58,8 @@ export const SalesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
 
     return (
         <SalesContext.Provider value={{
-            quotes, customers, invoices, receipts,
-            setQuotes, setCustomers, setInvoices, setReceipts,
+            quotes, customers, invoices, receipts, taxNotes,
+            setQuotes, setCustomers, setInvoices, setReceipts, setTaxNotes,
             saveSalesRecord, deleteSalesRecord, voidInvoiceRecord, reserveInvoiceNumber, saveQuote, deleteQuote, syncStatus
         }}>
             {children}

@@ -53,11 +53,13 @@ interface SidebarProps {
     onPrint: () => void;
     onSave: () => void;
     isSaving?: boolean;
+    locked?: boolean;
+    canPrint?: boolean;
     itemError?: { index: number; message: string } | null;
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({
-    items, setItems, details, setDetails, techSpecs, setTechSpecs, config, setConfig, onPrint, onSave, isSaving, itemError
+    items, setItems, details, setDetails, techSpecs, setTechSpecs, config, setConfig, onPrint, onSave, isSaving, itemError, locked = false, canPrint = false
 }) => {
     const { currentUser } = useAuth();
     const [activeTab, setActiveTab] = useState<'details' | 'specs' | 'items' | 'features' | 'obligations' | 'handover' | 'terms' | 'gallery'>('details');
@@ -90,6 +92,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     const [newItemDetails, setNewItemDetails] = useState('');
     const [newItemPrice, setNewItemPrice] = useState(0);
     const [newItemQty, setNewItemQty] = useState(1);
+    const [newItemDiscount, setNewItemDiscount] = useState(0);
     const [priceIncludesTax, setPriceIncludesTax] = useState(false);
     const [isGenerating, setIsGenerating] = useState(false);
     const taxRateForPricing = Number.isFinite(details.taxRate) && details.taxRate >= 0 && details.taxRate <= 100 ? details.taxRate : 15;
@@ -127,14 +130,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
         if (priceIncludesTax) {
             finalUnitPrice = priceFromTaxInclusiveInput(newItemPrice, newItemQty, taxRateForPricing, items).unitPrice;
         }
-
+        const gross = roundMoney(finalUnitPrice * newItemQty);
+        const discount = roundMoney(Math.min(gross, Math.max(0, newItemDiscount || 0)));
         const item: QuoteItem = {
             id: editingItemId ?? crypto.randomUUID(),
             description: newItemDesc,
             details: newItemDetails,
             quantity: newItemQty,
             unitPrice: finalUnitPrice,
-            total: roundMoney(finalUnitPrice * newItemQty)
+            discount,
+            total: roundMoney(gross - discount)
         };
         setItems(previous => editingItemId ? previous.map(existing => existing.id === editingItemId ? item : existing) : [...previous, item]);
         resetItemForm();
@@ -146,6 +151,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         setNewItemDetails('');
         setNewItemPrice(0);
         setNewItemQty(1);
+        setNewItemDiscount(0);
         setPriceIncludesTax(false);
     };
 
@@ -166,6 +172,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 ...prev,
                 customerId: customer.id,
                 customerName: customer.fullName,
+                customerVatNumber: customer.vatNumber || '',
+                customerPhone: customer.phone || '',
                 customerAddress: customer.address || prev.customerAddress,
                 projectName: prev.projectName || (customer.companyName ? customer.companyName : '')
             }));
@@ -242,8 +250,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     <p className="text-[10px] opacity-60">نظام عروض الأسعار الذكي</p>
                 </div>
                 <div className="flex gap-2 items-center">
-                    <button onClick={onSave} disabled={isSaving} aria-busy={isSaving} className="bg-green-600 p-2.5 rounded-xl hover:bg-green-700 shadow-lg transition-all" title="حفظ العرض"><Save size={18} />{isSaving && <span role="status">جارٍ الحفظ</span>}</button>
-                    <button onClick={onPrint} className="bg-gold-500 p-2.5 rounded-xl hover:bg-gold-600 shadow-lg transition-all" title="تحميل PDF / طباعة"><Printer size={18} /></button>
+                    <button onClick={onSave} disabled={isSaving || locked} aria-busy={isSaving} className="bg-[#087474] p-2.5 rounded hover:bg-[#065f5f] shadow transition-all disabled:opacity-45" title={locked ? "العرض مقفل بعد الإرسال" : "حفظ العرض"}><Save size={18} />{isSaving && <span role="status">جارٍ الحفظ</span>}</button>
+                    <button onClick={onPrint} disabled={!canPrint} className="bg-[#1b2b5b] p-2.5 rounded hover:bg-[#142146] shadow transition-all disabled:opacity-45" title={canPrint ? "تحميل PDF / طباعة" : "احفظ العرض أولًا"}><Printer size={18} /></button>
                     <ShareButton
                         elementId="printable-area"
                         fileName={`عرض_سعر_${details.number || 'جديد'}`}
@@ -251,6 +259,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         recipientName={details.customerName || ''}
                         documentType="quote"
                         className="shrink-0"
+                        disabled={!canPrint}
+                        disabledTitle="احفظ العرض أولًا"
                     />
                 </div>
             </div>
@@ -267,14 +277,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 ))}
             </div>
 
-            <div className="p-6 space-y-6 overflow-y-auto flex-1 bg-gray-50/30">
+            <fieldset disabled={locked} className="p-6 space-y-6 overflow-y-auto flex-1 bg-gray-50/30 min-w-0">
                 {activeTab === 'details' && (
                     <div className="space-y-4 animate-fade-in">
                         <div className="flex items-center gap-2 text-jilco-900 font-bold mb-2"><User size={16} /> معلومات المشروع</div>
 
                         <div className="bg-blue-50 p-3 rounded-xl border border-blue-200">
                             <label className="text-[10px] font-black text-blue-800 mb-1 flex items-center gap-1">
-                                <Users size={12} /> استيراد بيانات عميل مسجل
+                                <Users size={12} /> عميل مسجل (إلزامي)
                             </label>
                             <select
                                 title="اختر عميلاً لاستيراد بياناته"
@@ -282,15 +292,21 @@ export const Sidebar: React.FC<SidebarProps> = ({
                                 className="w-full p-2 text-xs border border-gray-300 rounded-lg outline-none bg-white font-bold text-gray-900"
                                 value={details.customerId || ''}
                             >
-                                <option value="">-- بدون ربط بعميل مسجل --</option>
+                                <option value="">-- اختر عميلًا مسجلًا (إلزامي) --</option>
                                 {customers.map(c => (
                                     <option key={c.id} value={c.id}>{c.fullName} - {c.phone}</option>
                                 ))}
                             </select>
                         </div>
 
-                        <div><label className="block text-[10px] font-black text-gray-500 mb-1">رقم العرض</label><input type="text" title="رقم العرض" placeholder="Q-2024-001" value={details.number} onChange={e => setDetails({ ...details, number: e.target.value })} className="w-full p-2.5 border border-gray-300 rounded-lg font-mono text-sm bg-white text-gray-900 focus:border-jilco-500 outline-none" /></div>
-                        <div><label className="block text-[10px] font-black text-gray-500 mb-1">اسم العميل</label><input type="text" title="اسم العميل" placeholder="اسم العميل" value={details.customerName} onChange={e => setDetails({ ...details, customerName: e.target.value, customerId: customers.find(c => c.id === details.customerId)?.fullName === e.target.value ? details.customerId : undefined })} className="w-full p-2.5 border border-gray-300 rounded-lg text-sm bg-white text-gray-900 focus:border-jilco-500 outline-none" /></div>
+                        <div><label className="block text-[10px] font-black text-gray-500 mb-1">رقم العرض (يُحجز عند الحفظ)</label><input type="text" title="رقم العرض" readOnly value={details.number} className="w-full p-2.5 border border-gray-300 rounded font-mono text-sm bg-slate-100 text-gray-900 outline-none" /></div>
+                        <div className="grid grid-cols-3 gap-3">
+                            <div><label className="block text-[10px] font-black text-gray-500 mb-1">تاريخ العرض</label><input type="date" title="تاريخ العرض" value={details.date} onChange={e => { const days = details.validityDays || 15; const end = new Date(e.target.value + 'T00:00:00'); end.setDate(end.getDate() + days); setDetails({ ...details, date: e.target.value, expiryDate: end.toISOString().slice(0,10) }); }} className="w-full p-2.5 border border-gray-300 rounded text-sm bg-white text-gray-900" /></div>
+                            <div><label className="block text-[10px] font-black text-gray-500 mb-1">الصلاحية (يوم)</label><input type="number" min="1" title="مدة الصلاحية بالأيام" value={details.validityDays || 15} onChange={e => { const days = Math.max(1, Number(e.target.value) || 15); const end = new Date((details.date || new Date().toISOString().slice(0,10)) + 'T00:00:00'); end.setDate(end.getDate() + days); setDetails({ ...details, validityDays: days, validity: days + ' يوماً', expiryDate: end.toISOString().slice(0,10) }); }} className="w-full p-2.5 border border-gray-300 rounded text-center text-sm bg-white text-gray-900" /></div>
+                            <div><label className="block text-[10px] font-black text-gray-500 mb-1">تاريخ الانتهاء</label><input type="date" title="تاريخ انتهاء الصلاحية" readOnly value={details.expiryDate || ''} className="w-full p-2.5 border border-gray-300 rounded text-sm bg-slate-100 text-gray-900" /></div>
+                        </div>
+                        <p className="text-[11px] font-bold text-slate-500">الضريبة ثابتة 15% · الإصدار {details.version || 1} · الأسعار قبل الضريبة ثم الخصم ثم الضريبة ثم الإجمالي شاملًا</p>
+                        <div><label className="block text-[10px] font-black text-gray-500 mb-1">اسم العميل</label><input type="text" title="اسم العميل" placeholder="اسم العميل" value={details.customerName} readOnly={Boolean(details.customerId)} onChange={e => setDetails({ ...details, customerName: e.target.value })} className="w-full p-2.5 border border-gray-300 rounded-lg text-sm bg-white text-gray-900 focus:border-jilco-500 outline-none" /></div>
                         <div><label className="block text-[10px] font-black text-gray-500 mb-1">الموقع/المشروع</label><input type="text" title="اسم المشروع أو الموقع" placeholder="موقع المشروع" value={details.projectName} onChange={e => setDetails({ ...details, projectName: e.target.value })} className="w-full p-2.5 border border-gray-300 rounded-lg text-sm bg-white text-gray-900 focus:border-jilco-500 outline-none" /></div>
 
                         <div className="grid grid-cols-2 gap-4 pt-4 border-t border-gray-200">
@@ -375,6 +391,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
                                         <input title="الكمية" type="number" min="1" step="1" value={newItemQty} onChange={e => setNewItemQty(parseFloat(e.target.value) || 1)} className="w-full p-3 border border-gray-300 rounded-xl text-center font-black bg-white text-gray-900 focus:border-jilco-500 outline-none" />
                                     </div>
                                 </div>
+                                <div>
+                                    <label className="text-[10px] font-black text-gray-500 mb-1 block">خصم البند (ر.س قبل الضريبة)</label>
+                                    <input title="خصم البند" type="number" min="0" step="0.01" value={newItemDiscount} onChange={e => setNewItemDiscount(parseFloat(e.target.value) || 0)} className="w-full p-3 border border-gray-300 rounded font-mono font-black text-red-700 bg-white focus:border-jilco-500 outline-none" />
+                                </div>
                                 <button title="إدراج البند" onClick={handleAddItem} className="w-full bg-jilco-600 text-white py-3 rounded-xl font-black text-sm hover:bg-jilco-700 transition-all shadow-lg">{editingItemId ? 'تحديث البند' : '+ إدراج البند'}</button>
                                 {editingItemId && <button type="button" onClick={resetItemForm}>إلغاء تعديل البند</button>}
                             </div>
@@ -386,7 +406,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                                     <div className="flex-1">
                                         <p className="font-black text-sm text-gray-900">البند {index + 1} — {item.description}</p>
                                         {itemError?.index === index && <p role="alert" className="text-sm text-red-700 font-bold">{itemError.message}</p>}
-                                        <p className="text-xs font-mono text-jilco-600 font-bold">{formatMoney(item.total)} SAR</p>
+                                        <p className="text-xs font-mono text-jilco-600 font-bold">{formatMoney(item.total)} SAR{(item.discount || 0) > 0 ? ` · خصم ${formatMoney(item.discount || 0)}` : ''}</p>
                                     </div>
                                     <button type="button" onClick={() => {
                                         setEditingItemId(item.id);
@@ -394,12 +414,21 @@ export const Sidebar: React.FC<SidebarProps> = ({
                                         setNewItemDetails(item.details ?? '');
                                         setNewItemPrice(item.unitPrice);
                                         setNewItemQty(item.quantity);
+                                        setNewItemDiscount(item.discount || 0);
                                         setPriceIncludesTax(false);
                                     }} className="p-2 text-jilco-700">تعديل</button>
                                     <button title="حذف البند" onClick={() => setItems(items.filter(i => i.id !== item.id))} className="text-red-300 hover:text-red-600 p-2"><Trash2 size={18} /></button>
                                 </div>
                             ))}
                         </div>
+                        {items.length > 0 && (() => { const gross = roundMoney(items.reduce((sum, i) => sum + i.quantity * i.unitPrice, 0)); const disc = roundMoney(items.reduce((sum, i) => sum + (i.discount || 0), 0)); const sub = roundMoney(gross - disc); const tax = roundMoney(sub * 0.15); return (
+                            <div className="rounded-md border border-slate-300 bg-white p-3 text-[13px] font-bold space-y-1">
+                                <div className="flex justify-between"><span>قبل الخصم</span><span>{formatMoney(gross)}</span></div>
+                                <div className="flex justify-between text-red-700"><span>الخصم</span><span>-{formatMoney(disc)}</span></div>
+                                <div className="flex justify-between"><span>قبل الضريبة</span><span>{formatMoney(sub)}</span></div>
+                                <div className="flex justify-between"><span>ضريبة 15%</span><span>{formatMoney(tax)}</span></div>
+                                <div className="flex justify-between border-t pt-1 text-base font-black text-[#087474]"><span>الإجمالي شاملًا</span><span>{formatMoney(roundMoney(sub + tax))} ر.س</span></div>
+                            </div> ); })()}
                     </div>
                 )}
 
@@ -581,7 +610,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         </div>
                     </div>
                 )}
-            </div>
+            </fieldset>
         </div>
     );
 };

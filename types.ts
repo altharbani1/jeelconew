@@ -13,6 +13,23 @@ export interface QuoteItem {
 export interface PaymentTerm {
   name: string;
   percentage: number;
+  status?: 'upcoming' | 'due' | 'claimed' | 'paid';
+}
+
+export type ContractStatus = 'draft' | 'approved' | 'active' | 'ended' | 'cancelled';
+
+export interface ContractAmendment {
+  id: string;
+  number: string;
+  date: string;
+  reason: string;
+  status: 'draft' | 'approved' | 'cancelled';
+  previousTotalValue?: number;
+  newTotalValue?: number;
+  changes?: string[];
+  approvedAt?: string;
+  snapshot?: Record<string, any>;
+  specsSnapshot?: Record<string, any>;
 }
 
 export interface QuoteDetails {
@@ -21,6 +38,18 @@ export interface QuoteDetails {
   customerName: string;
   customerId?: string;
   status?: 'draft' | 'sent' | 'accepted' | 'rejected';
+  customerVatNumber?: string;
+  customerPhone?: string;
+  validityDays?: number;
+  expiryDate?: string;
+  version?: number;
+  parentQuoteId?: string;
+  history?: { action: string; at: string }[];
+  sentAt?: string;
+  acceptedAt?: string;
+  rejectedAt?: string;
+  convertedInvoiceNumber?: string;
+  convertedContractNumber?: string;
   customerAddress: string;
   projectName: string;
   validity: string;
@@ -120,6 +149,7 @@ export interface InvoiceData {
   supplyDate?: string;
   poRef?: string;
   quoteRef?: string;
+  quoteId?: string;
   notes?: string;
   customerAddress?: string;
   customerPhone?: string;
@@ -127,14 +157,56 @@ export interface InvoiceData {
   qrText?: string;
 }
 
+export interface TaxNoteData {
+  id: string;
+  number?: string;
+  kind: 'credit' | 'debit';
+  status: 'draft' | 'issued';
+  date: string;
+  originalInvoiceNumber: string;
+  customerId?: string;
+  customerName: string;
+  customerVatNumber?: string;
+  customerAddress?: string;
+  customerPhone?: string;
+  invoiceType?: 'standard' | 'simplified';
+  reason: string;
+  reasonDetails?: string;
+  items: QuoteItem[];
+  discountAmount?: number;
+  isTaxInclusive?: boolean;
+  subtotal?: number;
+  taxAmount?: number;
+  grandTotal?: number;
+  issuedAt?: string;
+  qrText?: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
 export interface ContractData {
+  id?: string;
   number: string;
   date: string;
+  status?: ContractStatus;
+  contractType?: string;
+  quoteNumber?: string;
+  quoteId?: string;
   firstPartyName: string;
   secondPartyName: string;
   secondPartyId: string;
+  customerId?: string;
+  secondPartyRepresentative?: string;
+  secondPartyNationalId?: string;
   location: string;
+  valueBeforeTax?: number;
+  taxAmount?: number;
   totalValue: number;
+  expectedDeliveryDate?: string;
+  approvedAt?: string;
+  cancelledReason?: string;
+  internalNotes?: string;
+  amendments?: ContractAmendment[];
   elevatorType: string;
   stops: number;
   elevatorCount: number; // Added field for elevator quantity
@@ -158,6 +230,8 @@ export interface FinancialClaim {
   customerName: string;
   projectName: string;
   claimAmount: number;
+  contractId?: string;
+  contractNumber?: string;
   description: string; // وصف الدفعة (مثال: الدفعة الثانية - توريد المواد)
   notes?: string;
   status: 'pending' | 'paid' | 'cancelled';

@@ -28,6 +28,9 @@
 
     /* Keep the quote preview at the same A4 width used by browser printing.
        Otherwise text wraps differently and PDF export shrinks the whole page. */
+    .quote-print-document { counter-reset: quotePage; }
+    .quote-print-document .a4-page { counter-increment: quotePage; }
+    .quote-print-document .a4-page::after { content: "صفحة " counter(quotePage); position: absolute; bottom: 8px; left: 14px; font-family: 'Tajawal', sans-serif; font-size: 10px; font-weight: 700; color: #64748b; z-index: 30; }
     .quote-print-document {
       width: 210mm;
       max-width: none;
@@ -342,6 +345,54 @@
       body #root .jf-customer-statement dl dd { padding-block: 4px !important; }
       body #root .jf-customer-statement .jf-statement-totals { margin-top: 3mm !important; }
       body #root .jf-customer-statement .jf-statement-signatures { margin-top: 8mm !important; }
+      /* Tax invoices and credit/debit notes share the safe named A4 page.
+         The document sits below the editor on screen; anchor it to page one,
+         repeat only the items header, and keep totals/signatures together. */
+      body:has(.jf-tax-document) #root *:not(:has(.jf-tax-document)):not(.jf-tax-document):not(.jf-tax-document *) {
+        display: none !important;
+      }
+      body #root .jf-tax-document table {
+        table-layout: fixed !important;
+        font-size: 10px !important;
+      }
+      body #root .jf-tax-document th,
+      body #root .jf-tax-document td {
+        white-space: normal !important;
+        overflow-wrap: anywhere !important;
+        word-break: break-word !important;
+      }
+      body #root .jf-tax-document { font-size: 11px !important; }
+      body #root .jf-tax-document dl dt,
+      body #root .jf-tax-document dl dd { padding-block: 2.5px !important; }
+      body #root .jf-tax-document h2 { font-size: 20px !important; margin-block: 4px 0 !important; }
+      body #root .jf-tax-document table td { padding-block: 3px !important; }
+      body #root .jf-tax-document img[alt="رمز QR الضريبي"] { width: 104px !important; height: 104px !important; }
+      /* Contracts: three A4 sheets (contract, specs, legal annex) on the
+         safe named page; anchor to page one and break between sheets. */
+      body:has(.jf-contract-document) #root *:not(:has(.jf-contract-document)):not(.jf-contract-document):not(.jf-contract-document *) {
+        display: none !important;
+      }
+      body #root .jf-contract-document { font-size: 10.5px !important; }
+      body #root .jf-contract-document p { line-height: 1.6 !important; margin-block: 2px !important; }
+      body #root .jf-contract-document dl dt,
+      body #root .jf-contract-document dl dd { padding-block: 2.5px !important; }
+      body #root .jf-contract-document table td { padding-block: 3px !important; }
+      body #root .jf-contract-page {
+        min-height: 256mm !important;
+        break-after: page !important;
+        page-break-after: always !important;
+        break-inside: auto !important;
+      }
+      body #root .jf-contract-page:last-of-type {
+        break-after: avoid !important;
+        page-break-after: avoid !important;
+      }
+      body #root .jf-contract-document table { table-layout: fixed !important; font-size: 10.5px !important; }
+      body #root .jf-contract-document th,
+      body #root .jf-contract-document td {
+        white-space: normal !important;
+        overflow-wrap: anywhere !important;
+      }
       /* Draft mark must survive printing (Ctrl+P included). */
       body #root .jf-draft-banner {
         display: block !important;

@@ -1,23 +1,22 @@
-
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { Sidebar } from './Sidebar.tsx';
 import { ShareButton } from './ShareButton.tsx';
 import { QuotePreview } from './QuotePreview.tsx';
 import { QuoteItem, QuoteDetails, CompanyConfig, TechnicalSpecs } from '../types.ts';
-import { ArrowLeft, Plus, Search, Trash2, Edit, Copy, Calculator, Printer, Save, Download } from 'lucide-react';
+import { ArrowRight, Plus, Search, Trash2, Edit, Printer, Send, CheckCircle2, XCircle, Copy, FileSignature, ReceiptText, Download } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext.tsx';
 import { useSales } from '../contexts/SalesContext.tsx';
+import { useProject } from '../contexts/ProjectContext.tsx';
 import { useData } from '../contexts/DataContext.tsx';
 import { loggerService } from '../services/loggerService.ts';
 import { openPdfForPrinting } from '../lib/pdfShareService.ts';
+import { voucherBtnClass, voucherBtnNavyClass, voucherBtnPrimaryClass, voucherFontStyle, voucherIconBtnClass, voucherInputClass, voucherTdClass, voucherThClass, VoucherBadge } from './VoucherPrint.tsx';
+import { QUOTE_STATUS_LABELS, appendQuoteHistory, canConvertQuote, effectiveQuoteStatus, isQuoteLocked, nextQuoteNumber, normalizeQuoteDetails, normalizeQuoteItems, quoteAmounts, quoteConversionState, quoteExpiryDate, quoteVersionNumber } from '../lib/quotes.mjs';
+import { contractAmountsFromBeforeTax, nextContractNumber } from '../lib/contracts.mjs';
 
-interface SavedQuote {
-    id: string;
-    details: QuoteDetails;
-    items: QuoteItem[];
-    techSpecs: TechnicalSpecs;
-    lastModified: string;
-}
+interface SavedQuote { id: string; details: QuoteDetails; items: QuoteItem[]; techSpecs: TechnicalSpecs; lastModified: string; }
+const money = (v:number)=>v.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
+const EMPTY_SPECS: TechnicalSpecs = { elevatorType:'',capacity:'',speed:'',stops:'',driveType:'',controlSystem:'',powerSupply:'',cabin:'',doors:'',externalDoors:'',machineRoom:'',rails:'',ropes:'',safety:'',emergency:'' };
 
 const DEFAULT_TERMS = `1. مدة صلاحية هذا العرض وفق المدة الموضحة في بيانات العرض.
 2. الضمان:
@@ -98,321 +97,307 @@ const localDateString = (date = new Date()) => {
     return `${year}-${month}-${day}`;
 };
 
+
 export const QuoteModule: React.FC = () => {
     const { currentUser } = useAuth();
-    const { quotes, saveQuote, deleteQuote } = useSales();
+    const { quotes, customers, invoices, saveQuote, deleteQuote, saveSalesRecord, reserveInvoiceNumber } = useSales();
+    const { contracts, saveProjectRecord } = useProject();
     const { config: globalConfig } = useData();
-    const [viewMode, setViewMode] = useState<'list' | 'editor' | 'preview'>('list');
+    const [viewMode, setViewMode] = useState<'list'|'editor'|'preview'>('list');
     const [searchTerm, setSearchTerm] = useState('');
+    const [statusFilter, setStatusFilter] = useState('all');
+    const [customerFilter, setCustomerFilter] = useState('');
+    const [dateFrom, setDateFrom] = useState(''); const [dateTo, setDateTo] = useState('');
     const [archivePage, setArchivePage] = useState(1);
-    const [currentQuoteId, setCurrentQuoteId] = useState<string | null>(null);
+    const [currentQuoteId, setCurrentQuoteId] = useState<string|null>(null);
     const [items, setItems] = useState<QuoteItem[]>([]);
-    const saveInProgress = useRef(false);
-    const draftId = useRef<string | null>(null);
+    const [snapshot, setSnapshot] = useState('');
+    const [migrated, setMigrated] = useState(()=>localStorage.getItem('jilco_quotes_migrated')==='1');
+    const saveInProgress = useRef(false); const converting = useRef(false); const draftId = useRef<string|null>(null);
     const [isSaving, setIsSaving] = useState(false);
-    const [itemError, setItemError] = useState<{ index: number; message: string } | null>(null);
-    const [details, setDetails] = useState<QuoteDetails>({
-        number: '', date: '', customerName: '', customerAddress: '', projectName: '', validity: '', taxRate: 15, warrantyInstallation: '2', warrantyMotor: '5',
-        paymentTerms: [],
-        termsAndConditions: DEFAULT_TERMS,
-        features: DEFAULT_FEATURES,
-        handoverAndWarranty: DEFAULT_HANDOVER,
-        firstPartyObligations: DEFAULT_FIRST_PARTY,
-        secondPartyObligations: DEFAULT_SECOND_PARTY,
-        worksDuration: DEFAULT_DURATION
-    });
-    const [techSpecs, setTechSpecs] = useState<TechnicalSpecs>({
-        elevatorType: '', capacity: '', speed: '', stops: '', driveType: '', controlSystem: '', powerSupply: '', cabin: '', doors: '', externalDoors: '', machineRoom: '', rails: '', ropes: '', safety: '', emergency: ''
-    });
-    const [config, setConfig] = useState<CompanyConfig>({
-        logo: null, stamp: null, headerTitle: 'جيلكو للمصاعد', headerSubtitle: 'JILCO ELEVATORS', taxNumber: '311834758800003', footerText: '', contactPhone: '', contactEmail: '', bankAccounts: []
-    });
+    const [itemError, setItemError] = useState<{index:number;message:string}|null>(null);
+    const [details, setDetails] = useState<QuoteDetails>({ number:'',date:'',customerName:'',customerAddress:'',projectName:'',validity:'15 يوماً',validityDays:15,taxRate:15,status:'draft',version:1,history:[],warrantyInstallation:'2',warrantyMotor:'5',paymentTerms:[],termsAndConditions:DEFAULT_TERMS,features:DEFAULT_FEATURES,handoverAndWarranty:DEFAULT_HANDOVER,firstPartyObligations:DEFAULT_FIRST_PARTY,secondPartyObligations:DEFAULT_SECOND_PARTY,worksDuration:DEFAULT_DURATION });
+    const [techSpecs, setTechSpecs] = useState<TechnicalSpecs>(EMPTY_SPECS);
+    const [config, setConfig] = useState<CompanyConfig>({ logo:null,stamp:null,headerTitle:'جيلكو للمصاعد',headerSubtitle:'JEELCO ELEVATORS',taxNumber:'311834758800003',commercialRegistration:'1010925780',footerText:'',contactPhone:'',contactEmail:'',bankAccounts:[] });
+    useEffect(()=>{ if(globalConfig && Object.keys(globalConfig).length) setConfig(globalConfig); },[globalConfig]);
 
-    useEffect(() => {
-        if (globalConfig && Object.keys(globalConfig).length > 0) {
-            setConfig(globalConfig);
+    const normalizedQuotes: SavedQuote[] = useMemo(()=>quotes.map((q:any)=>({ ...q, details: (normalizeQuoteDetails as any)(q.details||{}), items: (normalizeQuoteItems as any)(q.items||[]), techSpecs: q.techSpecs||EMPTY_SPECS })),[quotes]);
+    const dirty = snapshot !== '' && JSON.stringify({details,items,techSpecs}) !== snapshot;
+    const locked = isQuoteLocked(details);
+    const canPrint = Boolean(currentQuoteId) && !dirty;
+
+    const openEditor = (quote: SavedQuote|null) => {
+        setItemError(null);
+        if (!quote) {
+            draftId.current=null; setCurrentQuoteId(null); setItems([]); setTechSpecs(EMPTY_SPECS);
+            const d = (normalizeQuoteDetails as any)({ number: nextQuoteNumber(normalizedQuotes), date: localDateString(), customerName:'',customerAddress:'',projectName:'',validityDays:15,status:'draft',version:1,history:[],warrantyInstallation:'2',warrantyMotor:'5',
+                paymentTerms:[{name:'الدفعة الأولى (عند توقيع العقد)',percentage:40},{name:'الدفعة الثانية (عند تركيب السكك والأبواب)',percentage:30},{name:'الدفعة الثالثة (قبل تركيب الكهرباء والمحرك)',percentage:20},{name:'الدفعة الرابعة (عند التسليم والتشغيل)',percentage:10}],
+                termsAndConditions:DEFAULT_TERMS,features:DEFAULT_FEATURES,handoverAndWarranty:DEFAULT_HANDOVER,firstPartyObligations:DEFAULT_FIRST_PARTY,secondPartyObligations:DEFAULT_SECOND_PARTY,worksDuration:DEFAULT_DURATION });
+            setDetails(d); setSnapshot(JSON.stringify({details:d,items:[],techSpecs:EMPTY_SPECS}));
+        } else {
+            setCurrentQuoteId(quote.id); setItems(quote.items);
+            const d = (normalizeQuoteDetails as any)({ ...quote.details, termsAndConditions: quote.details.termsAndConditions??'', features: quote.details.features??[], handoverAndWarranty: quote.details.handoverAndWarranty??'', firstPartyObligations: quote.details.firstPartyObligations??'', secondPartyObligations: quote.details.secondPartyObligations??'', worksDuration: quote.details.worksDuration??'', paymentTerms: Array.isArray(quote.details.paymentTerms)?quote.details.paymentTerms:[] });
+            const specs = quote.techSpecs || EMPTY_SPECS;
+            setDetails(d); setTechSpecs(specs); setSnapshot(JSON.stringify({details:d,items:quote.items,techSpecs:specs}));
         }
-    }, [globalConfig]);
-
-    const handleCreateNew = () => {
-        draftId.current = null;
-        setItemError(null);
-        setItems([]);
-        setTechSpecs({ elevatorType: '', capacity: '', speed: '', stops: '', driveType: '', controlSystem: '', powerSupply: '', cabin: '', doors: '', externalDoors: '', machineRoom: '', rails: '', ropes: '', safety: '', emergency: '' });
-        const currentYear = new Date().getFullYear();
-        const quoteNumberPattern = new RegExp(`^Q-${currentYear}-(\\d+)$`);
-        const nextQuoteSequence = quotes.reduce((max, quote) => {
-            const match = String(quote.details?.number || '').match(quoteNumberPattern);
-            return match ? Math.max(max, Number(match[1]) || 0) : max;
-        }, 0) + 1;
-        setDetails({
-            number: `Q-${currentYear}-${String(nextQuoteSequence).padStart(3, '0')}`,
-            date: localDateString(),
-            customerName: '',
-            customerAddress: '',
-            projectName: '',
-            validity: '15 يوماً',
-            taxRate: 15,
-            warrantyInstallation: '2',
-            warrantyMotor: '5',
-            paymentTerms: [
-                { name: 'الدفعة الأولى (عند توقيع العقد)', percentage: 40 },
-                { name: 'الدفعة الثانية (عند تركيب السكك والأبواب)', percentage: 30 },
-                { name: 'الدفعة الثالثة (قبل تركيب الكهرباء والمحرك)', percentage: 20 },
-                { name: 'الدفعة الرابعة (عند التسليم والتشغيل)', percentage: 10 }
-            ],
-            termsAndConditions: DEFAULT_TERMS,
-            features: DEFAULT_FEATURES,
-            handoverAndWarranty: DEFAULT_HANDOVER,
-            firstPartyObligations: DEFAULT_FIRST_PARTY,
-            secondPartyObligations: DEFAULT_SECOND_PARTY,
-            worksDuration: DEFAULT_DURATION
-        });
-        setCurrentQuoteId(null);
         setViewMode('editor');
     };
 
-    const handleEdit = (quote: SavedQuote) => {
-        setCurrentQuoteId(quote.id);
-        setItemError(null);
-        setItems(Array.isArray(quote.items) ? quote.items : []);
-        setDetails({
-            ...quote.details,
-            termsAndConditions: quote.details.termsAndConditions ?? '',
-            features: quote.details.features ?? [],
-            handoverAndWarranty: quote.details.handoverAndWarranty ?? '',
-            firstPartyObligations: quote.details.firstPartyObligations ?? '',
-            secondPartyObligations: quote.details.secondPartyObligations ?? '',
-            worksDuration: quote.details.worksDuration ?? '',
-            paymentTerms: Array.isArray(quote.details.paymentTerms) ? quote.details.paymentTerms : []
-        });
-        setTechSpecs(quote.techSpecs || {
-            elevatorType: '', capacity: '', speed: '', stops: '', driveType: '', controlSystem: '', powerSupply: '', cabin: '', doors: '', externalDoors: '', machineRoom: '', rails: '', ropes: '', safety: '', emergency: ''
-        });
-        setViewMode('editor');
+    const validate = (d: QuoteDetails, list: QuoteItem[]) => {
+        if (!d.customerId) return 'اختر عميلًا مسجلًا قبل الحفظ.';
+        if (!d.date) return 'أدخل تاريخ العرض.';
+        if (!(Number(d.validityDays)>0)) return 'أدخل مدة صلاحية بالأيام أكبر من صفر.';
+        if (!list.length) return 'أضف بندًا واحدًا على الأقل.';
+        const bad = list.findIndex(item=>!item.description?.trim()||!Number.isInteger(item.quantity)||item.quantity<=0||!(item.unitPrice>=0)||(item.discount||0)<0||(item.discount||0)>item.quantity*item.unitPrice+0.01);
+        if (bad>=0) { setItemError({index:bad,message:'راجع وصف البند والكمية والسعر والخصم.'}); return 'راجع بنود العرض.'; }
+        const terms = d.paymentTerms||[];
+        if (!terms.length || terms.some(t=>!t.name?.trim()||!(t.percentage>0)) || Math.abs(terms.reduce((s,t)=>s+t.percentage,0)-100)>0.001)
+            return 'راجع جدول الدفعات؛ مجموع النسب يجب أن يساوي 100%.';
+        return '';
     };
 
-    const handleSaveCurrentQuote = async () => {
+    const persist = async (d: QuoteDetails, list: QuoteItem[], specs: TechnicalSpecs, id?: string) => {
+        const quoteId = id || currentQuoteId || (draftId.current ??= crypto.randomUUID());
+        const normalized = (normalizeQuoteDetails as any)({ ...d, expiryDate: quoteExpiryDate(d.date, d.validityDays||15), taxRate: 15 });
+        const obj: SavedQuote = { id: quoteId, details: normalized, items: (normalizeQuoteItems as any)(list), techSpecs: specs, lastModified: localDateString() };
+        const saved = await saveQuote(quoteId, obj);
+        if (!saved) return null;
+        return obj;
+    };
+
+    const handleSave = async () => {
         if (saveInProgress.current) return;
-        const quoteNumber = details.number.trim();
-        if (!quoteNumber) {
-            alert('أدخل رقم عرض السعر قبل الحفظ.');
-            return;
+        if (locked) { alert('العرض مقفل بعد الإرسال؛ أنشئ إصدارًا جديدًا للتعديل.'); return; }
+        const error = validate(details, items); if (error) { alert(error); return; }
+        // Safe numbering: reserve at first save from the highest existing
+        // number and retry on collision instead of trusting the draft label.
+        let number = details.number;
+        for (let attempt=0; attempt<5; attempt++) {
+            if (!currentQuoteId) number = attempt===0 && !normalizedQuotes.some(q=>q.details.number===number) ? number : nextQuoteNumber([...normalizedQuotes, ...Array.from({length:attempt},(_,i)=>({details:{number:`Q-${new Date().getFullYear()}-${9000+i}`}}))]);
+            saveInProgress.current=true; setIsSaving(true);
+            try {
+                const obj = await persist({ ...details, number }, items, techSpecs);
+                if (obj) {
+                    setCurrentQuoteId(obj.id); setDetails(obj.details); setItems(obj.items);
+                    setSnapshot(JSON.stringify({details:obj.details,items:obj.items,techSpecs}));
+                    loggerService.addLog(currentUser, currentQuoteId?'تعديل عرض سعر':'إنشاء عرض سعر', `رقم العرض: ${obj.details.number}`, 'عروض الأسعار');
+                    alert('تم حفظ العرض بنجاح.');
+                    return;
+                }
+            } finally { saveInProgress.current=false; setIsSaving(false); }
+            if (currentQuoteId) break;
         }
-        if (!details.customerName.trim()) {
-            alert('أدخل اسم العميل قبل الحفظ.');
-            return;
-        }
-        if (items.length === 0) {
-            alert('أضف بنداً واحداً على الأقل قبل حفظ العرض.');
-            return;
-        }
-        const invalidItemIndex = items.findIndex(item => !item.description?.trim()
-            || !Number.isInteger(item.quantity) || item.quantity <= 0
-            || !Number.isFinite(item.unitPrice) || item.unitPrice < 0
-            || !Number.isFinite(item.total) || item.total < 0
-            || Math.abs(item.total - item.quantity * item.unitPrice) > 0.01);
-        if (invalidItemIndex >= 0) {
-            const item = items[invalidItemIndex];
-            const message = !item.description?.trim() ? 'أدخل وصف البند.'
-                : !Number.isInteger(item.quantity) || item.quantity <= 0 ? 'أدخل كمية صحيحة أكبر من صفر.'
-                : !Number.isFinite(item.unitPrice) || item.unitPrice < 0 ? 'أدخل سعراً صحيحاً غير سالب.'
-                : 'راجع إجمالي البند والسعر والكمية.';
-            setItemError({ index: invalidItemIndex, message });
-            return;
-        }
-        setItemError(null);
-        if (!Number.isFinite(details.taxRate) || details.taxRate < 0 || details.taxRate > 100) {
-            alert('أدخل نسبة ضريبة صحيحة بين 0 و100%.');
-            return;
-        }
-        const paymentTerms = Array.isArray(details.paymentTerms) ? details.paymentTerms : [];
-        const paymentTotal = paymentTerms.reduce((sum, term) => sum + (Number.isFinite(term.percentage) ? term.percentage : Number.NaN), 0);
-        if (paymentTerms.length === 0
-            || paymentTerms.some(term => !term.name?.trim() || !Number.isFinite(term.percentage) || term.percentage < 0 || term.percentage > 100)
-            || !Number.isFinite(paymentTotal)
-            || Math.abs(paymentTotal - 100) > 0.001) {
-            alert('راجع جدول الدفعات؛ يجب أن تكون النسب صحيحة ومجموعها 100%.');
-            return;
-        }
-        if (quotes.some(quote => quote.id !== currentQuoteId && quote.details?.number?.trim() === quoteNumber)) {
-            alert('رقم عرض السعر مستخدم بالفعل. اختر رقماً آخر.');
-            return;
-        }
+        alert('تعذر تأكيد حفظ العرض. تعديلاتك باقية في المحرر؛ تحقق من الاتصال ثم أعد الحفظ.');
+    };
 
-        const quoteId = currentQuoteId || (draftId.current ??= crypto.randomUUID());
-        const quoteObj: SavedQuote = {
-            id: quoteId,
-            details: { ...details, number: quoteNumber },
-            items,
-            techSpecs,
-            lastModified: localDateString()
-        };
+    const transition = async (quote: SavedQuote, status: 'sent'|'accepted'|'rejected') => {
+        if (status === 'sent') { const error = validate(quote.details, quote.items); if (error) { alert(error); return; } }
+        const label = QUOTE_STATUS_LABELS[status];
+        if (!window.confirm(`تغيير حالة العرض ${quote.details.number} إلى «${label}»؟ ${status==='sent'?'سيُقفل العرض عن التعديل.':''}`)) return;
+        const now = new Date().toISOString();
+        const d = (normalizeQuoteDetails as any)({ ...quote.details, status,
+            sentAt: status==='sent'?now:quote.details.sentAt,
+            acceptedAt: status==='accepted'?now:quote.details.acceptedAt,
+            rejectedAt: status==='rejected'?now:quote.details.rejectedAt,
+            history: appendQuoteHistory(quote.details, label, now) });
+        const obj = await persist(d, quote.items, quote.techSpecs, quote.id);
+        if (!obj) { alert('تعذر حفظ تغيير الحالة.'); return; }
+        if (currentQuoteId===quote.id) { setDetails(obj.details); setSnapshot(JSON.stringify({details:obj.details,items:obj.items,techSpecs:quote.techSpecs})); }
+        loggerService.addLog(currentUser, `حالة عرض سعر: ${label}`, `رقم العرض: ${quote.details.number}`, 'عروض الأسعار');
+    };
 
-        saveInProgress.current = true;
-        setIsSaving(true);
+    const newVersion = async (quote: SavedQuote) => {
+        const version = (quote.details.version||1)+1;
+        const now = new Date().toISOString();
+        const d = (normalizeQuoteDetails as any)({ ...quote.details, number: quoteVersionNumber(quote.details.number, version), version,
+            parentQuoteId: quote.id, status:'draft', date: localDateString(), expiryDate: undefined,
+            sentAt: undefined, acceptedAt: undefined, rejectedAt: undefined,
+            convertedInvoiceNumber: undefined, convertedContractNumber: undefined,
+            history: appendQuoteHistory(quote.details, `إصدار ${version}`, now) });
+        const id = crypto.randomUUID();
+        const obj = await persist(d, quote.items, quote.techSpecs, id);
+        if (!obj) { alert('تعذر إنشاء الإصدار الجديد.'); return; }
+        openEditor(obj);
+    };
+
+    const convertToInvoice = async (quote: SavedQuote) => {
+        if (converting.current) return; converting.current = true;
+        try { await convertToInvoiceInner(quote); } finally { converting.current = false; }
+    };
+    const convertToInvoiceInner = async (quote: SavedQuote) => {
+        const check = canConvertQuote(quote.details); if (!check.ok) { alert(check.reason); return; }
+        const state = quoteConversionState(quote.details, invoices, contracts, quote.id);
+        if (state.invoiceNumber) { alert(`حُوّل العرض مسبقًا إلى فاتورة ${state.invoiceNumber}.`); return; }
+        if (!window.confirm(`تحويل العرض ${quote.details.number} إلى فاتورة ضريبية؟`)) return;
         try {
-            const saved = await saveQuote(quoteId, quoteObj);
-            if (!saved) throw new Error('Quote save was not confirmed');
-            setCurrentQuoteId(quoteId);
-            loggerService.addLog(currentUser, currentQuoteId ? 'تعديل عرض سعر' : 'إنشاء عرض سعر', `رقم العرض: ${quoteObj.details.number}`, 'عروض الأسعار');
-            alert('تم حفظ العرض بنجاح عبر السحابة!');
-        } catch {
-            alert('تعذر تأكيد حفظ العرض. ما زالت تعديلاتك في المحرر؛ تحقق من الاتصال ثم أعد الحفظ.');
-        } finally {
-            saveInProgress.current = false;
-            setIsSaving(false);
-        }
+            const number = await reserveInvoiceNumber(new Date().getFullYear());
+            const amounts = quoteAmounts(quote.items);
+            const issuedAt = new Date().toISOString();
+            const invoice = { number, date: localDateString(), dueDate: quoteExpiryDate(localDateString(),15), supplyDate: localDateString(),
+                customerId: quote.details.customerId, customerName: quote.details.customerName,
+                customerVatNumber: quote.details.customerVatNumber||'', customerAddress: quote.details.customerAddress||'', customerPhone: quote.details.customerPhone||'',
+                items: quote.items, status:'pending', discountAmount:0, isTaxInclusive:false, type:'standard',
+                quoteRef: quote.details.number, quoteId: quote.id, subtotal: amounts.subtotal, taxAmount: amounts.taxAmount, grandTotal: amounts.grandTotal, issuedAt };
+            if (!await saveSalesRecord('jilco_invoices_archive', number, invoice)) throw new Error('save');
+            const d = (normalizeQuoteDetails as any)({ ...quote.details, convertedInvoiceNumber:number, history: appendQuoteHistory(quote.details, `حُوّل لفاتورة ${number}`) });
+            if (!await persist(d, quote.items, quote.techSpecs, quote.id)) alert('أُنشئت الفاتورة لكن تعذر حفظ رابط التحويل على العرض؛ لا تحوّل مرة أخرى.');
+            alert(`أُنشئت الفاتورة ${number} وربطت بالعرض.`);
+        } catch { alert('تعذر تحويل العرض إلى فاتورة. تحقق من الاتصال ثم أعد المحاولة.'); }
+    };
+
+    const convertToContract = async (quote: SavedQuote) => {
+        if (converting.current) return; converting.current = true;
+        try { await convertToContractInner(quote); } finally { converting.current = false; }
+    };
+    const convertToContractInner = async (quote: SavedQuote) => {
+        const check = canConvertQuote(quote.details); if (!check.ok) { alert(check.reason); return; }
+        const state = quoteConversionState(quote.details, invoices, contracts, quote.id);
+        if (state.contractNumber) { alert(`حُوّل العرض مسبقًا إلى عقد ${state.contractNumber}.`); return; }
+        if (!window.confirm(`تحويل العرض ${quote.details.number} إلى عقد مسودة؟`)) return;
+        const amounts = quoteAmounts(quote.items);
+        const number = nextContractNumber(contracts.map((c:any)=>c.data||c));
+        const id = crypto.randomUUID();
+        const contract = { id, number, date: localDateString(), status:'draft', quoteNumber: quote.details.number, quoteId: quote.id,
+            firstPartyName:'شركة الجيل الحديث للأمن والسلامة', secondPartyName: quote.details.customerName,
+            secondPartyId: quote.details.customerId||'', customerId: quote.details.customerId,
+            secondPartyNationalId: quote.details.customerVatNumber||'', location: quote.details.projectName||quote.details.customerAddress||'',
+            ...contractAmountsFromBeforeTax(amounts.subtotal),
+            elevatorType: quote.techSpecs?.elevatorType||'', stops: Number(String(quote.techSpecs?.stops||'').match(/\d+/)?.[0])||0,
+            elevatorCount: quote.items.reduce((s,i)=>s+(Number(i.quantity)||0),0)||1, durationMonths:2,
+            paymentTerms: quote.details.paymentTerms, firstPartyObligations: quote.details.firstPartyObligations,
+            secondPartyObligations: quote.details.secondPartyObligations, handoverAndWarranty: quote.details.handoverAndWarranty,
+            worksDuration: quote.details.worksDuration, amendments: [] };
+        const saved = await saveProjectRecord('jilco_contracts_archive', id, { id, data: contract, specs: quote.techSpecs||{} });
+        if (!saved) { alert('تعذر إنشاء العقد.'); return; }
+        const d = (normalizeQuoteDetails as any)({ ...quote.details, convertedContractNumber:number, history: appendQuoteHistory(quote.details, `حُوّل لعقد ${number}`) });
+        if (!await persist(d, quote.items, quote.techSpecs, quote.id)) alert('أُنشئ العقد لكن تعذر حفظ رابط التحويل على العرض؛ لا تحوّل مرة أخرى.');
+        alert(`أُنشئ العقد المسودة ${number} وربط بالعرض.`);
     };
 
     const search = searchTerm.trim().toLocaleLowerCase();
-    const filteredQuotes = useMemo(() => quotes.filter(quote => !search || [quote.details?.number, quote.details?.customerName, quote.details?.projectName]
-        .some(value => String(value || '').toLocaleLowerCase().includes(search)))
-        .sort((a, b) => String(b.details?.date || '').localeCompare(String(a.details?.date || ''))
-            || String(b.details?.number || '').localeCompare(String(a.details?.number || ''), undefined, { numeric: true })
-            || String(b.id).localeCompare(String(a.id))), [quotes, search]);
-    const pageSize = 25;
-    const pageCount = Math.max(1, Math.ceil(filteredQuotes.length / pageSize));
-    const currentPage = Math.min(archivePage, pageCount);
-    const visibleQuotes = filteredQuotes.slice((currentPage - 1) * pageSize, currentPage * pageSize);
-
-    if (viewMode === 'list') {
-        return (
-            <div className="flex-1 bg-gray-100 p-4 sm:p-8 overflow-auto h-full animate-fade-in">
-                <div className="max-w-6xl mx-auto">
-                    <div className="flex flex-col gap-4 sm:flex-row sm:justify-between sm:items-center mb-6">
-                        <div>
-                            <h1 className="text-2xl font-bold text-jilco-900">أرشيف عروض الأسعار</h1>
-                            <p className="text-gray-500 text-sm">إدارة كافة عروض الأسعار الصادرة</p>
-                        </div>
-                        <div className="flex flex-wrap items-center gap-3">
-                            <button onClick={async () => {
-                                if(window.confirm('هل أنت متأكد من ترحيل العروض من قاعدة البيانات القديمة للجديدة؟')) {
-                                    try {
-                                        const { cloudService } = await import('../services/cloudService');
-                                        const { migrated, failed } = await cloudService.migrateLegacyQuotes();
-                                        if (failed.length > 0) {
-                                            alert(`تم ترحيل ${migrated} عرض. تعذر ترحيل العروض التالية: ${failed.join('، ')}. تحقق من بياناتها ثم أعد المحاولة.`);
-                                        } else {
-                                            alert(`تم ترحيل ${migrated} عرض سعر بنجاح. يرجى تحديث الصفحة.`);
-                                        }
-                                    } catch {
-                                        alert('تعذر قراءة عروض الأسعار القديمة أو ترحيلها. تحقق من الاتصال والصلاحيات ثم أعد المحاولة.');
-                                    }
-                                }
-                            }} className="bg-orange-500 text-white px-4 py-2 rounded-lg font-bold flex items-center gap-2 hover:bg-orange-600 shadow-sm text-sm">ترحيل البيانات للجدول الجديد</button>
-                            <button onClick={handleCreateNew} className="bg-jilco-600 text-white px-6 py-2 rounded-lg font-bold flex items-center gap-2 hover:bg-jilco-700 shadow-md">
-                                <Plus size={20} /> عرض سعر جديد
-                            </button>
-                        </div>
-                    </div>
-                    <div className="mb-4 relative">
-                        <Search size={16} className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400" />
-                        <input
-                            type="search"
-                            value={searchTerm}
-                            onChange={e => { setSearchTerm(e.target.value); setArchivePage(1); }}
-                            placeholder="ابحث برقم العرض أو العميل أو المشروع"
-                            aria-label="البحث في عروض الأسعار"
-                            className="w-full rounded-lg border border-gray-200 bg-white py-2.5 pr-10 pl-3 text-sm outline-none focus:border-jilco-500"
-                        />
-                    </div>
-                    <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-x-auto">
-                        <table className="w-full min-w-[38rem] text-sm text-right">
-                            <thead className="bg-gray-50 text-gray-500">
-                                <tr>
-                                    <th className="p-4">رقم العرض</th>
-                                    <th className="p-4">العميل</th>
-                                    <th className="p-4">التاريخ</th>
-                                    <th className="p-4">الإجمالي</th>
-                                    <th className="p-4 text-center">إجراءات</th>
-                                </tr>
-                            </thead>
-                            <tbody className="divide-y divide-gray-100">
-                                {visibleQuotes.map(quote => (
-                                    <tr key={quote.id} className="hover:bg-gray-50">
-                                        <td className="p-4 font-bold">{quote.details.number}</td>
-                                        <td className="p-4">{quote.details.customerName || 'عميل نقدي'}</td>
-                                        <td className="p-4 font-mono text-xs">{quote.details.date}</td>
-                                        <td className="p-4 font-bold text-green-700">{(quote.items.reduce((sum: number, item: QuoteItem) => sum + item.total, 0) * (1 + quote.details.taxRate / 100)).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
-                                        <td className="p-4 flex justify-center gap-2">
-                                            <button onClick={() => handleEdit(quote)} className="p-2 text-blue-600 hover:bg-blue-50 rounded-full" title="تعديل"><Edit size={16} /></button>
-                                            <button onClick={() => { handleEdit(quote); setViewMode('preview'); }} className="p-2 text-gray-600 hover:bg-gray-50 rounded-full" title="معاينة وطباعة ومشاركة العرض"><Printer size={16} /></button>
-                                            <button onClick={async () => {
-                                                if (!window.confirm(`هل تريد حذف عرض السعر ${quote.details?.number || ''}؟ هذا الإجراء لا يمكن التراجع عنه.`)) return;
-                                                const deleted = await deleteQuote(quote.id);
-                                                if (!deleted) {
-                                                    alert('تعذر حذف عرض السعر من السحابة. لم يتم تأكيد الحذف؛ حدّث الأرشيف بعد التحقق من الاتصال.');
-                                                    return;
-                                                }
-                                                loggerService.addLog(currentUser, 'حذف عرض سعر', `رقم العرض: ${quote.details?.number || quote.id}`, 'عروض الأسعار');
-                                            }} className="p-2 text-red-500 hover:bg-red-50 rounded-full" title="حذف"><Trash2 size={16} /></button>
-                                        </td>
-                                    </tr>
-                                ))}
-                                {quotes.length === 0 && <tr><td colSpan={5} className="p-8 text-center text-gray-400">لا توجد عروض محفوظة</td></tr>}
-                                {quotes.length > 0 && filteredQuotes.length === 0 && <tr><td colSpan={5} className="p-8 text-center text-gray-400">لا توجد نتائج مطابقة</td></tr>}
-                            </tbody>
-                        </table>
-                        {filteredQuotes.length > pageSize && (
-                            <nav aria-label="صفحات عروض الأسعار" className="flex items-center justify-between gap-3 border-t p-4 text-sm">
-                                <button type="button" disabled={currentPage === 1} onClick={() => setArchivePage(currentPage - 1)} className="rounded border px-3 py-2 disabled:opacity-40">السابق</button>
-                                <span>صفحة {currentPage} من {pageCount} · {filteredQuotes.length} عرض</span>
-                                <button type="button" disabled={currentPage === pageCount} onClick={() => setArchivePage(currentPage + 1)} className="rounded border px-3 py-2 disabled:opacity-40">التالي</button>
-                            </nav>
-                        )}
-                    </div>
-                </div>
-            </div>
-        );
-    }
-
-    const handlePrintQuote = () => {
-        void openPdfForPrinting('printable-area', 'عرض_سعر_' + details.number)
-            .then(result => { if (result === 'downloaded') alert('تم تنزيل PDF. افتحه للطباعة.'); })
-            .catch(() => alert('تعذر تجهيز PDF للطباعة. أعد المحاولة.'));
+    const filtered = useMemo(()=>normalizedQuotes.filter(q=>{
+        const eff = effectiveQuoteStatus(q.details);
+        if (statusFilter!=='all' && eff!==statusFilter) return false;
+        if (customerFilter && q.details.customerId!==customerFilter) return false;
+        if (dateFrom && q.details.date<dateFrom) return false;
+        if (dateTo && q.details.date>dateTo) return false;
+        return !search || [q.details.number,q.details.customerName,q.details.projectName].some(v=>String(v||'').toLocaleLowerCase().includes(search));
+    }).sort((a,b)=>String(b.details.date||'').localeCompare(String(a.details.date||''))||String(b.details.number).localeCompare(String(a.details.number),undefined,{numeric:true})),[normalizedQuotes,search,statusFilter,customerFilter,dateFrom,dateTo]);
+    const pageSize=25, pageCount=Math.max(1,Math.ceil(filtered.length/pageSize)), currentPage=Math.min(archivePage,pageCount);
+    const visible=filtered.slice((currentPage-1)*pageSize,currentPage*pageSize);
+    const monthPrefix=localDateString().slice(0,7);
+    const monthQuotes=normalizedQuotes.filter(q=>String(q.details.date||'').startsWith(monthPrefix));
+    const stats=[
+        ['عروض الشهر', String(monthQuotes.length)],
+        ['قيمة عروض الشهر شاملة الضريبة', money(monthQuotes.reduce((s,q)=>s+quoteAmounts(q.items).grandTotal,0))],
+        ['بانتظار الرد', String(normalizedQuotes.filter(q=>effectiveQuoteStatus(q.details)==='sent').length)],
+        ['مقبولة سارية', String(normalizedQuotes.filter(q=>effectiveQuoteStatus(q.details)==='accepted').length)],
+    ];
+    const exportCsv=()=>{
+        const rows=[['رقم العرض','العميل','المشروع','التاريخ','الانتهاء','قبل الضريبة','الضريبة','الإجمالي','الحالة','فاتورة','عقد']];
+        for(const q of filtered){const a=quoteAmounts(q.items);const st=quoteConversionState(q.details,invoices,contracts,q.id);
+            rows.push([q.details.number,q.details.customerName,q.details.projectName,q.details.date,q.details.expiryDate||'',String(a.subtotal),String(a.taxAmount),String(a.grandTotal),QUOTE_STATUS_LABELS[effectiveQuoteStatus(q.details)],st.invoiceNumber,st.contractNumber]);}
+        const csv='﻿'+rows.map(r=>r.map(c=>`"${String(c??'').replace(/"/g,'""')}"`).join(',')).join('\n');
+        const link=document.createElement('a');link.href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));link.download='jeelco-quotes.csv';link.click();URL.revokeObjectURL(link.href);
     };
+    const handlePrint=()=>{ if(!canPrint){alert('احفظ العرض أولًا قبل الطباعة.');return;}
+        void openPdfForPrinting('printable-area','عرض_سعر_'+details.number).then(r=>{if(r==='downloaded')alert('تم تنزيل PDF. افتحه للطباعة.');}).catch(()=>alert('تعذر تجهيز PDF للطباعة.')); };
 
-    if (viewMode === 'preview') {
-        return (
-            <div className="flex h-full min-h-0 flex-col overflow-hidden print:block">
-                <div className="flex shrink-0 flex-wrap items-center gap-3 border-b bg-white p-3 print:hidden">
-                    <button type="button" onClick={() => setViewMode('list')} className="rounded-lg border px-3 py-2">العودة إلى الأرشيف</button>
-                    <button type="button" onClick={handlePrintQuote} className="flex items-center gap-2 rounded-lg bg-jilco-600 px-3 py-2 text-white">
-                        <Printer size={16} /> فتح PDF للطباعة
-                    </button>
-                    <ShareButton
-                        elementId="printable-area"
-                        fileName={`عرض_سعر_${details.number}`}
-                        documentTitle={`عرض السعر رقم ${details.number}`}
-                        recipientName={details.customerName || ''}
-                        documentType="quote"
-                    />
+    if (viewMode==='list') return (
+        <div className="h-full flex-1 overflow-auto bg-slate-100 p-3 sm:p-5" style={voucherFontStyle}>
+            <div className="mx-auto max-w-7xl">
+                <header className="sticky top-0 z-10 mb-3 flex flex-wrap items-center justify-between gap-2 rounded-md border border-slate-300 bg-white px-3 py-2">
+                    <div><h1 className="text-base font-black text-[#1b2b5b]">عروض الأسعار</h1><p className="text-xs font-bold text-slate-500">جيلكو المالية | JEELCO Finance</p></div>
+                    <div className="flex flex-wrap gap-2">
+                        {!migrated && <button className={voucherBtnClass} onClick={async()=>{ if(!window.confirm('ترحيل العروض القديمة للجدول الجديد؟'))return;
+                            try{const {cloudService}=await import('../services/cloudService');const r=await cloudService.migrateLegacyQuotes();
+                            if(r.failed.length) alert(`رُحّل ${r.migrated} وتعذر ${r.failed.join('، ')}`);
+                            else {localStorage.setItem('jilco_quotes_migrated','1');setMigrated(true);alert(`رُحّل ${r.migrated} عرض. حدّث الصفحة.`);}}
+                            catch{alert('تعذر الترحيل.');}}}>ترحيل البيانات</button>}
+                        <button className={voucherBtnClass} onClick={exportCsv}><Download size={15}/> تصدير</button>
+                        <button className={voucherBtnPrimaryClass} onClick={()=>openEditor(null)}><Plus size={15}/> عرض سعر جديد</button>
+                    </div>
+                </header>
+                <div className="mb-3 flex flex-wrap gap-1.5">
+                    {[['all','الكل'],['draft','مسودة'],['sent','مرسل'],['accepted','مقبول'],['rejected','مرفوض'],['expired','منتهي']].map(([id,label])=>(
+                        <button key={id} onClick={()=>{setStatusFilter(id);setArchivePage(1);}} className={statusFilter===id?voucherBtnNavyClass:voucherBtnClass}>{label}</button>))}
                 </div>
-                <QuotePreview items={items} details={details} techSpecs={techSpecs} config={config} />
+                <section className="mb-3 grid grid-cols-2 gap-2 lg:grid-cols-4">
+                    {stats.map(([label,value])=>(<div key={label} className="rounded-md border border-slate-300 bg-white p-3"><p className="text-xs font-extrabold text-slate-500">{label}</p><p className="mt-1 text-lg font-black text-[#1b2b5b]">{value}</p></div>))}
+                </section>
+                <section className="mb-3 grid gap-2 rounded-md border border-slate-300 bg-white p-3 sm:grid-cols-2 lg:grid-cols-4">
+                    <label className="relative"><Search size={15} className="absolute right-2 top-2.5 text-slate-400"/><input type="search" value={searchTerm} onChange={e=>{setSearchTerm(e.target.value);setArchivePage(1);}} placeholder="رقم العرض أو العميل أو المشروع" className={voucherInputClass+' pr-8'}/></label>
+                    <select title="تصفية بالعميل" value={customerFilter} onChange={e=>setCustomerFilter(e.target.value)} className={voucherInputClass}><option value="">كل العملاء</option>{customers.map((c:any)=><option key={c.id} value={c.id}>{c.fullName}</option>)}</select>
+                    <input title="من تاريخ" type="date" value={dateFrom} onChange={e=>setDateFrom(e.target.value)} className={voucherInputClass}/>
+                    <input title="إلى تاريخ" type="date" value={dateTo} onChange={e=>setDateTo(e.target.value)} className={voucherInputClass}/>
+                </section>
+                <section className="overflow-x-auto rounded-md border border-slate-300 bg-white">
+                    <table className="w-full min-w-[980px] text-[13px]">
+                        <thead><tr>{['رقم العرض','العميل','المشروع','التاريخ','الانتهاء','قبل الضريبة','الضريبة','الإجمالي شاملًا','الحالة','التحويل','إجراءات'].map(h=><th key={h} className={voucherThClass}>{h}</th>)}</tr></thead>
+                        <tbody>{visible.map(q=>{const a=quoteAmounts(q.items);const eff=effectiveQuoteStatus(q.details);const st=quoteConversionState(q.details,invoices,contracts,q.id);const conv=canConvertQuote(q.details);
+                            return (<tr key={q.id} className="hover:bg-slate-50">
+                                <td className={voucherTdClass+' font-black text-[#1b2b5b]'}>{q.details.number}{(q.details.version||1)>1?` · إصدار ${q.details.version}`:''}</td>
+                                <td className={voucherTdClass}>{q.details.customerName||'—'}</td><td className={voucherTdClass}>{q.details.projectName||'—'}</td>
+                                <td className={voucherTdClass}>{q.details.date}</td><td className={voucherTdClass}>{q.details.expiryDate||'—'}</td>
+                                <td className={voucherTdClass}>{money(a.subtotal)}</td><td className={voucherTdClass}>{money(a.taxAmount)}</td>
+                                <td className={voucherTdClass+' font-black text-[#087474]'}>{money(a.grandTotal)}</td>
+                                <td className={voucherTdClass}><VoucherBadge tone={eff==='accepted'?'ok':eff==='rejected'||eff==='expired'?'out':eff==='sent'?'in':'draft'}>{QUOTE_STATUS_LABELS[eff]}</VoucherBadge></td>
+                                <td className={voucherTdClass+' text-xs font-bold'}>{[st.invoiceNumber&&`فاتورة ${st.invoiceNumber}`,st.contractNumber&&`عقد ${st.contractNumber}`].filter(Boolean).join(' · ')||'—'}</td>
+                                <td className={voucherTdClass}><div className="flex gap-1">
+                                    <button title={q.details.status==='draft'?'تعديل':'عرض مقفل'} className={voucherIconBtnClass} onClick={()=>openEditor(q)}><Edit size={14}/></button>
+                                    <button title="معاينة وطباعة" className={voucherIconBtnClass} onClick={()=>{openEditor(q);setViewMode('preview');}}><Printer size={14}/></button>
+                                    {q.details.status==='draft' && <button title="إرسال وقفل" className={voucherIconBtnClass} onClick={()=>transition(q,'sent')}><Send size={14}/></button>}
+                                    {q.details.status==='sent' && eff!=='expired' && <><button title="قبول" className={voucherIconBtnClass} onClick={()=>transition(q,'accepted')}><CheckCircle2 size={14}/></button><button title="رفض" className={voucherIconBtnClass} onClick={()=>transition(q,'rejected')}><XCircle size={14}/></button></>}
+                                    {q.details.status!=='draft' && <button title="إصدار جديد" className={voucherIconBtnClass} onClick={()=>newVersion(q)}><Copy size={14}/></button>}
+                                    {conv.ok && !st.invoiceNumber && <button title="تحويل لفاتورة" className={voucherIconBtnClass} onClick={()=>convertToInvoice(q)}><ReceiptText size={14}/></button>}
+                                    {conv.ok && !st.contractNumber && <button title="تحويل لعقد" className={voucherIconBtnClass} onClick={()=>convertToContract(q)}><FileSignature size={14}/></button>}
+                                    {q.details.status==='draft' && <button title="حذف مسودة" className={voucherIconBtnClass} onClick={async()=>{if(!window.confirm(`حذف مسودة العرض ${q.details.number}؟`))return; if(!await deleteQuote(q.id))alert('تعذر حذف المسودة.');}}><Trash2 size={14}/></button>}
+                                </div></td></tr>);})}
+                            {!visible.length && <tr><td colSpan={11} className="p-8 text-center font-bold text-slate-400">لا توجد عروض مطابقة</td></tr>}
+                        </tbody>
+                    </table>
+                    {filtered.length>pageSize && <nav className="flex items-center justify-between border-t p-3 text-[13px] font-bold"><button disabled={currentPage===1} onClick={()=>setArchivePage(currentPage-1)} className={voucherBtnClass}>السابق</button><span>صفحة {currentPage} من {pageCount} · {filtered.length} عرض</span><button disabled={currentPage===pageCount} onClick={()=>setArchivePage(currentPage+1)} className={voucherBtnClass}>التالي</button></nav>}
+                </section>
+                <nav className="fixed inset-x-0 bottom-0 z-20 grid grid-cols-3 bg-[#1b2b5b] text-white sm:hidden">
+                    <button className="py-2.5 text-xs font-black" onClick={()=>setStatusFilter('all')}>العروض</button>
+                    <button className="py-2.5 text-xs font-black" onClick={()=>setStatusFilter('sent')}>بانتظار الرد</button>
+                    <button className="py-2.5 text-xs font-black" onClick={()=>openEditor(null)}>عرض جديد</button>
+                </nav>
             </div>
-        );
-    }
+        </div>
+    );
 
-    const hasUnspecifiedTechnicalDetails = Object.values(techSpecs).some(value => !String(value || '').trim());
+    const currentQuote = normalizedQuotes.find(q=>q.id===currentQuoteId) || null;
+    const toolbar = (
+        <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-slate-300 bg-white p-2 print:hidden" style={voucherFontStyle}>
+            <button className={voucherBtnClass} onClick={()=>setViewMode('list')}><ArrowRight size={15}/> العروض</button>
+            <span className="text-[13px] font-black text-[#1b2b5b]">{details.number} · {QUOTE_STATUS_LABELS[effectiveQuoteStatus(details)]}{dirty?' · تعديلات غير محفوظة':''}</span>
+            <span className="flex-1"/>
+            {currentQuote?.details.status==='draft' && !dirty && <button className={voucherBtnNavyClass} onClick={()=>transition(currentQuote,'sent')}><Send size={15}/> إرسال وقفل</button>}
+            {currentQuote?.details.status==='sent' && effectiveQuoteStatus(details)!=='expired' && <><button className={voucherBtnPrimaryClass} onClick={()=>transition(currentQuote,'accepted')}><CheckCircle2 size={15}/> قبول</button><button className={voucherBtnClass} onClick={()=>transition(currentQuote,'rejected')}><XCircle size={15}/> رفض</button></>}
+            {currentQuote && currentQuote.details.status!=='draft' && <button className={voucherBtnClass} onClick={()=>newVersion(currentQuote)}><Copy size={15}/> إصدار جديد</button>}
+            {currentQuote && canConvertQuote(details).ok && <><button className={voucherBtnClass} onClick={()=>convertToInvoice(currentQuote)}><ReceiptText size={15}/> تحويل لفاتورة</button><button className={voucherBtnClass} onClick={()=>convertToContract(currentQuote)}><FileSignature size={15}/> تحويل لعقد</button></>}
+            <button className={voucherBtnClass} disabled={!canPrint} title={canPrint?'طباعة':'احفظ العرض أولًا'} onClick={handlePrint}><Printer size={15}/> طباعة</button>
+            <ShareButton elementId="printable-area" fileName={`عرض_سعر_${details.number}`} documentTitle={`عرض السعر رقم ${details.number}`} recipientName={details.customerName||''} documentType="quote" disabled={!canPrint} disabledTitle="احفظ العرض أولًا"/>
+        </div>
+    );
 
+    if (viewMode==='preview') return (
+        <div className="flex h-full min-h-0 flex-col overflow-hidden print:block">{toolbar}
+            <QuotePreview items={items} details={details} techSpecs={techSpecs} config={config}/></div>
+    );
+
+    const hasUnspecified = Object.values(techSpecs).some(v=>!String(v||'').trim());
     return (
-        <div className="flex flex-col h-full w-full overflow-hidden print:block">
-            {hasUnspecifiedTechnicalDetails && (
-                <div role="status" className="shrink-0 border-b border-amber-200 bg-amber-50 px-4 py-2 text-sm font-medium text-amber-900 print:hidden">
-                    توجد مواصفات فنية غير محددة. راجع مواصفات المصعد والمزايا المعتمدة قبل إرسال العرض؛ ستظهر في المستند المواصفات التي أدخلتها فقط.
-                </div>
-            )}
-            <div className="flex min-h-0 flex-1 flex-col lg:flex-row overflow-hidden print:block">
-                <Sidebar
-                    items={items} setItems={setItems} itemError={itemError}
-                    details={details} setDetails={setDetails}
-                    techSpecs={techSpecs} setTechSpecs={setTechSpecs}
-                    config={config} setConfig={setConfig}
-                    onPrint={handlePrintQuote}
-                    onSave={handleSaveCurrentQuote} isSaving={isSaving}
-                />
-                <QuotePreview items={items} details={details} techSpecs={techSpecs} config={config} />
+        <div className="flex h-full w-full flex-col overflow-hidden print:block">
+            {toolbar}
+            {locked && <div role="status" className="shrink-0 border-b border-amber-200 bg-amber-50 px-4 py-2 text-[13px] font-bold text-amber-900 print:hidden">العرض مقفل بعد الإرسال. للتعديل أنشئ إصدارًا جديدًا.</div>}
+            {hasUnspecified && <div role="status" className="shrink-0 border-b border-amber-200 bg-amber-50 px-4 py-2 text-[13px] font-bold text-amber-900 print:hidden">توجد مواصفات فنية غير محددة؛ ستظهر في المستند المواصفات المدخلة فقط.</div>}
+            <div className="flex min-h-0 flex-1 flex-col overflow-hidden lg:flex-row print:block">
+                <Sidebar items={items} setItems={setItems} itemError={itemError} details={details} setDetails={setDetails}
+                    techSpecs={techSpecs} setTechSpecs={setTechSpecs} config={config} setConfig={setConfig}
+                    onPrint={handlePrint} onSave={handleSave} isSaving={isSaving} locked={locked} canPrint={canPrint}/>
+                <QuotePreview items={items} details={details} techSpecs={techSpecs} config={config}/>
             </div>
         </div>
     );

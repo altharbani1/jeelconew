@@ -6,6 +6,7 @@ import LZString from 'lz-string';
 const STORAGE_KEYS = [
   'jilco_quote_data',
   'jilco_invoices_archive',
+  'jilco_tax_notes',
   'jilco_receipts_archive',
   'jilco_contracts_archive',
   'jilco_customers',
@@ -37,6 +38,7 @@ const BUCKET = 'jilco-assets';
 // queried the collection directly.
 const isHRCollection = (collection: string) => collection.startsWith('jilco_hr_') ||
   ['subcontractors', 'subcontracts', 'jilco_projects', 'jilco_phases', 'jilco_expenses_archive',
+    'jilco_tax_notes',
     'jilco_maintenance_contracts', 'jilco_maintenance_tickets',
     'jilco_maintenance_visits', 'jilco_maintenance_appointments',
     'jilco_maintenance_ticket_events', 'jilco_maintenance_part_usages', 'jilco_maintenance_assets'].includes(collection);
@@ -116,6 +118,8 @@ const normalizeInvoiceRecord = (recordId: string, record: any) => {
     customer_name: d?.customerName || '',
     customer_vat_number: d?.customerVatNumber || null,
     customer_legacy_id: d?.customerId || null,
+    quote_legacy_id: d?.quoteId || null,
+    quote_ref: d?.quoteRef || null,
     items,
     total,
     discount_amount: discount,
@@ -130,6 +134,14 @@ async function saveInvoiceRecord(recordId: string, record: any) {
     });
     if (error) throw error;
     if (!data || typeof data !== 'object') throw new Error('The invoice save returned no updated totals');
+    // Quote link column arrives with the quotes lifecycle migration; before
+    // it, quote_ref/converted number on the quote still prevent duplicates.
+    const quoteId = record?.quoteId || record?.data?.quoteId;
+    if (quoteId) {
+      const { error: linkError } = await supabase.from('invoices').update({ quote_legacy_id: quoteId, quote_ref: record?.quoteRef || record?.data?.quoteRef || null })
+        .eq('legacy_id', recordId);
+      if (linkError && linkError.code === '23505') return { success: false, invoice: null };
+    }
     return { success: true, invoice: data };
   } catch (error) {
     console.error(`Invoice save failed for ${recordId}:`, error);
@@ -508,8 +520,12 @@ export const cloudService = {
             nationalId: row.national_id,
             followUpDate: row.follow_up_date,
             followUpOwner: row.follow_up_owner,
+            companyName: row.company_name || (Array.isArray(row.notes) ? row.notes.find((n:any)=>n?.__customerMeta)?.__customerMeta?.companyName : '') || '',
+            nationalAddressShort: row.national_address_short || (Array.isArray(row.notes) ? row.notes.find((n:any)=>n?.__customerMeta)?.__customerMeta?.nationalAddressShort : '') || '',
+            primaryContactName: row.primary_contact_name || (Array.isArray(row.notes) ? row.notes.find((n:any)=>n?.__customerMeta)?.__customerMeta?.primaryContactName : '') || '',
+            contacts: Array.isArray(row.contacts) && row.contacts.length ? row.contacts : (Array.isArray(row.notes) ? (row.notes.find((n:any)=>n?.__customerMeta)?.__customerMeta?.contacts || []) : []),
             lastContactDate: row.last_contact_date,
-            notes: row.notes,
+            notes: Array.isArray(row.notes) ? row.notes.filter((n:any)=>!n?.__customerMeta) : row.notes,
             createdAt: row.created_at
           }
         }));
@@ -520,12 +536,17 @@ export const cloudService = {
          if (quoteLegacyId) query = query.eq('legacy_id', quoteLegacyId);
          const { data: quotes, error: qErr } = await query;
          if (qErr) throw qErr;
-         return (quotes || []).map((row: any) => ({
+         return (quotes || []).map((row: any) => {
+             const gallery = row.gallery_images && typeof row.gallery_images === 'object' ? row.gallery_images : {};
+             const meta = gallery.__quoteMeta && typeof gallery.__quoteMeta === 'object' ? gallery.__quoteMeta : {};
+             const { __quoteMeta, ...galleryImages } = gallery;
+             return {
              record_id: row.legacy_id || row.id,
              data: {
                  id: row.legacy_id || row.id,
                  ...row,
                  details: {
+                     ...meta,
                      number: row.number,
                      date: row.date,
                      customerName: row.customer_name,
@@ -543,16 +564,37 @@ export const cloudService = {
                      secondPartyObligations: row.second_party_obligations,
                      worksDuration: row.works_duration,
                      showGallery: row.show_gallery,
-                     galleryImages: row.gallery_images || {}
+                     galleryImages,
+                     customerId: row.customer_legacy_id || meta.customerId,
+                     status: row.status || meta.status || 'draft',
+                     validityDays: row.validity_days ?? meta.validityDays,
+                     expiryDate: row.expiry_date || meta.expiryDate,
+                     version: row.version ?? meta.version ?? 1,
+                     parentQuoteId: row.parent_legacy_id || meta.parentQuoteId,
+                     history: Array.isArray(row.history) && row.history.length ? row.history : (meta.history || []),
+                     convertedInvoiceNumber: row.converted_invoice_number || meta.convertedInvoiceNumber,
+                     convertedContractNumber: row.converted_contract_number || meta.convertedContractNumber,
+                     customerVatNumber: row.customer_vat_number || meta.customerVatNumber,
+                     customerPhone: row.customer_phone || meta.customerPhone,
+                     sentAt: meta.sentAt, acceptedAt: meta.acceptedAt, rejectedAt: meta.rejectedAt
                  },
-                 items: (row.quote_items || []).map((item: any) => ({
+                 items: (row.quote_items || []).map((item: any) => {
+                     const quantity = Number(item.quantity) || 0;
+                     const unitPrice = Number(item.unit_price) || 0;
+                     const total = Number(item.total) || 0;
+                     return {
                      id: item.legacy_id || item.id,
                      description: item.description,
                      details: item.details,
-                     quantity: Number(item.quantity),
-                     unitPrice: Number(item.unit_price),
-                     total: Number(item.total)
-                 })),
+                     quantity,
+                     unit: item.unit || undefined,
+                     unitPrice,
+                     // Pre-migration rows have no discount column; the stored
+                     // net total still reveals the line discount exactly.
+                     discount: item.discount != null ? Number(item.discount) : Math.max(0, Math.round((quantity * unitPrice - total) * 100) / 100),
+                     total
+                     };
+                 }),
                  techSpecs: row.quote_specs && row.quote_specs.length > 0 ? {
                      elevatorType: row.quote_specs[0].elevator_type || '',
                      capacity: row.quote_specs[0].capacity || '',
@@ -571,14 +613,20 @@ export const cloudService = {
                      emergency: row.quote_specs[0].emergency || ''
                  } : {}
              }
-         }));
+             };
+         });
       }
 
       const phase3Collections: any = {
           'jilco_contracts_archive': {
               table: 'contracts',
               mapFn: (row: any) => {
+                 const rawSpecs = row.technical_specs && typeof row.technical_specs === 'object' ? row.technical_specs : {};
+                 // Pre-migration fallback: lifecycle fields ride in __contractMeta.
+                 const meta = rawSpecs.__contractMeta && typeof rawSpecs.__contractMeta === 'object' ? rawSpecs.__contractMeta : {};
+                 const { __contractMeta, ...specs } = rawSpecs;
                  const contractData = {
+                     ...meta,
                      id: row.legacy_id || row.id,
                      number: row.number, date: row.date, firstPartyName: row.first_party_name,
                      secondPartyName: row.second_party_name, secondPartyId: row.second_party_id,
@@ -588,13 +636,27 @@ export const cloudService = {
                      accessControl: row.access_control, durationMonths: Number(row.duration_months),
                      firstPartyObligations: row.first_party_obligations, secondPartyObligations: row.second_party_obligations,
                      handoverAndWarranty: row.handover_and_warranty, worksDuration: row.works_duration,
-                     paymentTerms: Array.isArray(row.payment_terms) ? row.payment_terms : []
+                     paymentTerms: Array.isArray(row.payment_terms) && row.payment_terms.length ? row.payment_terms : (meta.paymentTerms || []),
+                     ...(row.status ? { status: row.status } : {}),
+                     ...(row.contract_type ? { contractType: row.contract_type } : {}),
+                     ...(row.quote_number ? { quoteNumber: row.quote_number } : {}),
+                     ...(row.quote_legacy_id || meta.quoteId ? { quoteId: row.quote_legacy_id || meta.quoteId } : {}),
+                     ...(row.customer_legacy_id ? { customerId: row.customer_legacy_id } : {}),
+                     ...(row.second_party_representative ? { secondPartyRepresentative: row.second_party_representative } : {}),
+                     ...(row.second_party_national_id ? { secondPartyNationalId: row.second_party_national_id } : {}),
+                     ...(row.value_before_tax != null ? { valueBeforeTax: Number(row.value_before_tax) } : {}),
+                     ...(row.tax_amount != null ? { taxAmount: Number(row.tax_amount) } : {}),
+                     ...(row.expected_delivery_date ? { expectedDeliveryDate: row.expected_delivery_date } : {}),
+                     ...(row.approved_at ? { approvedAt: row.approved_at } : {}),
+                     ...(row.cancelled_reason ? { cancelledReason: row.cancelled_reason } : {}),
+                     ...(row.internal_notes ? { internalNotes: row.internal_notes } : {}),
+                     ...(Array.isArray(row.amendments) && row.amendments.length ? { amendments: row.amendments } : {})
                  };
                  // Simulate old wrapping so frontend doesn't break
                  return {
                    id: contractData.id,
                    data: contractData,
-                   specs: row.technical_specs && typeof row.technical_specs === 'object' ? row.technical_specs : {}
+                   specs
                  };
               }
           },
@@ -604,6 +666,8 @@ export const cloudService = {
                   id: row.legacy_id || row.id, number: row.number, date: row.date, dueDate: row.due_date,
                   customerName: row.customer_name, customerVatNumber: row.customer_vat_number,
                   customerId: row.customer_legacy_id || undefined,
+                  quoteId: row.quote_legacy_id || undefined,
+                  quoteRef: row.quote_ref || undefined,
                   items: row.items || [], status: row.status, grandTotal: Number(row.total) || 0,
                   paidAmount: Number(row.paid_amount) || 0,
                   openingPaidAmount: Number(row.opening_paid_amount) || 0,
@@ -697,7 +761,13 @@ export const cloudService = {
             ...(dataObj.followUpOwner !== undefined && { follow_up_owner: dataObj.followUpOwner || null }),
             ...(dataObj.followUpDate !== undefined && { follow_up_date: dataObj.followUpDate || null }),
             last_contact_date: dataObj.lastContactDate || null,
-            notes: dataObj.notes || []
+            company_name: dataObj.companyName || null,
+            national_address_short: dataObj.nationalAddressShort || null,
+            primary_contact_name: dataObj.primaryContactName || null,
+            contacts: Array.isArray(dataObj.contacts) ? dataObj.contacts : [],
+            notes: [...(Array.isArray(dataObj.notes) ? dataObj.notes.filter((n:any)=>!n?.__customerMeta) : []),
+              { __customerMeta: { companyName: dataObj.companyName || '', nationalAddressShort: dataObj.nationalAddressShort || '',
+                primaryContactName: dataObj.primaryContactName || '', contacts: Array.isArray(dataObj.contacts) ? dataObj.contacts : [] } }]
         };
         if (previousCustomer) {
           const update = supabase.from('customers').update(payload)
@@ -710,7 +780,11 @@ export const cloudService = {
           return Boolean(data);
         }
         const { error } = await supabase.from('customers').upsert(payload, { onConflict: 'legacy_id' });
-        if (error) throw error;
+        if (!error) return true;
+        if (!/column|schema cache|PGRST204/i.test(`${error.code || ''} ${error.message || ''}`)) throw error;
+        const { company_name, national_address_short, primary_contact_name, contacts, ...legacyPayload } = payload as any;
+        const { error: legacyError } = await supabase.from('customers').upsert(legacyPayload, { onConflict: 'legacy_id' });
+        if (legacyError) throw legacyError;
         return true;
       }
 
@@ -726,13 +800,14 @@ export const cloudService = {
          const normalizedItems = (qData.items || []).map((item: any) => {
             const quantity = Number(item.quantity) || 0;
             const unitPrice = Number(item.unitPrice) || 0;
+            const discount = Math.min(quantity * unitPrice, Math.max(0, Number(item.discount) || 0));
             return {
                 ...item,
                 quantity,
                 unitPrice,
-                // Persist a canonical line amount so imported or legacy records
-                // cannot store a total that disagrees with quantity and price.
-                total: quantity * unitPrice
+                discount,
+                // Canonical net line amount after the line discount.
+                total: Math.round((quantity * unitPrice - discount) * 100) / 100
             };
          });
          const quotePayload = {
@@ -754,7 +829,32 @@ export const cloudService = {
             second_party_obligations: d.secondPartyObligations,
             works_duration: d.worksDuration,
             show_gallery: d.showGallery === true,
-            gallery_images: d.galleryImages && typeof d.galleryImages === 'object' ? d.galleryImages : {},
+            // Lifecycle fields ride in __quoteMeta until the quotes migration
+            // adds real columns; the new RPC reads the explicit fields below.
+            gallery_images: {
+              ...(d.galleryImages && typeof d.galleryImages === 'object' ? d.galleryImages : {}),
+              __quoteMeta: {
+                customerId: d.customerId, status: d.status || 'draft',
+                validityDays: d.validityDays, expiryDate: d.expiryDate,
+                version: d.version || 1, parentQuoteId: d.parentQuoteId,
+                history: Array.isArray(d.history) ? d.history : [],
+                convertedInvoiceNumber: d.convertedInvoiceNumber,
+                convertedContractNumber: d.convertedContractNumber,
+                customerVatNumber: d.customerVatNumber, customerPhone: d.customerPhone,
+                sentAt: d.sentAt, acceptedAt: d.acceptedAt, rejectedAt: d.rejectedAt
+              }
+            },
+            customer_legacy_id: d.customerId || null,
+            status: d.status || 'draft',
+            validity_days: d.validityDays || null,
+            expiry_date: d.expiryDate || null,
+            version: d.version || 1,
+            parent_legacy_id: d.parentQuoteId || null,
+            history: Array.isArray(d.history) ? d.history : [],
+            converted_invoice_number: d.convertedInvoiceNumber || null,
+            converted_contract_number: d.convertedContractNumber || null,
+            customer_vat_number: d.customerVatNumber || null,
+            customer_phone: d.customerPhone || null,
             total: normalizedItems.reduce((sum: number, item: any) => sum + item.total, 0)
          };
 
@@ -764,7 +864,9 @@ export const cloudService = {
              description: item.description,
              details: item.details,
              quantity: Number(item.quantity) || 0,
+             unit: item.unit || null,
              unit_price: Number(item.unitPrice) || 0,
+             discount: Number(item.discount) || 0,
              total: Number(item.total) || 0
          }));
 
@@ -815,7 +917,21 @@ export const cloudService = {
                      second_party_obligations: d.secondPartyObligations, handover_and_warranty: d.handoverAndWarranty,
                      works_duration: d.worksDuration,
                      payment_terms: Array.isArray(d.paymentTerms) ? d.paymentTerms : [],
-                     technical_specs: payloadRecord.specs && typeof payloadRecord.specs === 'object' ? payloadRecord.specs : {}
+                     technical_specs: payloadRecord.specs && typeof payloadRecord.specs === 'object' ? payloadRecord.specs : {},
+                     status: d.status || 'draft',
+                     contract_type: d.contractType || null,
+                     quote_number: d.quoteNumber || null,
+                     quote_legacy_id: d.quoteId || null,
+                     customer_legacy_id: d.customerId || null,
+                     second_party_representative: d.secondPartyRepresentative || null,
+                     second_party_national_id: d.secondPartyNationalId || null,
+                     value_before_tax: d.valueBeforeTax ?? null,
+                     tax_amount: d.taxAmount ?? null,
+                     expected_delivery_date: d.expectedDeliveryDate || null,
+                     approved_at: d.approvedAt || null,
+                     cancelled_reason: d.cancelledReason || null,
+                     internal_notes: d.internalNotes || null,
+                     amendments: Array.isArray(d.amendments) ? d.amendments : []
                  };
               }
           },
@@ -858,8 +974,39 @@ export const cloudService = {
           const cfg = phase3Upserts[collection];
           const payload = cfg.mapFn(dataObj);
           const { error } = await supabase.from(cfg.table).upsert(payload, { onConflict: 'legacy_id' });
-          if (error) throw error;
-          return true;
+          if (!error) return true;
+          // Contracts lifecycle columns arrive with migration
+          // 20261231033000. Before it is applied, keep the new fields in
+          // technical_specs.__contractMeta instead of losing the save.
+          if (collection === 'jilco_contracts_archive'
+              && /column|schema cache|PGRST204/i.test(`${error.code || ''} ${error.message || ''}`)) {
+            const {
+              status, contract_type, quote_number, quote_legacy_id, customer_legacy_id,
+              second_party_representative, second_party_national_id,
+              value_before_tax, tax_amount, expected_delivery_date,
+              approved_at, cancelled_reason, internal_notes, amendments,
+              ...legacyPayload
+            } = payload;
+            const d = dataObj.data ? dataObj.data : dataObj;
+            const { error: legacyError } = await supabase.from(cfg.table).upsert({
+              ...legacyPayload,
+              technical_specs: {
+                ...(legacyPayload.technical_specs || {}),
+                __contractMeta: {
+                  status: d.status, contractType: d.contractType, quoteNumber: d.quoteNumber, quoteId: d.quoteId,
+                  customerId: d.customerId, secondPartyRepresentative: d.secondPartyRepresentative,
+                  secondPartyNationalId: d.secondPartyNationalId,
+                  valueBeforeTax: d.valueBeforeTax, taxAmount: d.taxAmount,
+                  expectedDeliveryDate: d.expectedDeliveryDate, approvedAt: d.approvedAt,
+                  cancelledReason: d.cancelledReason, internalNotes: d.internalNotes,
+                  amendments: d.amendments || [], paymentTerms: d.paymentTerms || []
+                }
+              }
+            }, { onConflict: 'legacy_id' });
+            if (!legacyError) return true;
+            throw legacyError;
+          }
+          throw error;
       }
 
       const companyId = isHRCollection(collection) ? await getCurrentCompanyId() : null;
@@ -893,7 +1040,7 @@ export const cloudService = {
       if (collection.startsWith('jilco_maintenance_')) throw e;
       // Quote lists load only relational rows. A legacy fallback must not turn
       // an aborted atomic save into an apparent success.
-      if (['jilco_quotes_archive', 'jilco_customers', 'jilco_projects', 'jilco_phases'].includes(collection)) return false;
+      if (['jilco_quotes_archive', 'jilco_customers', 'jilco_projects', 'jilco_phases', 'jilco_contracts_archive', 'jilco_tax_notes'].includes(collection)) return false;
       // Keep the original record even when a legacy-to-relational mapping is
       // incomplete. It can be reviewed and normalized from the generic store
       // instead of being silently lost during migration.

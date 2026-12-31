@@ -4,7 +4,7 @@ import {
   MessageSquare, Phone, Plus, Printer, Save, Search, Trash2, UserCheck,
 } from 'lucide-react';
 import type {
-  CompanyConfig, Customer, CustomerContact, CustomerNote, CustomerStatus, InvoiceData, ReceiptData,
+  CompanyConfig, Customer, CustomerContact, CustomerNote, CustomerStatus, InvoiceData, ReceiptData, TaxNoteData,
 } from '../types';
 import { useAuth } from '../contexts/AuthContext';
 import { useSales } from '../contexts/SalesContext.tsx';
@@ -12,6 +12,7 @@ import { useMaintenance } from '../contexts/MaintenanceContext';
 import { useProject } from '../contexts/ProjectContext';
 import { getSalesInvoiceTotal } from '../lib/financialCalculations';
 import { belongsToCustomer } from '../lib/customerMatching.mjs';
+import { adjustedInvoiceAmounts, derivedInvoiceStatus } from '../lib/taxNotes.mjs';
 import { CustomerSites } from './CustomerSites';
 import { ShareButton } from './ShareButton';
 import {
@@ -62,7 +63,7 @@ type ListTab = 'all' | 'due' | 'followup';
 
 interface Transaction {
   date: string;
-  type: 'invoice' | 'opening' | 'receipt';
+  type: 'invoice' | 'opening' | 'receipt' | 'tax-note';
   number: string;
   description: string;
   debit: number;
@@ -130,7 +131,7 @@ function withDefaults(customer: Customer): Customer {
 }
 
 export const CustomerModule: React.FC<{ statementOnly?: boolean }> = ({ statementOnly = false }) => {
-  const { customers, quotes, invoices: allInvoices, receipts: allReceipts, saveSalesRecord, deleteSalesRecord } = useSales();
+  const { customers, quotes, invoices: allInvoices, receipts: allReceipts, taxNotes: allTaxNotes, saveSalesRecord, deleteSalesRecord } = useSales();
   const { contracts: maintenanceContracts, tickets, assets } = useMaintenance();
   const { contracts: projectContracts, claims, warranties } = useProject();
   const { currentUser } = useAuth();
@@ -205,9 +206,17 @@ export const CustomerModule: React.FC<{ statementOnly?: boolean }> = ({ statemen
         description: `${r.invoiceId ? `دفعة على الفاتورة ${r.invoiceId}` : (r.forReason || 'دفعة غير مخصصة')} — ${r.paymentMethod === 'cash' ? 'نقدًا' : r.paymentMethod === 'check' ? 'شيك' : 'تحويل بنكي'}`,
         debit: 0, credit: Number(r.amount) || 0,
       }));
+    const taxNoteTransactions = (allTaxNotes as TaxNoteData[])
+      .filter(note => note.status === 'issued' && belongsToCustomer(note, customer, customers, 'customerName'))
+      .map(note => ({
+        date: note.date, type: 'tax-note' as const, number: note.number || note.id,
+        description: `${note.kind === 'credit' ? 'إشعار دائن ضريبي' : 'إشعار مدين ضريبي'} على الفاتورة ${note.originalInvoiceNumber} — ${note.reason}`,
+        debit: note.kind === 'debit' ? Number(note.grandTotal) || 0 : 0,
+        credit: note.kind === 'credit' ? Number(note.grandTotal) || 0 : 0,
+      }));
     let running = 0;
-    const typeOrder = { invoice: 0, opening: 1, receipt: 2 };
-    const transactions: Transaction[] = [...invoiceTransactions, ...receiptTransactions]
+    const typeOrder = { invoice: 0, opening: 1, receipt: 2, 'tax-note': 3 };
+    const transactions: Transaction[] = [...invoiceTransactions, ...receiptTransactions, ...taxNoteTransactions]
       .sort((a, b) => a.date.localeCompare(b.date) || typeOrder[a.type] - typeOrder[b.type] || a.number.localeCompare(b.number))
       .map(t => ({ ...t, balance: running += t.debit - t.credit }));
     const totalDebit = transactions.reduce((s, t) => s + t.debit, 0);
@@ -220,7 +229,7 @@ export const CustomerModule: React.FC<{ statementOnly?: boolean }> = ({ statemen
     for (const customer of customers as Customer[]) map.set(customer.id, buildStatement(customer).balance);
     return map;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [customers, allInvoices, allReceipts, quotes]);
+  }, [customers, allInvoices, allReceipts, allTaxNotes, quotes]);
 
   const customerInvoices = (customer: Customer) => (allInvoices as InvoiceData[])
     .filter(i => belongsToCustomer(i, customer, customers, 'customerName'))
@@ -228,6 +237,9 @@ export const CustomerModule: React.FC<{ statementOnly?: boolean }> = ({ statemen
   const customerReceipts = (customer: Customer) => (allReceipts as ReceiptData[])
     .filter(r => belongsToCustomer(r, customer, customers, 'receivedFrom'))
     .sort((a, b) => b.date.localeCompare(a.date) || b.number.localeCompare(a.number));
+  const customerTaxNotes = (customer: Customer) => (allTaxNotes as TaxNoteData[])
+    .filter(note => belongsToCustomer(note, customer, customers, 'customerName'))
+    .sort((a, b) => b.date.localeCompare(a.date) || String(b.number || '').localeCompare(String(a.number || '')));
   const customerQuotes = (customer: Customer) => quotes
     .filter((q: any) => quoteBelongsToCustomer(q, customer, customers))
     .sort((a: any, b: any) => String(b.details?.date || '').localeCompare(String(a.details?.date || '')));
@@ -241,6 +253,7 @@ export const CustomerModule: React.FC<{ statementOnly?: boolean }> = ({ statemen
     const counts: Array<[string, number]> = [
       ['فاتورة', customerInvoices(customer).length],
       ['سند قبض', customerReceipts(customer).length],
+      ['إشعار ضريبي', customerTaxNotes(customer).length],
       ['عرض سعر', customerQuotes(customer).length],
       ['عقد صيانة', maintenanceContracts.filter(c => c.customerId === customer.id).length],
       ['بلاغ صيانة', tickets.filter(t => t.customerId === customer.id).length],
@@ -481,7 +494,7 @@ export const CustomerModule: React.FC<{ statementOnly?: boolean }> = ({ statemen
         </div>
 
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[640px] border-collapse text-right">
+          <table className="w-full min-w-[640px] table-fixed border-collapse text-right text-[11px]">
             <colgroup>
               <col style={{ width: '4%' }} /><col style={{ width: '11%' }} /><col style={{ width: '11%' }} />
               <col style={{ width: '14%' }} /><col style={{ width: '24%' }} /><col style={{ width: '12%' }} />
@@ -513,12 +526,12 @@ export const CustomerModule: React.FC<{ statementOnly?: boolean }> = ({ statemen
                   <td className={voucherTdClass}>{index + 1}</td>
                   <td className={voucherTdClass} dir="ltr">{t.date}</td>
                   <td className={voucherTdClass}>
-                    <VoucherBadge tone={t.type === 'invoice' ? 'in' : 'ok'}>
-                      {t.type === 'invoice' ? 'فاتورة' : t.type === 'opening' ? 'رصيد افتتاحي' : 'سند قبض'}
+                    <VoucherBadge tone={t.type === 'invoice' ? 'in' : t.type === 'tax-note' ? 'neutral' : 'ok'}>
+                      {t.type === 'invoice' ? 'فاتورة' : t.type === 'opening' ? 'رصيد افتتاحي' : t.type === 'tax-note' ? 'إشعار ضريبي' : 'سند قبض'}
                     </VoucherBadge>
                   </td>
                   <td className={`${voucherTdClass} font-extrabold text-[#1b2b5b]`} dir="ltr">{t.number}</td>
-                  <td className={`${voucherTdClass} whitespace-normal`}>{t.description}</td>
+                  <td className={`${voucherTdClass} whitespace-normal break-words`}>{t.description}</td>
                   <td className={voucherTdClass} dir="ltr">{t.debit > 0 ? money(t.debit) : '—'}</td>
                   <td className={voucherTdClass} dir="ltr">{t.credit > 0 ? money(t.credit) : '—'}</td>
                   <td className={voucherTdClass}><b dir="ltr" className="tabular-nums">{money(Math.abs(t.balance))}</b> {balanceLabel(t.balance)}</td>
@@ -541,11 +554,11 @@ export const CustomerModule: React.FC<{ statementOnly?: boolean }> = ({ statemen
 
         <div className="jf-keep jf-statement-totals mt-4 grid gap-2 sm:grid-cols-3">
           <div className="rounded border border-slate-300 bg-slate-50 px-3 py-2 text-center">
-            <small className="block text-[11px] font-extrabold text-slate-500">إجمالي الفواتير (مدين)</small>
+            <small className="block text-[11px] font-extrabold text-slate-500">إجمالي المدين (فواتير وإشعارات مدينة)</small>
             <b dir="ltr" className="tabular-nums">{money(periodDebit)} ر.س</b>
           </div>
           <div className="rounded border border-slate-300 bg-slate-50 px-3 py-2 text-center">
-            <small className="block text-[11px] font-extrabold text-slate-500">إجمالي المقبوضات (دائن)</small>
+            <small className="block text-[11px] font-extrabold text-slate-500">إجمالي الدائن (مقبوضات وإشعارات دائنة)</small>
             <b dir="ltr" className="tabular-nums">{money(periodCredit)} ر.س</b>
           </div>
           <div className="rounded border border-[#1b2b5b] bg-[#1b2b5b] px-3 py-2 text-center text-white">
@@ -915,16 +928,18 @@ export const CustomerModule: React.FC<{ statementOnly?: boolean }> = ({ statemen
           </tr></thead>
           <tbody>
             {rows.map(invoice => {
-              const total = getSalesInvoiceTotal(invoice);
+              const adjusted = adjustedInvoiceAmounts(invoice, allTaxNotes);
+              const total = adjusted.grandTotal;
               const paid = invoicePaid(invoice);
-              const status = INVOICE_STATUS[invoice.status] || INVOICE_STATUS.pending;
+              const remaining = adjusted.remaining;
+              const status = INVOICE_STATUS[derivedInvoiceStatus(invoice, allTaxNotes)] || INVOICE_STATUS.pending;
               return (
                 <tr key={invoice.number} className="hover:bg-slate-50">
                   <td className={`${voucherTdClass} font-extrabold text-[#1b2b5b]`} dir="ltr">{invoice.number}</td>
                   <td className={voucherTdClass} dir="ltr">{invoice.date}</td>
                   <td className={voucherTdClass} dir="ltr">{money(total)} ر.س</td>
                   <td className={voucherTdClass} dir="ltr">{money(paid)}</td>
-                  <td className={voucherTdClass}><b dir="ltr" className={total - paid > 0.005 ? 'text-red-700' : 'text-green-700'}>{money(Math.max(0, total - paid))} ر.س</b></td>
+                  <td className={voucherTdClass}><b dir="ltr" className={remaining > 0.005 ? 'text-red-700' : 'text-green-700'}>{money(Math.abs(remaining))} ر.س{remaining < -0.005 ? ' دائن' : ''}</b></td>
                   <td className={voucherTdClass}><VoucherBadge tone={status.tone}>{status.label}</VoucherBadge></td>
                 </tr>
               );
@@ -980,6 +995,33 @@ export const CustomerModule: React.FC<{ statementOnly?: boolean }> = ({ statemen
               </tr>
             ))}
             {rows.length === 0 && <tr><td colSpan={5} className="px-2 py-8 text-center font-bold text-slate-400">لا سندات قبض مرتبطة بهذا العميل</td></tr>}
+          </tbody>
+        </table>
+      </div>
+    );
+    const taxNotesTable = (rows: TaxNoteData[]) => (
+      <div className="overflow-x-auto">
+        <table className="w-full min-w-[640px] border-collapse text-right">
+          <thead><tr>
+            <th className={voucherThClass}>رقم الإشعار</th><th className={voucherThClass}>النوع</th>
+            <th className={voucherThClass}>الفاتورة الأصلية</th><th className={voucherThClass}>التاريخ</th>
+            <th className={voucherThClass}>السبب</th><th className={voucherThClass}>الضريبة</th>
+            <th className={voucherThClass}>الإجمالي</th><th className={voucherThClass}>الحالة</th>
+          </tr></thead>
+          <tbody>
+            {rows.map(note => (
+              <tr key={note.id} className="hover:bg-slate-50">
+                <td className={`${voucherTdClass} font-extrabold text-[#1b2b5b]`} dir="ltr">{note.number || 'مسودة'}</td>
+                <td className={voucherTdClass}><VoucherBadge tone={note.kind === 'credit' ? 'out' : 'in'}>{note.kind === 'credit' ? 'دائن' : 'مدين'}</VoucherBadge></td>
+                <td className={voucherTdClass} dir="ltr">{note.originalInvoiceNumber}</td>
+                <td className={voucherTdClass} dir="ltr">{note.date}</td>
+                <td className={`${voucherTdClass} whitespace-normal`}>{note.reason}</td>
+                <td className={voucherTdClass} dir="ltr">{money(note.taxAmount || 0)}</td>
+                <td className={voucherTdClass}><b dir="ltr">{money(note.grandTotal || 0)} ر.س</b></td>
+                <td className={voucherTdClass}><VoucherBadge tone={note.status === 'issued' ? 'ok' : 'draft'}>{note.status === 'issued' ? 'صادر' : 'مسودة'}</VoucherBadge></td>
+              </tr>
+            ))}
+            {rows.length === 0 && <tr><td colSpan={8} className="px-2 py-8 text-center font-bold text-slate-400">لا إشعارات دائنة أو مدينة مرتبطة بهذا العميل</td></tr>}
           </tbody>
         </table>
       </div>
@@ -1081,7 +1123,7 @@ export const CustomerModule: React.FC<{ statementOnly?: boolean }> = ({ statemen
             </div>
           </>
         )}
-        {profileTab === 'invoices' && (<>{stats}<section className={voucherSectionClass}><h2 className={voucherSectionTitleClass}>فواتير العميل</h2>{invoicesTable(invoices)}</section></>)}
+        {profileTab === 'invoices' && (<>{stats}<section className={voucherSectionClass}><h2 className={voucherSectionTitleClass}>فواتير العميل</h2>{invoicesTable(invoices)}</section><section className={voucherSectionClass}><h2 className={voucherSectionTitleClass}>الإشعارات الدائنة والمدينة</h2>{taxNotesTable(customerTaxNotes(customer))}</section></>)}
         {profileTab === 'quotes' && (<>{stats}<section className={voucherSectionClass}><h2 className={voucherSectionTitleClass}>عروض أسعار العميل</h2>{quotesTable(quotesForCustomer)}</section></>)}
         {profileTab === 'receipts' && (<>{stats}<section className={voucherSectionClass}><h2 className={voucherSectionTitleClass}>سندات قبض العميل</h2>{receiptsTable(receipts)}</section></>)}
         {profileTab === 'statement' && (
@@ -1146,7 +1188,7 @@ export const CustomerModule: React.FC<{ statementOnly?: boolean }> = ({ statemen
                 <h2 className={voucherSectionTitleClass}>حذف العميل</h2>
                 <p className="mb-3 flex items-start gap-2 text-xs font-bold leading-5 text-slate-500">
                   <CalendarClock size={15} className="mt-0.5 shrink-0" />
-                  يُمنع الحذف إذا وُجدت فواتير أو سندات أو عروض أو عقود أو بلاغات أو مصاعد أو مطالبات أو ضمانات مرتبطة.
+                  يُمنع الحذف إذا وُجدت فواتير أو سندات أو إشعارات ضريبية أو عروض أو عقود أو بلاغات أو مصاعد أو مطالبات أو ضمانات مرتبطة.
                 </p>
                 <button onClick={() => handleDeleteCustomer(customer)} className={`${voucherBtnClass} border-red-300 text-red-700 hover:bg-red-50`}>
                   <Trash2 size={16} /> حذف العميل
