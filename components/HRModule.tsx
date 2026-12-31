@@ -74,6 +74,20 @@ const calculateEOS = (joinDate: string, totalSalary: number) => {
     }
 };
 
+/* Print anchor: when a payroll/payslip/statement/commission sheet is open,
+   hide everything that is not its ancestor so the sheet starts on page 1
+   (the fixed overlay would otherwise repeat/clip and the list behind it
+   would emit blank pages). Mirrors the shared jf-customer-statement rule. */
+const hrPrintAnchor = (
+    <style>{`@media print{
+      body:has(.jf-hr-print) #root *:not(:has(.jf-hr-print)):not(.jf-hr-print):not(.jf-hr-print *){display:none!important}
+      .jf-hr-print th{white-space:normal!important}
+      .jf-hr-print td{overflow-wrap:anywhere}
+      body #root .jf-hr-print table{font-size:9.5px!important}
+      body #root .jf-hr-print th,body #root .jf-hr-print td{padding-inline:2px!important}
+    }`}</style>
+);
+
 export const HRModule: React.FC = () => {
     const { hasPermission, currentUser } = useAuth();
     const { config } = useData();
@@ -962,8 +976,8 @@ export const HRModule: React.FC = () => {
         const totalPaid = payments.reduce((sum, p) => sum + p.amount, 0);
 
         return (
-            <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-0 sm:items-center sm:p-4" role="dialog" aria-modal="true" aria-label={`كشف حساب موظف ${employee.name}`}>
-                <div style={voucherFontStyle} className="flex max-h-[95dvh] w-full max-w-4xl flex-col overflow-hidden rounded-t-md border border-slate-300 bg-white text-[13px] text-[#14202e] sm:rounded-md">
+            <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-0 sm:items-center sm:p-4 print:static print:bg-white print:p-0" role="dialog" aria-modal="true" aria-label={`كشف حساب موظف ${employee.name}`}>
+                <div style={voucherFontStyle} className="flex max-h-[95dvh] w-full max-w-4xl flex-col overflow-hidden rounded-t-md border border-slate-300 bg-white text-[13px] text-[#14202e] sm:rounded-md print:max-h-none print:max-w-none print:overflow-visible print:border-0">
                     <div className="flex flex-wrap items-center gap-2 border-b border-slate-300 bg-white px-3 py-2">
                         <h3 className="m-0 flex items-center gap-1.5 text-[15px] font-black text-[#1b2b5b]"><FileSpreadsheet size={16} className="text-[#087474]" /> كشف حساب موظف: {employee.name}</h3>
                         <span className="flex-1" />
@@ -972,7 +986,7 @@ export const HRModule: React.FC = () => {
                         <button title="إغلاق كشف الحساب" onClick={() => setViewStatementEmployeeId(null)} className={voucherIconBtnClass}><X size={16} /></button>
                     </div>
                     <div className="flex-1 overflow-y-auto bg-[#eef1f3] p-3 print:overflow-visible print:bg-white print:p-0">
-                        <div id="printable-area" lang="ar" dir="rtl" style={voucherFontStyle} className="jf-print-doc relative mx-auto w-full max-w-[980px] rounded-md border border-slate-400 bg-white p-3.5 text-[#14202e] print:max-w-none print:border-0 print:p-0">
+                        <div id="printable-area" lang="ar" dir="rtl" style={voucherFontStyle} className="jf-print-doc jf-hr-print relative mx-auto w-full max-w-[980px] rounded-md border border-slate-400 bg-white p-3.5 text-[#14202e] print:max-w-none print:border-0 print:p-0">
                             {printHeader('JEELCO Elevators — جيلكو المالية | JEELCO Finance')}
                             <div className="mt-4 text-center"><h2 className="m-0 text-[22px] font-black text-[#1b2b5b]">كشف حساب موظف</h2></div>
                             <p className="mb-3 text-center font-extrabold text-slate-600">
@@ -994,7 +1008,8 @@ export const HRModule: React.FC = () => {
                             </div>
                             <h3 className={voucherSectionTitleClass}>تفاصيل الحركات</h3>
                             <div className="overflow-x-auto">
-                                <table className="w-full min-w-[720px] border-collapse text-right">
+                                <table className="w-full min-w-[720px] border-collapse text-right print:min-w-0 print:table-fixed">
+                                    <colgroup><col className="w-[16%]" /><col className="w-[44%]" /><col className="w-[20%]" /><col className="w-[20%]" /></colgroup>
                                     <thead>
                                         <tr>
                                             <th className={voucherThClass}>التاريخ/الشهر</th>
@@ -1085,7 +1100,7 @@ export const HRModule: React.FC = () => {
         const deductions = (r: PayrollRecord) => r.gosiDeduction + r.loanDeduction + r.absenceDeduction + r.otherDeductions;
 
         return (
-            <div className="fixed inset-0 z-[60] overflow-y-auto bg-[#eef1f3]" dir="rtl" style={voucherFontStyle}>
+            <div className="fixed inset-0 z-[60] overflow-y-auto bg-[#eef1f3] print:static print:overflow-visible print:bg-white" dir="rtl" style={voucherFontStyle}>
                 <header className="no-print sticky top-0 z-20 flex flex-wrap items-center gap-2 border-b border-slate-300 bg-white px-3 py-2">
                     <h2 className="m-0 text-[15px] font-black text-[#1b2b5b]">{title}</h2>
                     <span className="flex-1" />
@@ -1093,8 +1108,8 @@ export const HRModule: React.FC = () => {
                     <button title={hasPending ? 'احفظ واعتمد المسير أولًا' : `طباعة ${title}`} onClick={() => window.print()} disabled={hasPending} className={voucherBtnClass}><Printer size={15} /> طباعة</button>
                     <ShareButton disabled={hasPending} disabledTitle="احفظ واعتمد المسير أولًا" elementId="printable-area" fileName={fileName} documentTitle={title} className="[&>button]:min-h-10 sm:[&>button]:min-h-8 [&>button]:justify-center [&>button]:rounded" />
                 </header>
-                <div className="mx-auto grid max-w-[1100px] gap-3 p-3">
-                    <div id="printable-area" lang="ar" dir="rtl" style={voucherFontStyle} className="jf-print-doc relative mx-auto w-full max-w-[980px] rounded-md border border-slate-400 bg-white p-3.5 text-[13px] text-[#14202e] print:max-w-none print:border-0 print:p-0">
+                <div className="mx-auto grid max-w-[1100px] gap-3 p-3 print:block print:max-w-none print:p-0">
+                    <div id="printable-area" lang="ar" dir="rtl" style={voucherFontStyle} className="jf-print-doc jf-hr-print relative mx-auto w-full max-w-[980px] rounded-md border border-slate-400 bg-white p-3.5 text-[13px] text-[#14202e] print:max-w-none print:border-0 print:p-0">
                         {hasPending && <div className="jf-draft-banner mb-3 border border-amber-200 bg-amber-50 p-2 text-center text-sm font-bold text-amber-900">مسودة غير محفوظة — احفظ واعتمد المسير أولًا</div>}
                         {printHeader('JEELCO Elevators — جيلكو المالية | JEELCO Finance')}
                         <div className="mt-4 text-center"><h2 className="m-0 text-[22px] font-black text-[#1b2b5b]">{title}</h2></div>
@@ -1163,7 +1178,8 @@ export const HRModule: React.FC = () => {
                                     شهر <span dir="ltr">{records[0]?.month}</span> · {records.length} موظف
                                 </p>
                                 <div className="overflow-x-auto">
-                                    <table className="w-full min-w-[900px] border-collapse text-right">
+                                    <table className="w-full min-w-[900px] border-collapse text-right print:min-w-0 print:table-fixed">
+                                        <colgroup>{['19%','8.5%','8%','9%','7%','8%','8%','7.5%','9%','8%','8%','10%'].map((w, i) => <col key={i} style={{ width: w }} />)}</colgroup>
                                         <thead>
                                             <tr>
                                                 {['الموظف', 'الأساسي', 'البدلات', 'عمولات/إضافي', 'مكافآت', 'التأمينات', 'سلف/غياب', 'خصومات أخرى', 'الصافي', 'المدفوع', 'المتبقي', 'الحالة'].map(h => (
@@ -1176,12 +1192,12 @@ export const HRModule: React.FC = () => {
                                                 <tr key={r.id}>
                                                     <td className={`${voucherTdClass} whitespace-normal break-words font-black`}>{r.employeeName}</td>
                                                     {[r.basicSalary, allowances(r), r.commissions + (r.overtimeAmount ?? 0), r.bonuses, r.gosiDeduction, r.loanDeduction + r.absenceDeduction, r.otherDeductions].map((v, i) => (
-                                                        <td key={i} className={`${voucherTdClass} tabular-nums`} dir="ltr">{money(v)}</td>
+                                                        <td key={i} className={`${voucherTdClass} tabular-nums print:whitespace-normal`} dir="ltr">{money(v)}</td>
                                                     ))}
-                                                    <td className={`${voucherTdClass} font-black tabular-nums text-[#065f5b]`} dir="ltr">{money(r.netSalary)}</td>
-                                                    <td className={`${voucherTdClass} tabular-nums`} dir="ltr">{money(getPaidPayrollAmount(r))}</td>
-                                                    <td className={`${voucherTdClass} tabular-nums`} dir="ltr">{money(getPayrollRemaining(r))}</td>
-                                                    <td className={voucherTdClass}>{payrollStatusLabel(r)}</td>
+                                                    <td className={`${voucherTdClass} font-black tabular-nums text-[#065f5b] print:whitespace-normal`} dir="ltr">{money(r.netSalary)}</td>
+                                                    <td className={`${voucherTdClass} tabular-nums print:whitespace-normal`} dir="ltr">{money(getPaidPayrollAmount(r))}</td>
+                                                    <td className={`${voucherTdClass} tabular-nums print:whitespace-normal`} dir="ltr">{money(getPayrollRemaining(r))}</td>
+                                                    <td className={`${voucherTdClass} print:whitespace-normal`}>{payrollStatusLabel(r)}</td>
                                                 </tr>
                                             ))}
                                         </tbody>
@@ -1199,7 +1215,7 @@ export const HRModule: React.FC = () => {
                                                   records.reduce((sum, r) => sum + getPaidPayrollAmount(r), 0),
                                                   records.reduce((sum, r) => sum + getPayrollRemaining(r), 0),
                                                 ].map((v, i) => (
-                                                    <td key={i} className={`${voucherTdClass} font-black tabular-nums text-[#1b2b5b]`} dir="ltr">{money(v)}</td>
+                                                    <td key={i} className={`${voucherTdClass} font-black tabular-nums text-[#1b2b5b] print:whitespace-normal`} dir="ltr">{money(v)}</td>
                                                 ))}
                                                 <td className={voucherTdClass} />
                                             </tr>
@@ -1219,6 +1235,7 @@ export const HRModule: React.FC = () => {
 
     return (
         <div dir="rtl" style={voucherFontStyle} className="flex-1 overflow-auto bg-[#eef1f3] text-[13px] text-[#14202e] print:overflow-visible print:bg-white">
+            {hrPrintAnchor}
             <header className="no-print sticky top-0 z-20 flex items-center gap-2.5 border-b border-slate-300 bg-white px-3 py-2">
                 <h1 className="m-0 flex items-center gap-2 text-[15px] font-black text-[#1b2b5b]"><Users size={17} className="text-[#087474]" /> الموارد البشرية والعمولات</h1>
                 <div className="hidden max-w-[420px] flex-1 sm:block">

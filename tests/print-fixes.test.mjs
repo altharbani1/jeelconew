@@ -16,8 +16,8 @@ test('vouchers/purchases print with safe A4 margins and page numbers', () => {
 });
 
 test('totals footer prints once, table header repeats', () => {
-  assert.match(index, /body #root \.jf-print-doc tfoot \{ display: table-row-group/);
-  assert.match(index, /body #root \.jf-print-doc thead \{ display: table-header-group/);
+  assert.match(index, /body #root :is\(\.jf-print-doc,\.jf-print-doc-landscape\) tfoot \{ display: table-row-group/);
+  assert.match(index, /body #root :is\(\.jf-print-doc,\.jf-print-doc-landscape\) thead \{ display: table-header-group/);
   assert.match(index, /body #root \.jf-keep \{ break-inside: avoid/);
 });
 
@@ -44,6 +44,6 @@ test('no drawn stamp without an uploaded stamp; draft mark prints', () => {
 
 test('action column hidden in print, voucher fills the sheet', () => {
   assert.match(purchase, /print:hidden`}>إجراء<\/th>/);
-  assert.match(index, /body #root \.jf-voucher \{[^}]*min-height: 262mm/s);
+  assert.match(index, /body #root \.jf-voucher \{[^}]*min-height: 254mm/s);
   assert.match(index, /body #root \.jf-voucher \.jf-voucher-end \{ margin-top: auto/);
 });

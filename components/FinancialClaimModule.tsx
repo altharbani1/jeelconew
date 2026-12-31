@@ -480,27 +480,23 @@ export const FinancialClaimModule: React.FC = () => {
             <p className="mb-1 mt-4 text-center font-bold">السلام عليكم ورحمة الله وبركاته،،،</p>
             <p className="m-0 text-center font-bold text-slate-600">نأمل من سعادتكم التكرم بصرف الدفعة المستحقة وذلك عن:</p>
 
-            <div className="mt-3 overflow-x-auto print:overflow-visible">
-              <table className="w-full min-w-[420px] border-collapse print:min-w-0">
-                <thead><tr>
-                  <th className={voucherThClass}>تفاصيل الدفعة / البيان</th>
-                  <th className={`${voucherThClass} w-[170px]`}>المبلغ (ر.س)</th>
-                </tr></thead>
-                <tbody><tr>
-                  <td className="whitespace-pre-line break-words border-b border-slate-200 px-3 py-3 align-top font-bold leading-6">
-                    {currentClaim.description || '—'}
-                  </td>
-                  <td dir="ltr" className="border-b border-slate-200 bg-[#eef6f6] px-3 py-3 text-center align-top text-xl font-black tabular-nums text-[#065f5b]">
-                    {formatInvoiceMoney(currentClaim.claimAmount)}
-                  </td>
-                </tr></tbody>
-                <tfoot><tr>
-                  <td colSpan={2} className="px-3 py-2 text-center font-bold">
-                    <span className="text-slate-500">المبلغ كتابة: </span>
-                    <span className="text-[#1b2b5b]">{currentClaim.claimAmount > 0 ? amountInArabicWords(currentClaim.claimAmount) : '—'}</span>
-                  </td>
-                </tr></tfoot>
-              </table>
+            {/* Description flows as a block (not one table row) so a long
+                statement breaks across pages instead of leaving page 1 blank. */}
+            <div className="mt-3 overflow-hidden rounded border border-slate-300">
+              <div className="bg-slate-100 px-3 py-1.5 text-xs font-black text-slate-600">تفاصيل الدفعة / البيان</div>
+              <p className="m-0 whitespace-pre-line break-words px-3 py-3 font-bold leading-6">
+                {currentClaim.description || '—'}
+              </p>
+              <div className="jf-keep flex flex-wrap items-center justify-between gap-2 border-t border-slate-300 bg-[#eef6f6] px-3 py-2">
+                <span className="font-black text-[#1b2b5b]">المبلغ المستحق (ر.س)</span>
+                <span dir="ltr" className="whitespace-nowrap text-xl font-black tabular-nums text-[#065f5b]">
+                  {formatInvoiceMoney(currentClaim.claimAmount)}
+                </span>
+              </div>
+              <p className="m-0 border-t border-slate-200 px-3 py-2 text-center font-bold">
+                <span className="text-slate-500">المبلغ كتابة: </span>
+                <span className="text-[#1b2b5b]">{currentClaim.claimAmount > 0 ? amountInArabicWords(currentClaim.claimAmount) : '—'}</span>
+              </p>
             </div>
 
             {currentClaim.notes?.trim() && (
@@ -522,11 +518,11 @@ export const FinancialClaimModule: React.FC = () => {
               </section>
             )}
 
-            <div className="jf-voucher-end jf-keep">
+            <div className="jf-keep mt-8 print:mt-2">
               {config.stamp && (
-                <img src={config.stamp} alt="ختم الشركة" className="mx-auto mt-4 h-[104px] w-[104px] -rotate-6 object-contain opacity-90 mix-blend-multiply" />
+                <img src={config.stamp} alt="ختم الشركة" className="mx-auto mt-4 h-[104px] w-[104px] -rotate-6 object-contain opacity-90 mix-blend-multiply print:mt-2 print:h-16 print:w-16" />
               )}
-              <div className="mt-9 grid grid-cols-2 gap-5 text-center font-extrabold text-slate-600">
+              <div className="mt-9 grid grid-cols-2 gap-5 text-center font-extrabold text-slate-600 print:mt-4">
                 <div className="border-t border-slate-400 pt-1.5">الإدارة المالية</div>
                 <div className="border-t border-slate-400 pt-1.5">الختم والتوقيع</div>
               </div>

@@ -1,0 +1,26 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+
+const index = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+const pdf = readFileSync(new URL('../lib/pdfShareService.ts', import.meta.url), 'utf8');
+
+test('Page Border repeats on portrait, landscape and quote named pages', () => {
+  for (const page of ['jf-finance', 'jf-finance-landscape', 'jf-quote']) {
+    const block = index.match(new RegExp(`@page ${page} \\{[\\s\\S]*?\\n    \\}`))?.[0] || '';
+    assert.match(block, /border: 0\.9pt solid #087474/);
+    assert.match(block, /outline: 0\.35pt solid #1b2b5b/);
+    assert.match(block, /@top-center/);
+    assert.match(block, /counter\(page\).*counter\(pages\)/);
+  }
+  assert.match(index, /\.quote-print-document \{ page: jf-quote/);
+  assert.match(index, /\.jf-print-doc-landscape \{ page: jf-finance-landscape/);
+});
+
+test('shared PDF draws Document Border, header and page numbers', () => {
+  assert.match(pdf, /pdf\.rect\(6, 6, 198, 285\)/);
+  assert.match(pdf, /pdf\.rect\(7\.6, 7\.6, 194\.8, 281\.8\)/);
+  assert.match(pdf, /JEELCO Finance/);
+  assert.match(pdf, /Page \$\{index \+ 1\} of \$\{slices\.length\}/);
+  assert.match(pdf, /querySelectorAll\('tr, \.jf-keep'\)/);
+});

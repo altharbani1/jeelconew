@@ -201,7 +201,7 @@ export const FormsModule: React.FC = () => {
   // --- Shared Header & Footer Components ---
   const FormHeader = ({ title }: { title: string }) => (
     <>
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded border-b-[3px] border-[#087474] bg-[#1b2b5b] px-3.5 py-2.5 text-white">
+      <div className="mb-4 print:mb-2 flex flex-wrap items-center justify-between gap-3 rounded border-b-[3px] border-[#087474] bg-[#1b2b5b] px-3.5 py-2.5 print:py-1.5 text-white">
         <div className="flex min-w-0 items-center gap-3">
           {config.logo && <img src={config.logo} alt="جيلكو للمصاعد" className="h-11 max-w-[40mm] rounded bg-white object-contain p-1" />}
           <div className="min-w-0">
@@ -218,7 +218,7 @@ export const FormsModule: React.FC = () => {
           </div>
         )}
       </div>
-      <div className="mb-4 text-center">
+      <div className="mb-4 print:mb-2 text-center">
           <h2 className="m-0 text-[22px] font-black text-[#1b2b5b]">{title}</h2>
           {dirty && <div className="jf-draft-banner mx-auto mt-2 max-w-md border border-amber-200 bg-amber-50 p-2 text-sm font-bold text-amber-900">مسودة غير محفوظة — احفظ النموذج أولًا</div>}
       </div>
@@ -226,7 +226,7 @@ export const FormsModule: React.FC = () => {
   );
 
   const FormFooter = () => (
-    <footer className="jf-keep mt-auto w-full pt-4">
+    <footer className="jf-keep mt-auto w-full pt-4 print:pt-2">
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-2 text-[11px] font-bold text-slate-500">
             <span>{config.footerText}</span>
             <span dir="ltr">{[config.contactPhone, config.contactEmail, config.website].filter(Boolean).join(' · ')}</span>
@@ -235,10 +235,10 @@ export const FormsModule: React.FC = () => {
   );
 
   const renderHandoverForm = () => (
-    <div className="bg-white w-full max-w-[210mm] mx-auto p-8 relative flex flex-col border-2 border-slate-300 print:shadow-none print:w-[210mm] print:h-[296mm] print:m-0 print:overflow-hidden">
+    <div className="bg-white w-full max-w-[210mm] mx-auto p-8 relative flex flex-col border-2 border-slate-300 print:shadow-none print:w-auto print:max-w-none print:h-auto print:min-h-0 print:m-0 print:overflow-visible print:border-0 print:p-[2mm]">
         <FormHeader title="محضر استلام وتشغيل (Handover Certificate)" />
 
-        <div className="rounded border border-slate-300 p-3 space-y-5 flex-1 flex flex-col">
+        <div className="rounded border border-slate-300 p-3 space-y-5 print:space-y-3 flex-1 flex flex-col print:border-0">
             {/* Project Details Grid */}
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 shrink-0">
                 <div>
@@ -293,17 +293,17 @@ export const FormsModule: React.FC = () => {
         </div>
 
         {/* Signatures */}
-        <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-3 shrink-0 mb-4">
+        <div className="jf-keep mt-6 print:mt-3 grid grid-cols-1 gap-4 sm:grid-cols-3 shrink-0 mb-4 print:mb-1">
             <div className="text-center">
-                <p className="font-bold mb-6 text-[#14202e] text-xs">مهندس التركيب</p>
+                <p className="font-bold mb-6 print:mb-2 text-[#14202e] text-xs">مهندس التركيب</p>
                 <input type="text" className={`${voucherInputClass} text-center`} placeholder="التوقيع" />
             </div>
             <div className="text-center">
-                <p className="font-bold mb-6 text-[#14202e] text-xs">مدير المشاريع</p>
+                <p className="font-bold mb-6 print:mb-2 text-[#14202e] text-xs">مدير المشاريع</p>
                 <input type="text" className={`${voucherInputClass} text-center`} placeholder="التوقيع" />
             </div>
             <div className="text-center">
-                <p className="font-bold mb-6 text-[#14202e] text-xs">توقيع العميل</p>
+                <p className="font-bold mb-6 print:mb-2 text-[#14202e] text-xs">توقيع العميل</p>
                 <input type="text" className={`${voucherInputClass} text-center`} placeholder="التوقيع" />
             </div>
         </div>
@@ -313,10 +313,10 @@ export const FormsModule: React.FC = () => {
   );
 
   const renderDeliveryForm = () => (
-    <div className="bg-white w-full max-w-[210mm] mx-auto p-8 relative flex flex-col border-2 border-slate-300 print:shadow-none print:w-[210mm] print:h-[296mm] print:m-0 print:overflow-hidden">
+    <div className="bg-white w-full max-w-[210mm] mx-auto p-8 relative flex flex-col border-2 border-slate-300 print:shadow-none print:w-auto print:max-w-none print:h-auto print:min-h-0 print:m-0 print:overflow-visible print:border-0 print:p-[2mm]">
         <FormHeader title="سند تسليم مواد (Delivery Note)" />
 
-        <div className="rounded border border-slate-300 p-3 space-y-5 flex-1 flex flex-col">
+        <div className="rounded border border-slate-300 p-3 space-y-5 print:space-y-3 flex-1 flex flex-col print:border-0">
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 shrink-0">
                 <div>
                     <label className={voucherLabelClass}>اسم العميل</label>
@@ -337,7 +337,8 @@ export const FormsModule: React.FC = () => {
             </div>
 
             <div className="mt-3 flex-1 overflow-x-auto">
-                <table className="w-full min-w-[560px] border-collapse">
+                <table className="w-full min-w-[560px] border-collapse print:min-w-0 print:table-fixed">
+                    <colgroup><col className="w-[8%]" /><col className="w-[38%]" /><col className="w-[14%]" /><col className="w-[14%]" /><col className="w-[26%]" /></colgroup>
                     <thead>
                         <tr className="bg-[#1b2b5b] text-white">
                             <th className="p-2 border border-slate-300 w-10 text-center rounded-tr-lg">#</th>
@@ -367,17 +368,17 @@ export const FormsModule: React.FC = () => {
             </div>
         </div>
 
-        <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-3 shrink-0 mb-4">
+        <div className="jf-keep mt-6 print:mt-3 grid grid-cols-1 gap-4 sm:grid-cols-3 shrink-0 mb-4 print:mb-1">
             <div className="text-center">
-                <p className="font-bold mb-6 text-[#14202e] text-xs">أمين المستودع</p>
+                <p className="font-bold mb-6 print:mb-2 text-[#14202e] text-xs">أمين المستودع</p>
                 <input type="text" className={`${voucherInputClass} text-center`} placeholder="التوقيع" />
             </div>
             <div className="text-center">
-                <p className="font-bold mb-6 text-[#14202e] text-xs">الناقل / السائق</p>
+                <p className="font-bold mb-6 print:mb-2 text-[#14202e] text-xs">الناقل / السائق</p>
                 <input type="text" className={`${voucherInputClass} text-center`} placeholder="التوقيع" />
             </div>
             <div className="text-center">
-                <p className="font-bold mb-6 text-[#14202e] text-xs">استلام العميل</p>
+                <p className="font-bold mb-6 print:mb-2 text-[#14202e] text-xs">استلام العميل</p>
                 <input type="text" className={`${voucherInputClass} text-center`} placeholder="التوقيع" />
             </div>
         </div>
@@ -387,7 +388,7 @@ export const FormsModule: React.FC = () => {
   );
 
   const renderReadinessForm = () => (
-    <div className="bg-white w-full max-w-[210mm] mx-auto p-8 relative flex flex-col border-2 border-slate-300 print:shadow-none print:w-[210mm] print:h-[296mm] print:m-0 print:overflow-hidden">
+    <div className="bg-white w-full max-w-[210mm] mx-auto p-8 relative flex flex-col border-2 border-slate-300 print:shadow-none print:w-auto print:max-w-none print:h-auto print:min-h-0 print:m-0 print:overflow-visible print:border-0 print:p-[2mm]">
         <FormHeader title="قائمة التحقق من جاهزية الموقع (Site Readiness Checklist)" />
 
         <div className="mb-3 shrink-0 rounded border border-slate-300 bg-slate-50 p-3 text-xs font-bold">
@@ -443,13 +444,13 @@ export const FormsModule: React.FC = () => {
             </div>
         </div>
 
-        <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2 shrink-0 mb-4">
+        <div className="jf-keep mt-6 print:mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2 shrink-0 mb-4 print:mb-1">
             <div className="text-center">
-                <p className="font-bold mb-6 text-[#14202e] text-xs">مهندس الموقع (جيلكو)</p>
+                <p className="font-bold mb-6 print:mb-2 text-[#14202e] text-xs">مهندس الموقع (جيلكو)</p>
                 <input type="text" className={`${voucherInputClass} text-center`} placeholder="التوقيع" />
             </div>
             <div className="text-center">
-                <p className="font-bold mb-6 text-[#14202e] text-xs">إقرار العميل بالجاهزية</p>
+                <p className="font-bold mb-6 print:mb-2 text-[#14202e] text-xs">إقرار العميل بالجاهزية</p>
                 <input type="text" className={`${voucherInputClass} text-center`} placeholder="التوقيع" />
             </div>
         </div>
@@ -459,10 +460,10 @@ export const FormsModule: React.FC = () => {
   );
 
   const renderMaintenanceForm = () => (
-      <div className="bg-white w-full max-w-[210mm] mx-auto p-8 relative flex flex-col border-2 border-slate-300 print:shadow-none print:w-[210mm] print:h-[296mm] print:m-0 print:overflow-hidden">
+      <div className="bg-white w-full max-w-[210mm] mx-auto p-8 relative flex flex-col border-2 border-slate-300 print:shadow-none print:w-auto print:max-w-none print:h-auto print:min-h-0 print:m-0 print:overflow-visible print:border-0 print:p-[2mm]">
         <FormHeader title="نموذج طلب صيانة (Maintenance Request)" />
 
-        <div className="rounded border border-slate-300 p-3 space-y-5 flex-1 flex flex-col">
+        <div className="rounded border border-slate-300 p-3 space-y-5 print:space-y-3 flex-1 flex flex-col print:border-0">
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 shrink-0">
                 <div>
                     <label className={voucherLabelClass}>اسم العميل</label>
@@ -496,11 +497,11 @@ export const FormsModule: React.FC = () => {
                 </div>
             </div>
             
-            <div className="mt-3 flex-1 rounded border border-slate-300 bg-white p-3">
+            <div className="mt-3 print:mt-1 flex-1 rounded border border-slate-300 bg-white p-3 print:p-2">
                 <h3 className="font-bold text-sm mb-4 border-b border-slate-300 pb-2 text-[#14202e] flex items-center gap-2">
                     <FileText size={16}/> تقرير الفني (للاستخدام الداخلي)
                 </h3>
-                <div className="space-y-4">
+                <div className="space-y-4 print:space-y-2">
                     <div className="grid gap-3 sm:grid-cols-3">
                         <div className="flex-1"><label className="text-xs text-slate-500 font-bold">تاريخ الزيارة:</label> <input type="date" className={voucherInputClass} /></div>
                         <div className="flex-1"><label className="text-xs text-slate-500 font-bold">وقت الوصول:</label> <input type="time" className={voucherInputClass} /></div>
@@ -512,13 +513,13 @@ export const FormsModule: React.FC = () => {
             </div>
         </div>
 
-        <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2 shrink-0 mb-4">
+        <div className="jf-keep mt-6 print:mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2 shrink-0 mb-4 print:mb-1">
             <div className="text-center">
-                <p className="font-bold mb-6 text-[#14202e] text-xs">توقيع الفني</p>
+                <p className="font-bold mb-6 print:mb-2 text-[#14202e] text-xs">توقيع الفني</p>
                 <input type="text" className={`${voucherInputClass} text-center`} placeholder="التوقيع" />
             </div>
             <div className="text-center">
-                <p className="font-bold mb-6 text-[#14202e] text-xs">مصادقة العميل على الإنجاز</p>
+                <p className="font-bold mb-6 print:mb-2 text-[#14202e] text-xs">مصادقة العميل على الإنجاز</p>
                 <input type="text" className={`${voucherInputClass} text-center`} placeholder="التوقيع" />
             </div>
         </div>
@@ -548,6 +549,19 @@ export const FormsModule: React.FC = () => {
 
   return (
     <div dir="rtl" style={voucherFontStyle} className="min-h-0 flex-1 overflow-auto bg-[#eef1f3] text-[13px] text-[#14202e] print:overflow-visible print:bg-white">
+        {/* Print anchor + form-field print sizing: the sheet starts on page 1;
+            the central page border is the only frame (no inner A4 frame). */}
+        <style>{`@media print{
+          body:has(.jf-form-sheet) #root *:not(:has(.jf-form-sheet)):not(.jf-form-sheet):not(.jf-form-sheet *){display:none!important}
+          .jf-form-sheet input,.jf-form-sheet textarea,.jf-form-sheet select{font-size:11px!important}
+          .jf-form-sheet input{min-height:26px!important;padding-block:2px!important}
+          .jf-form-sheet textarea{height:48px!important}
+          .jf-form-sheet tr{height:auto!important}
+          .jf-form-sheet td input{height:24px!important;padding-block:1px!important}
+          .jf-form-sheet th{white-space:normal!important}
+          .jf-form-sheet label{break-inside:avoid}
+          .jf-form-sheet h2{font-size:19px!important}
+        }`}</style>
         {!selectedForm ? (<>
             <header className="sticky top-0 z-20 flex flex-wrap items-center gap-2.5 border-b border-slate-300 bg-white px-3 py-2">
                 <h1 className="m-0 flex items-center gap-2 text-[15px] font-black text-[#1b2b5b]"><FileText size={17} className="text-[#087474]" /> النماذج والمستندات</h1>
@@ -676,7 +690,7 @@ export const FormsModule: React.FC = () => {
                     <div onInput={() => { setPreparedFile(null); if (currentRecord?.status !== 'approved') setDirty(true); }}
                          onChange={() => { setPreparedFile(null); if (currentRecord?.status !== 'approved') setDirty(true); }}
                          id="printable-area" style={voucherFontStyle}
-                         className="jf-print-doc relative mx-auto w-full max-w-[860px] rounded-md border border-slate-400 bg-white text-[#14202e] print:max-w-none print:border-0">
+                         className="jf-print-doc jf-form-sheet relative mx-auto w-full max-w-[860px] rounded-md border border-slate-400 bg-white text-[#14202e] print:max-w-none print:border-0">
                         {selectedForm === 'elevator-survey' && dirty && <div className="jf-draft-banner m-3 border border-amber-200 bg-amber-50 p-2 text-center text-sm font-bold text-amber-900">مسودة غير محفوظة — احفظ النموذج أولًا</div>}
                         {selectedForm === 'elevator-survey' && <ElevatorSurveyForm config={config} data={Object.fromEntries(
                             Object.entries(formData).filter((entry): entry is [string, string] => typeof entry[1] === 'string')

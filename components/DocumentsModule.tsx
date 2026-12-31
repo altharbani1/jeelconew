@@ -297,7 +297,7 @@ export const DocumentsModule: React.FC = () => {
                     <button type="button" onClick={() => setViewMode('list')} className={voucherBtnClass}><XCircle size={15} /> إغلاق</button>
                 </div>
             </div>
-            <div id="printable-area" dir="rtl" style={voucherFontStyle} className="jf-print-doc relative mx-auto w-full max-w-[860px] rounded-md border border-slate-400 bg-white p-3.5 text-[#14202e] print:max-w-none print:border-0 print:p-0">
+            <div id="printable-area" dir="rtl" style={voucherFontStyle} className="jf-print-doc jf-documents-register relative mx-auto w-full max-w-[860px] rounded-md border border-slate-400 bg-white p-3.5 text-[#14202e] print:max-w-none print:border-0 print:p-0">
                 <header className="flex flex-wrap items-center justify-between gap-3 rounded border-b-[3px] border-[#087474] bg-[#1b2b5b] px-3.5 py-2.5 text-white">
                     <div className="flex items-center gap-3">
                         {config.logo && <img src={config.logo} alt="جيلكو للمصاعد" className="h-11 max-w-[40mm] rounded bg-white object-contain p-1" />}
@@ -311,7 +311,8 @@ export const DocumentsModule: React.FC = () => {
                 <div className="mt-4 text-center"><h2 className="m-0 text-[22px] font-black text-[#1b2b5b]">سجل الوثائق</h2></div>
                 <p className="mb-3 text-center font-extrabold text-slate-600">{filteredDocuments.length} وثيقة{filterCategory !== 'all' ? ` — ${CATEGORIES.find(c => c.id === filterCategory)?.label}` : ''}</p>
                 <div className="overflow-x-auto">
-                    <table className="w-full min-w-[640px] border-collapse">
+                    <table className="w-full min-w-[640px] border-collapse print:min-w-0 print:table-fixed">
+                        <colgroup><col className="w-[6%]" /><col className="w-[38%]" /><col className="w-[16%]" /><col className="w-[16%]" /><col className="w-[12%]" /><col className="w-[12%]" /></colgroup>
                         <thead><tr>
                             <th className={voucherThClass}>#</th><th className={voucherThClass}>عنوان الوثيقة</th><th className={voucherThClass}>التصنيف</th>
                             <th className={voucherThClass}>رقم المرجع</th><th className={voucherThClass}>الانتهاء</th><th className={voucherThClass}>الحالة</th>
@@ -320,11 +321,11 @@ export const DocumentsModule: React.FC = () => {
                             {filteredDocuments.map((doc, idx) => (
                                 <tr key={doc.id}>
                                     <td className={voucherTdClass}>{idx + 1}</td>
-                                    <td className={`${voucherTdClass} whitespace-normal font-bold`}>{doc.title}</td>
-                                    <td className={voucherTdClass}>{CATEGORIES.find(c => c.id === doc.category)?.label || '—'}</td>
-                                    <td className={`${voucherTdClass} tabular-nums`}>{doc.referenceNumber || '—'}</td>
-                                    <td className={`${voucherTdClass} tabular-nums`}>{doc.expiryDate || 'دائم'}</td>
-                                    <td className={voucherTdClass}>{statusBadge(doc)}</td>
+                                    <td className={`${voucherTdClass} whitespace-normal break-words font-bold`}>{doc.title}</td>
+                                    <td className={`${voucherTdClass} print:whitespace-normal`}>{CATEGORIES.find(c => c.id === doc.category)?.label || '—'}</td>
+                                    <td className={`${voucherTdClass} tabular-nums print:whitespace-normal print:break-all`}>{doc.referenceNumber || '—'}</td>
+                                    <td className={`${voucherTdClass} tabular-nums print:whitespace-normal`}>{doc.expiryDate || 'دائم'}</td>
+                                    <td className={`${voucherTdClass} print:whitespace-normal`}>{statusBadge(doc)}</td>
                                 </tr>
                             ))}
                             {filteredDocuments.length === 0 && <tr><td colSpan={6} className="border-b border-slate-200 px-2 py-6 text-center font-bold text-slate-500">لا توجد وثائق مطابقة للتصفية.</td></tr>}
@@ -341,6 +342,9 @@ export const DocumentsModule: React.FC = () => {
 
     return (
         <div dir="rtl" style={voucherFontStyle} className="min-h-0 flex-1 overflow-auto bg-[#eef1f3] text-[13px] text-[#14202e] print:overflow-visible print:bg-white">
+            {/* Print anchor: the register overlay sits above the list; without
+                this the list's hidden flow emits a blank first page. */}
+            <style>{`@media print{body:has(.jf-documents-register) #root *:not(:has(.jf-documents-register)):not(.jf-documents-register):not(.jf-documents-register *){display:none!important}}`}</style>
             <header className="no-print sticky top-0 z-20 flex flex-wrap items-center gap-2.5 border-b border-slate-300 bg-white px-3 py-2">
                 <h1 className="m-0 flex items-center gap-2 text-[15px] font-black text-[#1b2b5b]"><FileText size={17} className="text-[#087474]" /> الوثائق والمستندات</h1>
                 <div className="relative order-first w-full sm:order-none sm:max-w-[420px] sm:flex-1">

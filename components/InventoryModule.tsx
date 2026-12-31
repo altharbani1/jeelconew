@@ -105,7 +105,8 @@ export const InventoryModule: React.FC = () => {
 
     const stockTable = (rows: SupplierProduct[], withActions: boolean) => (
         <div className="overflow-x-auto">
-            <table className="w-full min-w-[820px] border-collapse text-right">
+            <table className="w-full min-w-[820px] border-collapse text-right print:min-w-0 print:table-fixed">
+                <colgroup>{(withActions ? ['26%','16%','8%','12%','10%','13%','9%','6%'] : ['40%','13%','6%','12%','8%','13%','8%']).map((w, i) => <col key={i} style={{ width: w }} />)}</colgroup>
                 <thead>
                     <tr>
                         <th className={voucherThClass}>الصنف</th>
@@ -122,12 +123,12 @@ export const InventoryModule: React.FC = () => {
                     {rows.map(product => (
                         <tr key={product.id} className="hover:bg-[#f4f8f8]">
                             <td className={`${voucherTdClass} whitespace-normal break-words font-black text-slate-900`}>{product.name}</td>
-                            <td className={`${voucherTdClass} tabular-nums text-slate-500`} dir="ltr">{product.partNumber || '—'}</td>
-                            <td className={voucherTdClass}>{product.unit || 'حبة'}</td>
-                            <td className={`${voucherTdClass} tabular-nums`} dir="ltr">{money(product.purchasePrice || 0)}</td>
+                            <td className={`${voucherTdClass} tabular-nums text-slate-500 print:whitespace-normal print:break-all`} dir="ltr">{product.partNumber || '—'}</td>
+                            <td className={`${voucherTdClass} print:whitespace-normal`}>{product.unit || 'حبة'}</td>
+                            <td className={`${voucherTdClass} tabular-nums print:whitespace-normal`} dir="ltr">{money(product.purchasePrice || 0)}</td>
                             <td className={`${voucherTdClass} font-black tabular-nums ${qty(product) <= LOW_STOCK_LIMIT ? 'text-red-700' : 'text-[#065f5b]'}`} dir="ltr">{qty(product)}</td>
-                            <td className={`${voucherTdClass} font-black tabular-nums text-[#1b2b5b]`} dir="ltr">{money(qty(product) * (product.purchasePrice || 0))}</td>
-                            <td className={voucherTdClass}>{stockBadge(product)}</td>
+                            <td className={`${voucherTdClass} font-black tabular-nums text-[#1b2b5b] print:whitespace-normal`} dir="ltr">{money(qty(product) * (product.purchasePrice || 0))}</td>
+                            <td className={`${voucherTdClass} print:whitespace-normal`}>{stockBadge(product)}</td>
                             {withActions && (
                                 <td className={voucherTdClass}>
                                     <div className="flex gap-1">
@@ -146,7 +147,7 @@ export const InventoryModule: React.FC = () => {
                     <tfoot>
                         <tr className="bg-slate-50">
                             <td colSpan={5} className={`${voucherTdClass} text-left font-black text-[#1b2b5b]`}>إجمالي قيمة الأصناف المعروضة</td>
-                            <td className={`${voucherTdClass} font-black tabular-nums text-[#1b2b5b]`} dir="ltr">{money(rows.reduce((s, p) => s + qty(p) * (p.purchasePrice || 0), 0))}</td>
+                            <td className={`${voucherTdClass} font-black tabular-nums text-[#1b2b5b] print:whitespace-normal`} dir="ltr">{money(rows.reduce((s, p) => s + qty(p) * (p.purchasePrice || 0), 0))}</td>
                             <td colSpan={withActions ? 2 : 1} className={voucherTdClass} />
                         </tr>
                     </tfoot>
@@ -169,7 +170,7 @@ export const InventoryModule: React.FC = () => {
                     </div>
                 )}
             </header>
-            <div className="mx-auto grid max-w-[1400px] gap-3 p-3 pb-20 sm:pb-3">{children}</div>
+            <div className="mx-auto grid max-w-[1400px] gap-3 p-3 pb-20 sm:pb-3 print:block print:max-w-none print:p-0">{children}</div>
             <nav aria-label="تنقل المخزون" className="no-print fixed inset-x-0 bottom-0 z-30 flex bg-[#1b2b5b] sm:hidden">
                 <button onClick={() => { setActiveTab('stock'); setPrintView(false); }} className={`min-h-12 flex-1 px-1 py-3 text-xs font-extrabold ${activeTab === 'stock' && !printView ? 'bg-[#087474]/40 text-white' : 'text-[#d7e0f2]'}`}>المستودع (الأرصدة)</button>
                 <button onClick={() => { setActiveTab('transactions'); setPrintView(false); }} className={`min-h-12 flex-1 px-1 py-3 text-xs font-extrabold ${activeTab === 'transactions' && !printView ? 'bg-[#087474]/40 text-white' : 'text-[#d7e0f2]'}`}>سجل الحركات</button>
@@ -285,7 +286,8 @@ export const InventoryModule: React.FC = () => {
             <section className="overflow-hidden rounded-md border border-slate-300 bg-white">
                 {activeTab === 'stock' ? stockTable(filteredProducts, true) : (
                     <div className="overflow-x-auto">
-                        <table className="w-full min-w-[820px] border-collapse text-right">
+                        <table className="w-full min-w-[820px] border-collapse text-right print:min-w-0 print:table-fixed">
+                            <colgroup>{['30%','14%','12%','10%','14%','20%'].map((w, i) => <col key={i} style={{ width: w }} />)}</colgroup>
                             <thead>
                                 <tr>
                                     <th className={voucherThClass}>الصنف</th>

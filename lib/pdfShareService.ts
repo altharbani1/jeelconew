@@ -59,7 +59,7 @@ function getSafePageEnd(target: HTMLElement, canvas: HTMLCanvasElement, start: n
     // share borders, so repeatedly backing up through them would reach the
     // table header and force a split at the original page boundary.
     if (keepRows) {
-        for (const row of Array.from(target.querySelectorAll('tr'))) {
+        for (const row of Array.from(target.querySelectorAll('tr, .jf-keep'))) {
             const rect = row.getBoundingClientRect();
             const top = (rect.top - targetRect.top) * scale;
             const bottom = (rect.bottom - targetRect.top) * scale;
@@ -159,10 +159,14 @@ export async function generatePdfBlob(elementId: string, fileName: string, sourc
     const pdf = new jsPDF('p', 'mm', 'a4');
 
     const ticketReference = element.dataset.ticketReference;
-    const margin = ticketReference === undefined ? 0 : 12;
-    const contentWidth = 210 - 2 * margin;
-    const contentHeight = 297 - 2 * margin;
-    let pdfPageIndex = 0;
+    // Exported/shared PDFs carry the same Page Border as browser printing:
+    // content sits inside a double navy/teal frame with header and paging.
+    const marginX = ticketReference === undefined ? 10 : 12;
+    const marginTop = 14;
+    const marginBottom = 14;
+    const contentWidth = 210 - 2 * marginX;
+    const contentHeight = 297 - marginTop - marginBottom;
+    const slices: Array<{ image: string; width: number; height: number }> = [];
     for (let index = 0; index < targets.length; index += 1) {
         const canvas = await html2canvas(targets[index], {
             // A4 at 2.5x is about 240 dpi. Lossless PNG keeps small Arabic
@@ -173,6 +177,31 @@ export async function generatePdfBlob(elementId: string, fileName: string, sourc
             backgroundColor: '#ffffff',
             logging: false,
             foreignObjectRendering: false,
+            onclone: (clonedDocument: Document) => {
+                const cloned = clonedDocument.getElementById(elementId);
+                if (cloned) {
+                    cloned.style.border = '0';
+                    cloned.style.boxShadow = 'none';
+                    cloned.style.borderRadius = '0';
+                }
+                clonedDocument.querySelectorAll<HTMLElement>('.no-print, .print\\:hidden').forEach(node => {
+                    node.style.display = 'none';
+                });
+                if (cloned?.classList.contains('quote-print-document')) {
+                    cloned.querySelectorAll<HTMLElement>('.a4-page').forEach(section => {
+                        section.style.margin = '0';
+                        section.style.boxShadow = 'none';
+                        section.style.minHeight = '0';
+                        section.style.height = 'auto';
+                    });
+                    cloned.querySelectorAll<HTMLElement>('.a4-page > .relative').forEach(inner => {
+                        inner.style.margin = '0';
+                    });
+                    cloned.querySelectorAll<HTMLElement>('header').forEach(header => {
+                        header.style.minHeight = '0';
+                    });
+                }
+            },
         });
 
         // A quote section can grow beyond one A4 sheet when editable terms or
@@ -184,11 +213,11 @@ export async function generatePdfBlob(elementId: string, fileName: string, sourc
         // differently. Keep that small tail on its section page instead of
         // exporting an almost empty page containing only the frame edge.
         const tailTolerance = element.classList.contains('quote-print-document')
-            ? Math.floor(pageCanvasHeight * 0.04)
+            ? Math.floor(pageCanvasHeight * 0.12)
             : 3;
         for (let y = 0; y < canvas.height;) {
             const pageEnd = getSafePageEnd(targets[index], canvas, y, pageCanvasHeight, tailTolerance,
-                element.classList.contains('quote-print-document'));
+                true);
             const sliceHeight = pageEnd - y;
             const pageCanvas = document.createElement('canvas');
             pageCanvas.width = canvas.width;
@@ -197,17 +226,34 @@ export async function generatePdfBlob(elementId: string, fileName: string, sourc
             if (!context) throw new Error('تعذر تجهيز صفحة PDF');
             context.drawImage(canvas, 0, y, canvas.width, sliceHeight, 0, 0, canvas.width, sliceHeight);
 
-            if (pdfPageIndex > 0) pdf.addPage('a4', 'p');
-            pdfPageIndex += 1;
             const image = pageCanvas.toDataURL('image/png');
             const naturalHeight = (sliceHeight * contentWidth) / canvas.width;
             const scaleToPage = Math.min(1, contentHeight / naturalHeight);
-            const renderedWidth = contentWidth * scaleToPage;
-            const renderedHeight = naturalHeight * scaleToPage;
-            pdf.addImage(image, 'PNG', (210 - renderedWidth) / 2, margin, renderedWidth, renderedHeight, undefined, 'FAST');
+            slices.push({
+                image,
+                width: contentWidth * scaleToPage,
+                height: naturalHeight * scaleToPage,
+            });
             y = pageEnd;
         }
     }
+
+    slices.forEach((slice, index) => {
+        if (index > 0) pdf.addPage('a4', 'p');
+        pdf.addImage(slice.image, 'PNG', (210 - slice.width) / 2, marginTop, slice.width, slice.height, undefined, 'FAST');
+        // Document Border: outer navy + inner teal, clear of header/footer.
+        pdf.setDrawColor(27, 43, 91);
+        pdf.setLineWidth(0.35);
+        pdf.rect(6, 6, 198, 285);
+        pdf.setDrawColor(8, 116, 116);
+        pdf.setLineWidth(0.55);
+        pdf.rect(7.6, 7.6, 194.8, 281.8);
+        pdf.setTextColor(100, 116, 139);
+        pdf.setFont('helvetica', 'bold');
+        pdf.setFontSize(8);
+        pdf.text('JEELCO Finance', 105, 11.2, { align: 'center' });
+        pdf.text(`Page ${index + 1} of ${slices.length}`, 105, 293.5, { align: 'center' });
+    });
 
     return pdf.output('blob');
 }

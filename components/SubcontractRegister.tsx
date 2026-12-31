@@ -1,7 +1,7 @@
-import React from 'react';
-import { ChevronDown, FileText, FolderOpen } from 'lucide-react';
+import React, { useState } from 'react';
+import { ChevronDown, FileText, FolderOpen, Printer, X } from 'lucide-react';
 import { Subcontract } from '../types';
-import { voucherBtnClass, voucherFontStyle, voucherThClass, voucherTdClass } from './VoucherPrint.tsx';
+import { voucherBtnClass, voucherBtnNavyClass, voucherFontStyle, voucherThClass, voucherTdClass } from './VoucherPrint.tsx';
 
 const statuses = {
   draft: { label: 'مسودة', style: 'bg-slate-100 text-slate-600 border-slate-200' },
@@ -13,12 +13,14 @@ export function SubcontractRegister({ contracts, selectedId, onSelect, onRemove,
   onRemove: (contract: Subcontract) => void; canManage: boolean; busy: boolean;
   contracts: Subcontract[]; selectedId: string | null; onSelect: (id: string | null) => void;
 }) {
-  const money = (value: number) => Number(value || 0).toLocaleString('ar-SA', { maximumFractionDigits: 2 });
+  const [printing, setPrinting] = useState(false);
+  const money = (value: number) => Number(value || 0).toLocaleString('ar-SA', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const paid = (c: Subcontract) => (c.payments || []).filter(p => p.status === 'paid').reduce((sum,p) => sum + Number(p.amount),0);
   return <section style={voucherFontStyle} className="overflow-hidden rounded-md border border-slate-300 bg-white text-[13px] text-[#14202e]" aria-label="جدول عقود الباطن">
     <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-300 px-3 py-2">
       <div className="flex items-center gap-2 border-b-2 border-[#087474] pb-1 text-sm font-black text-[#1b2b5b]"><FileText size={15} className="text-[#087474]" /> العقود والالتزامات</div>
       <span className="text-xs font-extrabold text-slate-500">القيم بالريال السعودي · افتح العقد لإدارة المستخلصات والمرفقات</span>
+      <button type="button" disabled={!contracts.length} onClick={() => setPrinting(true)} className={voucherBtnNavyClass}><Printer size={15} /> طباعة السجل</button>
     </div>
     <div className="hidden md:block overflow-x-auto"><table className="w-full min-w-[980px] border-collapse">
       <thead><tr>{['العقد / المشروع','المقاول','الحالة','قيمة العقد','مستخلصات مسددة','الإنجاز','نهاية العقد','التفاصيل'].map(h => <th key={h} className={voucherThClass}>{h}</th>)}</tr></thead>
@@ -45,5 +47,63 @@ export function SubcontractRegister({ contracts, selectedId, onSelect, onRemove,
     </div>)}</div>
     {!contracts.length && <div className="px-3 py-10 text-center"><FolderOpen size={32} className="mx-auto text-slate-300 mb-3"/><p className="font-black text-slate-600">لا توجد عقود مطابقة</p><p className="mt-1 text-xs text-slate-500">غيّر البحث أو حالة العقد لعرض النتائج.</p></div>}
     <div className="border-t border-slate-300 bg-slate-50 px-3 py-2 text-xs font-extrabold text-slate-500">{contracts.length} عقد · إجمالي قيمة العقود الظاهرة: <span className="font-black text-[#1b2b5b] tabular-nums">{money(contracts.reduce((sum,c) => sum+Number(c.totalAmount || 0),0))}</span> ر.س</div>
+    {printing && <div className="fixed inset-0 z-[9999] overflow-y-auto bg-[#eef1f3] p-2 print:static print:overflow-visible print:bg-white print:p-0 sm:p-4" dir="rtl">
+      {/* Landscape register: central Page Border via @page jf-finance-landscape in index.html. */}
+      <style>{`body #root .jf-print-doc-landscape { page: jf-finance-landscape !important; }
+        @page jf-finance-landscape { size: A4 landscape; margin: 12mm 10mm 14mm; }
+        @media print {
+          body:has(.jf-subcontract-register) #root *:not(:has(.jf-subcontract-register)):not(.jf-subcontract-register):not(.jf-subcontract-register *) { display: none !important; }
+          body #root .jf-subcontract-register { width: auto !important; max-width: none !important; margin: 0 !important; border: 0 !important; padding: 0 !important; }
+          body #root .jf-subcontract-register .overflow-x-auto { overflow: visible !important; }
+          .register-table { min-width: 0 !important; table-layout: fixed; font-size: 10.5px !important; }
+          .register-table th, .register-table td { white-space: normal !important; overflow-wrap: anywhere !important; padding: 4px !important; }
+          .register-table thead { display: table-header-group; }
+          .register-table tfoot { display: table-row-group; }
+          .register-table tr { break-inside: avoid; }
+        }`}</style>
+      <div className="no-print mx-auto mb-3 flex max-w-[297mm] flex-wrap items-center justify-between gap-2">
+        <h3 className="text-[15px] font-black text-[#1b2b5b]">سجل عقود مقاولي الباطن — {contracts.length} عقد</h3>
+        <div className="flex gap-1.5">
+          <button type="button" onClick={() => window.print()} className={voucherBtnNavyClass}><Printer size={15} /> طباعة A4 أفقي</button>
+          <button type="button" title="إغلاق" aria-label="إغلاق المعاينة" onClick={() => setPrinting(false)} className={voucherBtnClass}><X size={16} /></button>
+        </div>
+      </div>
+      <div id="printable-area" dir="rtl" style={voucherFontStyle} className="jf-print-doc-landscape jf-subcontract-register relative mx-auto w-full max-w-[297mm] rounded-md border border-slate-400 bg-white p-3.5 text-[#14202e] print:max-w-none print:border-0 print:p-0">
+        <header className="flex flex-wrap items-center justify-between gap-3 rounded border-b-[3px] border-[#087474] bg-[#1b2b5b] px-3.5 py-2.5 text-white">
+          <div><b className="text-[17px] font-black">جيلكو للمصاعد</b><div className="text-[11px] font-bold text-[#b9c6e4]">JEELCO Elevators — إدارة عقود ومقاولي الباطن</div></div>
+          <div className="text-left text-[11px] font-bold text-[#b9c6e4]">تاريخ الإصدار<br /><b className="text-[13px] text-white">{new Intl.DateTimeFormat('ar-SA-u-ca-gregory', { dateStyle: 'full', timeZone: 'Asia/Riyadh' }).format(new Date())}</b></div>
+        </header>
+        <div className="mt-4 text-center"><h2 className="m-0 text-[22px] font-black text-[#1b2b5b]">سجل عقود مقاولي الباطن</h2>
+        <p className="mt-1 text-xs font-extrabold text-slate-500">{contracts.length} عقد حسب التصفية الحالية · القيم بالريال السعودي</p></div>
+        <div className="mt-3 overflow-x-auto rounded-md border border-slate-300"><table className="register-table w-full min-w-[1050px] border-collapse">
+          <colgroup><col style={{ width: '17%' }} /><col style={{ width: '17%' }} /><col style={{ width: '9%' }} /><col style={{ width: '12%' }} /><col style={{ width: '12%' }} /><col style={{ width: '12%' }} /><col style={{ width: '7%' }} /><col style={{ width: '7%' }} /><col style={{ width: '7%' }} /></colgroup>
+          <thead><tr>{['العقد / المشروع','المقاول','الحالة','قيمة العقد','مستخلصات مسددة','المتبقي','الإنجاز','بداية العقد','نهاية العقد'].map(h => <th key={h} className={voucherThClass}>{h}</th>)}</tr></thead>
+          <tbody>{contracts.map(c => <tr key={c.id}>
+            <td className={voucherTdClass + ' whitespace-normal'}><b className="block break-all font-black text-[#1b2b5b]" dir="ltr">{c.number}</b><span className="mt-0.5 block text-[10px] text-slate-500">{c.projectName || '—'}</span></td>
+            <td className={voucherTdClass + ' whitespace-normal font-bold'}>{c.subcontractorName}</td>
+            <td className={voucherTdClass + ' whitespace-normal'}>{(statuses[c.status] || statuses.draft).label}</td>
+            <td className={voucherTdClass + ' font-black tabular-nums'}>{money(c.totalAmount)}</td>
+            <td className={voucherTdClass + ' tabular-nums'}>{money(paid(c))}</td>
+            <td className={voucherTdClass + ' tabular-nums'}>{money(Number(c.totalAmount || 0) - paid(c))}</td>
+            <td className={voucherTdClass + ' tabular-nums'}>{Math.min(100, Math.max(0, Number(c.progressPercentage || 0)))}%</td>
+            <td className={voucherTdClass + ' tabular-nums'} dir="ltr">{c.startDate || '—'}</td>
+            <td className={voucherTdClass + ' tabular-nums'} dir="ltr">{c.endDate || '—'}</td>
+          </tr>)}</tbody>
+          <tfoot><tr className="bg-slate-100 font-black">
+            <td colSpan={3} className={voucherTdClass + ' whitespace-normal'}>الإجمالي ({contracts.length} عقد)</td>
+            <td className={voucherTdClass + ' tabular-nums'}>{money(contracts.reduce((sum, c) => sum + Number(c.totalAmount || 0), 0))}</td>
+            <td className={voucherTdClass + ' tabular-nums'}>{money(contracts.reduce((sum, c) => sum + paid(c), 0))}</td>
+            <td className={voucherTdClass + ' tabular-nums'}>{money(contracts.reduce((sum, c) => sum + Number(c.totalAmount || 0) - paid(c), 0))}</td>
+            <td colSpan={3} className={voucherTdClass}>—</td>
+          </tr></tfoot>
+        </table></div>
+        <div className="jf-keep mt-8 grid grid-cols-1 gap-6 text-center font-extrabold text-slate-600 sm:grid-cols-3">
+          <div className="border-t border-slate-400 pt-1.5">إعداد</div>
+          <div className="border-t border-slate-400 pt-1.5">مراجعة الإدارة المالية</div>
+          <div className="border-t border-slate-400 pt-1.5">اعتماد الإدارة</div>
+        </div>
+        <p className="mt-4 text-center text-[11px] font-bold text-slate-500">سجل مستخرج آليًا من نظام جيلكو للمصاعد · القيم بالريال السعودي</p>
+      </div>
+    </div>}
   </section>;
 }

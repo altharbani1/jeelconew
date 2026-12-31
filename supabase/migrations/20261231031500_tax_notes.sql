@@ -51,6 +51,13 @@ security invoker
 set search_path = ''
 as $$
 begin
+  if tg_op = 'DELETE' and old.collection <> 'jilco_tax_notes' then
+    return old;
+  end if;
+  if tg_op in ('INSERT', 'UPDATE') and new.collection <> 'jilco_tax_notes' then
+    return new;
+  end if;
+
   if tg_op = 'DELETE' then
     if old.collection = 'jilco_tax_notes' and old.data->>'status' = 'issued' then
       raise exception 'Issued tax notes cannot be deleted' using errcode = '42501';

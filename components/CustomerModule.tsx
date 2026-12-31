@@ -398,7 +398,7 @@ export const CustomerModule: React.FC<{ statementOnly?: boolean }> = ({ statemen
           </div>
         )}
       </header>
-      <div className="mx-auto grid max-w-[1400px] gap-3 p-3 pb-20 sm:pb-3 [&>*]:min-w-0">{children}</div>
+      <div className="mx-auto grid max-w-[1400px] gap-3 p-3 pb-20 sm:pb-3 [&>*]:min-w-0 print:max-w-none print:gap-0 print:p-0">{children}</div>
       <nav aria-label="تنقل العملاء" className="no-print fixed inset-x-0 bottom-0 z-30 flex bg-[#1b2b5b] sm:hidden">
         {([
           ['العملاء', () => { setListTab('all'); setViewMode('list'); }, viewMode === 'list' && listTab === 'all'],
@@ -437,24 +437,24 @@ export const CustomerModule: React.FC<{ statementOnly?: boolean }> = ({ statemen
       : 'كل الحركات المسجلة';
     return (
       <div id="printable-area" lang="ar" dir="rtl" style={voucherFontStyle}
-        className="print-document jf-print-doc jf-customer-statement relative mx-auto w-full max-w-[860px] rounded-md border border-slate-400 bg-white p-3.5 text-[#14202e] print:max-w-none print:border-0 print:p-0">
-        <header className="flex items-center justify-between gap-4 rounded border-b-[3px] border-[#087474] bg-[#1b2b5b] px-3.5 py-2.5 text-white">
-          <div className="flex items-center gap-3">
-            {config?.logo && <img src={config.logo} alt="جيلكو للمصاعد" className="h-11 max-w-[40mm] rounded bg-white object-contain p-1" />}
+        className="print-document jf-print-doc jf-customer-statement relative mx-auto w-full max-w-[860px] rounded-md border border-slate-400 bg-white p-3.5 text-[#14202e] print:max-w-none print:border-0 print:p-0 print:[&_td]:py-1 print:[&_th]:py-1 print:[&_dt]:py-1 print:[&_dd]:py-1">
+        <header className="flex flex-wrap items-center justify-between gap-4 rounded border-b-[3px] border-[#087474] bg-[#1b2b5b] px-3.5 py-2.5 text-white print:py-1.5">
+          <div className="flex min-w-0 items-center gap-3">
+            {config?.logo && <img src={config.logo} alt="جيلكو للمصاعد" className="h-11 max-w-[40mm] rounded bg-white object-contain p-1 print:h-8" />}
             <div>
-              <b className="text-[17px] font-black">{config?.headerTitle || 'جيلكو للمصاعد'}</b>
-              <div className="text-[11px] font-bold text-[#b9c6e4]">JILCO Elevators — جيلكو المالية | JEELCO Finance</div>
+              <b className="break-words text-[17px] font-black">{config?.headerTitle || 'جيلكو للمصاعد'}</b>
+              <div className="text-[11px] font-bold text-[#b9c6e4]">JEELCO Elevators — جيلكو المالية | JEELCO Finance</div>
             </div>
           </div>
           {(config?.commercialRegistration || config?.taxNumber) && (
-            <div className="text-left text-[11px] font-bold text-[#b9c6e4]">
+            <div className="shrink-0 text-left text-[11px] font-bold text-[#b9c6e4]">
               {config.commercialRegistration && <div>سجل تجاري<br /><b dir="ltr" className="text-[13px] text-white">{config.commercialRegistration}</b></div>}
               {config.taxNumber && <div>الرقم الضريبي<br /><b dir="ltr" className="text-[13px] text-white">{config.taxNumber}</b></div>}
             </div>
           )}
         </header>
 
-        <div className="mt-4 text-center"><h2 className="m-0 text-[22px] font-black text-[#1b2b5b]">كشف حساب عميل</h2></div>
+        <div className="mt-4 text-center print:mt-3"><h2 className="m-0 text-[22px] font-black text-[#1b2b5b] print:text-[19px]">كشف حساب عميل</h2></div>
         <div className="mb-3.5 flex flex-wrap justify-center gap-x-6 gap-y-1 font-extrabold text-slate-600">
           <span>{periodLabel}</span>
           <span>تاريخ الإصدار: <b dir="ltr" className="text-[#1b2b5b]">{today}</b></span>
@@ -471,13 +471,13 @@ export const CustomerModule: React.FC<{ statementOnly?: boolean }> = ({ statemen
             {([
               ['العميل', customer.fullName],
               ['الجوال', customer.phone],
-              ...(customer.vatNumber ? [['الرقم الضريبي', customer.vatNumber]] : []),
+              ...(customer.vatNumber ? [['ضريبي', customer.vatNumber]] : []),
               ...(customer.address ? [['العنوان', customer.address]] : []),
-              ...(customer.nationalAddressShort ? [['العنوان الوطني المختصر', customer.nationalAddressShort]] : []),
+              ...(customer.nationalAddressShort ? [['عنوان وطني', customer.nationalAddressShort]] : []),
             ] as Array<[string, string]>).map(([label, value]) => (
-              <div key={label} className="grid grid-cols-[130px_1fr] border-b border-slate-200 last:border-b-0">
+              <div key={label} className="grid grid-cols-[110px_1fr] border-b border-slate-200 last:border-b-0">
                 <dt className="bg-slate-100 px-3 py-2 font-black text-slate-600">{label}</dt>
-                <dd className="m-0 px-3 py-2 font-bold" dir={/^[0-9+ ]+$/.test(value) ? 'ltr' : undefined}>{value}</dd>
+                <dd className="m-0 break-words px-3 py-2 font-bold" dir={/^[0-9+ ]+$/.test(value) ? 'ltr' : undefined}>{value}</dd>
               </div>
             ))}
           </dl>
@@ -493,12 +493,12 @@ export const CustomerModule: React.FC<{ statementOnly?: boolean }> = ({ statemen
           </div>
         </div>
 
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[640px] table-fixed border-collapse text-right text-[11px]">
+        <div className="overflow-x-auto print:overflow-visible">
+          <table className="w-full min-w-[640px] table-fixed border-collapse text-right text-[11px] print:min-w-0">
             <colgroup>
               <col style={{ width: '4%' }} /><col style={{ width: '11%' }} /><col style={{ width: '11%' }} />
-              <col style={{ width: '14%' }} /><col style={{ width: '24%' }} /><col style={{ width: '12%' }} />
-              <col style={{ width: '12%' }} /><col style={{ width: '12%' }} />
+              <col style={{ width: '14%' }} /><col style={{ width: '22%' }} /><col style={{ width: '12%' }} />
+              <col style={{ width: '12%' }} /><col style={{ width: '14%' }} />
             </colgroup>
             <thead>
               <tr>
@@ -569,16 +569,16 @@ export const CustomerModule: React.FC<{ statementOnly?: boolean }> = ({ statemen
 
         <div className="jf-keep">
           {config?.stamp && (
-            <img src={config.stamp} alt="ختم الشركة" className="mx-auto mt-4 h-[104px] w-[104px] -rotate-6 object-contain opacity-90 mix-blend-multiply" />
+            <img src={config.stamp} alt="ختم الشركة" className="mx-auto mt-4 h-[104px] w-[104px] -rotate-6 object-contain opacity-90 mix-blend-multiply print:mt-2 print:h-[64px] print:w-[64px]" />
           )}
-          <div className="jf-statement-signatures mt-9 grid grid-cols-3 gap-4 text-center font-extrabold text-slate-600 sm:gap-5">
+          <div className="jf-statement-signatures mt-9 grid grid-cols-3 gap-4 text-center font-extrabold text-slate-600 sm:gap-5 print:mt-5">
             {['المحاسب', 'الختم (إن وُجد مرفوعًا)', 'توقيع العميل / المستلم'].map(label => (
               <div key={label} className="border-t border-slate-400 pt-1.5">{label}</div>
             ))}
           </div>
           {(config?.contactPhone || config?.contactEmail || config?.website || config?.footerText) && (
-            <footer className="mt-6 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-2 text-[11px] font-bold text-slate-500">
-              <span>{config.footerText}</span>
+            <footer className="mt-6 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-2 text-[11px] font-bold text-slate-500 print:mt-3">
+              <span className="break-words">{config.footerText}</span>
               <span dir="ltr">{[config.contactPhone, config.contactEmail, config.website].filter(Boolean).join(' · ')}</span>
             </footer>
           )}

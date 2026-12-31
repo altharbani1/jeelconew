@@ -230,7 +230,7 @@ export const FinancialReportModule: React.FC = () => {
   );
   const detailRow = (key: string, label: string, amount: string, note: string) => (
     <tr key={key} className="text-xs hover:bg-slate-50">
-      <td className={`${voucherTdClass} max-w-[420px] truncate ps-7`}>{label}</td>
+      <td className={`${voucherTdClass} max-w-[420px] truncate ps-7 print:max-w-none print:overflow-visible print:whitespace-normal print:ps-2 print:text-[10px] print:leading-4`}>{label}</td>
       <td dir="ltr" className={`${voucherTdClass} text-right font-bold tabular-nums`}>{amount}</td>
       <td dir="ltr" className={`${voucherTdClass} text-right tabular-nums text-slate-500`}>{note}</td>
     </tr>
@@ -339,10 +339,10 @@ export const FinancialReportModule: React.FC = () => {
         )}
       </section>
 
-      <div id="printable-area" lang="ar" dir="rtl" style={voucherFontStyle} className="jf-print-doc grid gap-3 [&>*]:min-w-0 rounded-md border border-slate-300 bg-white p-3 text-[#14202e] print:border-0 print:p-0">
-        <header className="flex flex-wrap items-center justify-between gap-3 rounded border-b-[3px] border-[#087474] bg-[#1b2b5b] px-3.5 py-2.5 text-white">
+      <div id="printable-area" lang="ar" dir="rtl" style={voucherFontStyle} className="jf-print-doc space-y-3 [&>*]:min-w-0 rounded-md border border-slate-300 bg-white p-3 text-[#14202e] print:border-0 print:p-0 print:[&_td]:py-1 print:[&_th]:py-1">
+        <header className="flex flex-wrap items-center justify-between gap-3 rounded border-b-[3px] border-[#087474] bg-[#1b2b5b] px-3.5 py-2.5 text-white print:py-1.5">
           <div className="flex min-w-0 items-center gap-3">
-            {config?.logo && <img src={config.logo} alt="جيلكو للمصاعد" className="h-11 max-w-[40mm] rounded bg-white object-contain p-1" />}
+            {config?.logo && <img src={config.logo} alt="جيلكو للمصاعد" className="h-11 max-w-[40mm] rounded bg-white object-contain p-1 print:h-8" />}
             <div className="min-w-0">
               <b className="block break-words text-[17px] font-black">{config?.headerTitle || 'جيلكو للمصاعد'}</b>
               <div className="text-[11px] font-bold text-[#b9c6e4]">جيلكو المالية | JEELCO Finance — تقرير الأرباح والخسائر</div>
@@ -371,7 +371,7 @@ export const FinancialReportModule: React.FC = () => {
         <section>
           <h2 className={voucherSectionTitleClass}>قائمة الأرباح والخسائر</h2>
           <div className="overflow-x-auto print:overflow-visible">
-            <table className="w-full min-w-[640px] border-collapse print:min-w-0">
+            <table className="w-full min-w-[640px] border-collapse print:min-w-0 print:table-fixed">
               <colgroup><col style={{ width: '52%' }} /><col style={{ width: '22%' }} /><col style={{ width: '26%' }} /></colgroup>
               <thead><tr>
                 <th className={voucherThClass}>البند</th>
@@ -418,14 +418,12 @@ export const FinancialReportModule: React.FC = () => {
                   ? visible(salaryRows).map(row => detailRow(row.key, row.label, row.amount, row.note))
                   : emptyDetail(query ? 'لا رواتب مطابقة للبحث في الفترة.' : 'لا رواتب مصروفة في الفترة.'))}
                 {expanded.salaries && moreRow(hiddenCount(salaryRows.length, visible(salaryRows).length), 'مسير')}
-              </tbody>
-              <tfoot>
                 <tr className={`font-black text-white ${netProfit >= 0 ? 'bg-[#087474]' : 'bg-red-700'}`}>
                   <td className="px-2 py-2.5">صافي الربح / الخسارة</td>
                   <td dir="ltr" className="px-2 py-2.5 text-right text-base tabular-nums">{signed(netProfit)}</td>
                   <td className="px-2 py-2.5 text-xs">هامش {totalRevenue > 0 ? `${profitMargin.toFixed(1)}%` : '—'}</td>
                 </tr>
-              </tfoot>
+              </tbody>
             </table>
           </div>
           <p className="mb-0 mt-2 text-xs font-bold leading-5 text-slate-500">
@@ -460,6 +458,19 @@ export const FinancialReportModule: React.FC = () => {
             </div>
           </section>
         )}
+
+        <div className="jf-keep">
+          {config?.stamp && <img src={config.stamp} alt="ختم الشركة" className="mx-auto mt-4 h-[104px] w-[104px] -rotate-6 object-contain opacity-90 mix-blend-multiply print:mt-2 print:h-[64px] print:w-[64px]" />}
+          <div className="mt-9 grid grid-cols-3 gap-4 text-center font-extrabold text-slate-600 print:mt-6">
+            {['إعداد المحاسب', 'اعتماد المدير المالي', 'اعتماد المدير العام'].map(x => <div key={x} className="border-t border-slate-400 pt-1.5">{x}</div>)}
+          </div>
+          {(config?.contactPhone || config?.contactEmail || config?.website || config?.footerText) && (
+            <footer className="mt-6 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-2 text-[11px] font-bold text-slate-500 print:mt-4">
+              <span className="break-words">{config.footerText}</span>
+              <span dir="ltr">{[config.contactPhone, config.contactEmail, config.website].filter(Boolean).join(' · ')}</span>
+            </footer>
+          )}
+        </div>
       </div>
     </>,
   );

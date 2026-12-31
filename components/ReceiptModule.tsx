@@ -10,7 +10,7 @@ import { useSales } from '../contexts/SalesContext.tsx';
 import { useMaintenance } from '../contexts/MaintenanceContext.tsx';
 import { adjustedInvoiceAmounts } from '../lib/taxNotes.mjs';
 import { amountInArabicWords } from '../lib/invoiceCalculations.mjs';
-import { VoucherPrint, VoucherSaveNotice, VoucherPage, VoucherTabs, VoucherStats, VoucherBadge, paymentMethodLabels, voucherInputClass, voucherLabelClass, voucherSectionClass, voucherSectionTitleClass, voucherBtnClass, voucherBtnPrimaryClass, voucherBtnNavyClass, voucherIconBtnClass, voucherThClass, voucherTdClass } from './VoucherPrint.tsx';
+import { VoucherPrint, VoucherSaveNotice, VoucherPage, VoucherTabs, VoucherStats, VoucherBadge, paymentMethodLabels, voucherFontStyle, voucherInputClass, voucherLabelClass, voucherSectionClass, voucherSectionTitleClass, voucherBtnClass, voucherBtnPrimaryClass, voucherBtnNavyClass, voucherIconBtnClass, voucherThClass, voucherTdClass } from './VoucherPrint.tsx';
 
 const INITIAL_CONFIG: CompanyConfig = {
   taxNumber: '',
@@ -181,54 +181,86 @@ export const ReceiptModule: React.FC<{ initialView?: 'list' | 'editor' | 'statem
         const filteredReceipts = receipts.filter(r => {
             const inDateRange = r.date >= startDate && r.date <= endDate;
             const matchesCustomer = statementCustomer ? r.receivedFrom.includes(statementCustomer) : true;
-            return inDateRange && matchesCustomer;
+            const matchesMethod = methodFilter === 'all' || r.paymentMethod === methodFilter;
+            return inDateRange && matchesCustomer && matchesMethod;
         }).sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
 
         const totalAmount = filteredReceipts.reduce((sum, r) => sum + r.amount, 0);
+        const money = (value: number) => `${value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ر.س`;
 
         return (
-            <div className="flex-1 bg-gray-200 p-8 overflow-auto flex justify-center items-start print:p-0 print:m-0 print:bg-white print:w-full">
-                <div className="print-document bg-white shadow-2xl w-[210mm] min-h-[297mm] p-0 relative flex flex-col print:shadow-none print:w-full">
-                    <div className="px-10 py-6 border-b-2 border-[#1b2b5b] flex justify-between items-center">
-                        <div className="w-1/3 text-right"><h1 className="text-xl font-black text-[#1b2b5b]">{config.headerTitle}</h1><p className="text-xs font-bold text-gray-500">{config.headerSubtitle}</p></div>
-                        <div className="w-1/3 text-center"><h2 className="text-2xl font-black text-[#1b2b5b] border-2 border-[#1b2b5b] px-4 py-1 inline-block rounded-lg uppercase">كشف حساب مقبوضات</h2></div>
-                        <div className="w-1/3 text-left"><p className="text-xs font-bold text-gray-500">تاريخ الطباعة</p><p className="font-mono text-sm">{new Date().toLocaleDateString('en-GB')}</p></div>
+            <div dir="rtl" style={voucherFontStyle} className="flex-1 overflow-auto bg-[#eef1f3] p-3 text-[13px] text-[#14202e] print:overflow-visible print:bg-white print:p-0">
+                <div className="no-print mx-auto mb-3 grid max-w-[900px] grid-cols-2 items-end gap-2 rounded-md border border-slate-300 bg-white p-3 lg:grid-cols-[2fr_1fr_1fr_1fr_auto]">
+                    <div className="col-span-2 lg:col-span-1"><label className={voucherLabelClass}>اسم العميل</label>
+                        <input title="بحث باسم العميل" type="text" value={statementCustomer} onChange={e => setStatementCustomer(e.target.value)} className={voucherInputClass} placeholder="بحث..." /></div>
+                    <div><label className={voucherLabelClass}>طريقة الدفع</label>
+                        <select title="تصفية بطريقة الدفع" value={methodFilter} onChange={e => setMethodFilter(e.target.value)} className={voucherInputClass}><option value="all">الكل</option><option value="transfer">تحويل بنكي</option><option value="cash">نقدًا</option><option value="check">شيك</option></select></div>
+                    <div><label className={voucherLabelClass}>من</label><input title="تاريخ البداية" type="date" value={startDate} onChange={e => setStartDate(e.target.value)} className={voucherInputClass} /></div>
+                    <div><label className={voucherLabelClass}>إلى</label><input title="تاريخ النهاية" type="date" value={endDate} onChange={e => setEndDate(e.target.value)} className={voucherInputClass} /></div>
+                    <div className="col-span-2 flex gap-2 lg:col-span-1">
+                        <button title="طباعة الكشف" onClick={() => window.print()} className={voucherBtnNavyClass}><Printer size={15} /> طباعة</button>
+                        <button title="إغلاق الكشف" onClick={() => setViewMode('list')} className={voucherBtnClass}>إغلاق</button>
                     </div>
-                    <div className="px-10 py-6 bg-gray-50 border-b border-gray-200 print:hidden flex gap-4 items-end">
-                        <div className="flex-1">
-                            <label className="block text-xs font-bold text-gray-700 mb-1">اسم العميل</label>
-                            <input title="بحث باسم العميل" type="text" value={statementCustomer} onChange={e => setStatementCustomer(e.target.value)} className="w-full p-2 border border-gray-400 rounded text-sm text-black bg-white font-bold" placeholder="بحث..." />
+                </div>
+                <div className="print-document jf-print-doc mx-auto w-full max-w-[900px] overflow-hidden rounded-md border border-slate-300 bg-white text-[#14202e] print:max-w-none print:border-0 print:[&_td]:py-1 print:[&_th]:py-1 print:[&_dt]:py-1 print:[&_dd]:py-1">
+                    <header className="flex flex-wrap items-center justify-between gap-3 border-b-[3px] border-[#087474] bg-[#1b2b5b] px-3.5 py-2.5 text-white print:py-1.5">
+                        <div className="flex min-w-0 items-center gap-3">
+                            {config.logo && <img src={config.logo} alt="جيلكو للمصاعد" className="h-11 max-w-[40mm] rounded bg-white object-contain p-1 print:h-8" />}
+                            <div className="min-w-0"><b className="break-words text-[17px] font-black">{config.headerTitle || 'جيلكو للمصاعد'}</b>
+                            <div className="text-[11px] font-bold text-[#b9c6e4]">JEELCO Elevators — جيلكو المالية | JEELCO Finance</div></div>
                         </div>
-                        <div><label className="block text-xs font-bold text-gray-700 mb-1">من</label><input title="تاريخ البداية" type="date" value={startDate} onChange={e => setStartDate(e.target.value)} className="w-full p-2 border border-gray-400 rounded text-sm bg-white font-bold" /></div>
-                        <div><label className="block text-xs font-bold text-gray-700 mb-1">إلى</label><input title="تاريخ النهاية" type="date" value={endDate} onChange={e => setEndDate(e.target.value)} className="w-full p-2 border border-gray-400 rounded text-sm bg-white font-bold" /></div>
-                        <div className="flex gap-2"><button title="طباعة الكشف" onClick={() => window.print()} className="bg-[#1b2b5b] text-white px-4 py-2 rounded font-bold text-sm flex items-center gap-2"><Printer size={16} /> طباعة</button><button title="إغلاق الكشف" onClick={() => setViewMode('list')} className="bg-white text-gray-700 border border-gray-300 px-4 py-2 rounded font-bold text-sm">إغلاق</button></div>
-                    </div>
-                    <div className="px-10 py-6 flex-1">
-                        <table className="w-full text-xs text-right border-collapse">
-                            <thead>
-                                <tr className="bg-[#1b2b5b] text-white">
-                                    <th className="p-2 border border-[#1b2b5b] w-10">#</th>
-                                    <th className="p-2 border border-[#1b2b5b] w-24">التاريخ</th>
-                                    <th className="p-2 border border-[#1b2b5b] w-24">رقم السند</th>
-                                    <th className="p-2 border border-[#1b2b5b]">المستلم من</th>
-                                    <th className="p-2 border border-[#1b2b5b] w-24 text-center">المبلغ</th>
-                                </tr>
-                            </thead>
+                        <div className="shrink-0 text-left text-[11px] font-bold text-[#b9c6e4]">تاريخ الطباعة<br /><b dir="ltr" className="text-[13px] tabular-nums text-white">{new Date().toLocaleDateString('en-GB')}</b></div>
+                    </header>
+                    <div className="p-3.5 print:p-0 print:pt-3">
+                        <h2 className="m-0 text-center text-[22px] font-black text-[#1b2b5b] print:text-[19px]">كشف حساب مقبوضات</h2>
+                        <div className="mb-3.5 flex flex-wrap justify-center gap-x-6 gap-y-1 font-extrabold text-slate-600">
+                            <span>الفترة: <b dir="ltr" className="tabular-nums text-[#1b2b5b]">{startDate} — {endDate}</b></span>
+                            <span>العميل: <b className="break-words text-[#1b2b5b]">{statementCustomer || 'كل العملاء'}</b></span>
+                            <span>طريقة الدفع: <b className="text-[#1b2b5b]">{methodFilter === 'all' ? 'الكل' : paymentMethodLabels[methodFilter]}</b></span>
+                            <span>عدد السندات: <b dir="ltr" className="tabular-nums text-[#1b2b5b]">{filteredReceipts.length}</b></span>
+                        </div>
+                        <div className="overflow-x-auto print:overflow-visible">
+                        <table className="w-full min-w-[720px] border-collapse print:min-w-0 print:table-fixed">
+                            <colgroup><col style={{ width: '4%' }} /><col style={{ width: '11%' }} /><col style={{ width: '13%' }} /><col style={{ width: '24%' }} /><col style={{ width: '26%' }} /><col style={{ width: '10%' }} /><col style={{ width: '12%' }} /></colgroup>
+                            <thead><tr>
+                                <th className={voucherThClass}>#</th><th className={voucherThClass}>التاريخ</th>
+                                <th className={voucherThClass}>رقم السند</th><th className={voucherThClass}>المستلم من</th>
+                                <th className={voucherThClass}>البيان</th><th className={voucherThClass}>طريقة الدفع</th>
+                                <th className={voucherThClass}>المبلغ</th>
+                            </tr></thead>
                             <tbody>
                                 {filteredReceipts.map((r, idx) => (
-                                    <tr key={idx} className="border-b border-gray-200">
-                                        <td className="p-2 border text-center">{idx + 1}</td>
-                                        <td className="p-2 border font-mono">{r.date}</td>
-                                        <td className="p-2 border font-mono font-bold">{r.number}</td>
-                                        <td className="p-2 border font-bold">{r.receivedFrom}</td>
-                                        <td className="p-2 border text-center font-bold font-mono">{r.amount.toLocaleString()}</td>
+                                    <tr key={r.number}>
+                                        <td dir="ltr" className={`${voucherTdClass} text-right tabular-nums`}>{idx + 1}</td>
+                                        <td dir="ltr" className={`${voucherTdClass} text-right tabular-nums`}>{r.date}</td>
+                                        <td dir="ltr" className={`${voucherTdClass} text-right font-black tabular-nums`}>{r.number}</td>
+                                        <td className={`${voucherTdClass} font-bold`}>{r.receivedFrom}</td>
+                                        <td className={voucherTdClass}>{r.forReason || '—'}{r.invoiceId ? ` (الفاتورة ${r.invoiceId})` : ''}</td>
+                                        <td className={voucherTdClass}>{paymentMethodLabels[r.paymentMethod] || r.paymentMethod}</td>
+                                        <td dir="ltr" className={`${voucherTdClass} text-right font-black tabular-nums text-[#065f5b]`}>{money(r.amount)}</td>
                                     </tr>
                                 ))}
+                                {filteredReceipts.length === 0 && <tr><td colSpan={7} className="border-b border-slate-200 px-2 py-8 text-center font-bold text-slate-400">لا توجد مقبوضات في الفترة المحددة</td></tr>}
+                                <tr className="bg-slate-100 font-black">
+                                    <td colSpan={6} className={voucherTdClass}>إجمالي المقبوضات في الفترة</td>
+                                    <td dir="ltr" className={`${voucherTdClass} text-right tabular-nums`}>{money(totalAmount)}</td>
+                                </tr>
                             </tbody>
                         </table>
-                        <div className="mt-6 flex justify-end"><div className="bg-gray-100 p-4 rounded-xl border-2 border-[#1b2b5b] w-64 flex justify-between font-black"><span>الإجمالي:</span><span className="font-mono">{totalAmount.toLocaleString()} SAR</span></div></div>
+                        </div>
+                        <div className="jf-keep">
+                            {config.stamp && <img src={config.stamp} alt="ختم الشركة" className="mx-auto mt-4 h-[104px] w-[104px] -rotate-6 object-contain opacity-90 mix-blend-multiply print:mt-2 print:h-[64px] print:w-[64px]" />}
+                            <div className="mt-9 grid grid-cols-3 gap-4 text-center font-extrabold text-slate-600 print:mt-6">
+                                {['المحاسب', 'الختم', 'المدير المالي'].map(x => <div key={x} className="border-t border-slate-400 pt-1.5">{x}</div>)}
+                            </div>
+                            {(config.contactPhone || config.contactEmail || config.website || config.footerText) && (
+                                <footer className="mt-6 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-2 text-[11px] font-bold text-slate-500 print:mt-4">
+                                    <span className="break-words">{config.footerText}</span>
+                                    <span dir="ltr">{[config.contactPhone, config.contactEmail, config.website].filter(Boolean).join(' · ')}</span>
+                                </footer>
+                            )}
+                        </div>
                     </div>
-                    <div className="mt-auto bg-gray-50 p-4 text-center text-xs text-gray-400 border-t border-gray-200">{config.footerText}</div>
                 </div>
             </div>
         );
@@ -332,7 +364,7 @@ export const ReceiptModule: React.FC<{ initialView?: 'list' | 'editor' | 'statem
 
                     <section className={voucherSectionClass}>
                         <h3 className={voucherSectionTitleClass}>المبلغ والدفع</h3>
-                        <div><label className={voucherLabelClass}>المبلغ (ر.س)</label><input title="المبلغ" type="number" min="0" step="0.01" placeholder="0.00" value={Number.isFinite(currentReceipt.amount) ? currentReceipt.amount : ''} onChange={(e) => setCurrentReceipt({ ...currentReceipt, amount: parseFloat(e.target.value) })} className={`${voucherInputClass} !min-h-11 bg-[#eef6f6] text-center text-[22px] font-black text-[#1b2b5b]`} dir="ltr" />
+                        <div><label className={voucherLabelClass}>المبلغ (ر.س)</label><input title="المبلغ" type="number" min="0" step="0.01" placeholder="0.00" value={Number.isFinite(currentReceipt.amount) ? currentReceipt.amount : ''} onChange={(e) => setCurrentReceipt({ ...currentReceipt, amount: parseFloat(e.target.value) })} className={`${voucherInputClass} !min-h-11 bg-[#eef6f6] text-center text-[22px] font-black text-[#1b2b5b] print:text-[19px]`} dir="ltr" />
                         <p className="mt-2 rounded border border-dashed border-slate-400 bg-slate-50 px-2.5 py-2 text-[13px] font-extrabold leading-6 text-slate-700">{currentReceipt.amountInWords}</p></div>
                         <div className="mt-3"><label className={voucherLabelClass}>طريقة الدفع</label><select title="طريقة الدفع" value={currentReceipt.paymentMethod} onChange={(e) => setCurrentReceipt({ ...currentReceipt, paymentMethod: e.target.value as ReceiptData['paymentMethod'] })} className={voucherInputClass}><option value="cash">نقدًا</option><option value="check">شيك</option><option value="transfer">تحويل بنكي</option></select></div>
                         {currentReceipt.paymentMethod !== 'cash' && (

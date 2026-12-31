@@ -19,7 +19,7 @@ const warrantyPeriod = (years: string) => {
 
 // --- SHARED HEADER COMPONENT ---
 const QuoteHeader: React.FC<{ config: CompanyConfig }> = ({ config }) => (
-    <header className="px-10 py-4 border-b-2 border-jilco-100 flex justify-between items-center bg-white min-h-[160px] relative shrink-0">
+    <header className="px-10 py-4 border-b-2 border-jilco-100 flex justify-between items-center bg-white min-h-[160px] relative shrink-0 print:min-h-0 print:px-8 print:py-2">
         <div className="w-1/3 text-right">
             <h1 className="text-2xl font-black text-jilco-900 mb-0.5">{config.headerTitle || 'جيلكو للمصاعد'}</h1>
             {config.commercialRegistration?.trim() && <p className="text-[9px] text-gray-500 font-bold border-r-2 border-[#087474] pr-2 leading-tight">سجل تجاري: {config.commercialRegistration}</p>}
@@ -27,7 +27,7 @@ const QuoteHeader: React.FC<{ config: CompanyConfig }> = ({ config }) => (
         </div>
         <div className="w-1/3 flex justify-center">
             {config.logo ? (
-                <img src={config.logo} alt="شعار جيلكو" className="max-h-28 max-w-full w-auto object-contain" crossOrigin="anonymous" />
+                <img src={config.logo} alt="شعار جيلكو" className="max-h-28 max-w-full w-auto object-contain print:max-h-16" crossOrigin="anonymous" />
             ) : null}
         </div>
         <div className="w-1/3 text-left flex flex-col items-start" dir="ltr">
@@ -86,11 +86,11 @@ export const QuotePreview: React.FC<QuotePreviewProps> = ({ items, details, tech
     const TableHead = () => (
         <thead>
             <tr className="bg-jilco-900 text-white text-[11px] font-black uppercase">
-                <th className="p-3 text-center w-10 border-l border-white/10 rounded-tr-lg">#</th>
+                <th className="p-3 text-center w-12 whitespace-nowrap border-l border-white/10 rounded-tr-lg">#</th>
                 <th className="p-3 text-right border-l border-white/10">اسم البند / التفاصيل الفنية</th>
-                <th className="p-3 text-center w-28 border-l border-white/10">سعر الوحدة (SAR)</th>
-                <th className="p-3 text-center w-20 border-l border-white/10">الكمية</th>
-                <th className="p-3 text-center w-36 rounded-tl-lg">الإجمالي (SAR)</th>
+                <th className="p-3 text-center w-24 whitespace-nowrap border-l border-white/10">سعر الوحدة (SAR)</th>
+                <th className="p-3 text-center w-16 whitespace-nowrap border-l border-white/10">الكمية</th>
+                <th className="p-3 text-center w-28 whitespace-nowrap rounded-tl-lg">الإجمالي (SAR)</th>
             </tr>
         </thead>
     );
@@ -102,14 +102,14 @@ export const QuotePreview: React.FC<QuotePreviewProps> = ({ items, details, tech
 
                 <div className="quote-flow a4-page bg-white shadow-2xl mb-10 print:mb-0 mx-auto flex flex-col relative">
                             {(!details.status || details.status === 'draft') && <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center"><span className="-rotate-12 rounded border-4 border-red-600/50 px-6 py-2 text-3xl font-black text-red-600/50">مسودة غير مرسلة</span></div>}
-                            <div className="absolute inset-3 border-[6px] border-jilco-900 pointer-events-none z-0"></div>
-                            <div className="absolute inset-[18px] border border-[#087474] pointer-events-none z-0"></div>
-                            <div className="absolute inset-[24px] border border-gray-100 pointer-events-none z-0"></div>
+                            <div className="absolute inset-3 border-[6px] border-jilco-900 pointer-events-none z-0 print:hidden"></div>
+                            <div className="absolute inset-[18px] border border-[#087474] pointer-events-none z-0 print:hidden"></div>
+                            <div className="absolute inset-[24px] border border-gray-100 pointer-events-none z-0 print:hidden"></div>
 
-                            <div className="relative z-10 flex flex-col flex-1 m-[28px] bg-white">
+                            <div className="relative z-10 flex flex-col flex-1 m-[28px] bg-white print:m-0">
                                 <QuoteHeader config={config} />
 
-                                <div className="px-10 py-6 flex-1 flex flex-col relative">
+                                <div className="px-10 py-6 flex-1 flex flex-col print:px-8 print:py-3 relative">
 
                                     {/* Title - show on first page only */}
                                         <div className="text-center mb-6">
@@ -150,7 +150,7 @@ export const QuotePreview: React.FC<QuotePreviewProps> = ({ items, details, tech
                                             <tbody>
                                                 {items.map((item, idx) => (
                                                     <tr key={item.id} className="border-b border-gray-100 group">
-                                                        <td className="p-3 text-center font-black text-black align-top bg-gray-50/30">{idx + 1}</td>
+                                                        <td className="p-3 text-center font-black text-black align-top bg-gray-50/30 whitespace-nowrap">{idx + 1}</td>
                                                         <td className="p-3">
                                                             <p className="font-black text-black text-base mb-2 flex items-center gap-2">
                                                                 <div className="w-1.5 h-1.5 bg-[#087474] rounded-full"></div>
@@ -160,9 +160,9 @@ export const QuotePreview: React.FC<QuotePreviewProps> = ({ items, details, tech
                                                                 {item.details}
                                                             </div>
                                                         </td>
-                                                        <td className="p-3 text-center font-black text-base text-black align-top bg-gray-50/30">{formatMoney(item.unitPrice ?? 0)}</td>
-                                                        <td className="p-3 text-center font-black text-base text-black align-top bg-gray-50/30">{item.quantity}</td>
-                                                        <td className="p-3 text-center font-black text-lg text-black align-top">{formatMoney(item.total)}{(item.discount || 0) > 0 && <span className="block text-[10px] font-bold text-red-700">خصم {formatMoney(item.discount || 0)}</span>}</td>
+                                                        <td className="p-3 text-center font-black text-base text-black align-top bg-gray-50/30 whitespace-nowrap">{formatMoney(item.unitPrice ?? 0)}</td>
+                                                        <td className="p-3 text-center font-black text-base text-black align-top bg-gray-50/30 whitespace-nowrap">{item.quantity}</td>
+                                                        <td className="p-3 text-center font-black text-lg text-black align-top whitespace-nowrap">{formatMoney(item.total)}{(item.discount || 0) > 0 && <span className="block text-[10px] font-bold text-red-700">خصم {formatMoney(item.discount || 0)}</span>}</td>
                                                     </tr>
                                                 ))}
                                             </tbody>
@@ -172,29 +172,29 @@ export const QuotePreview: React.FC<QuotePreviewProps> = ({ items, details, tech
                                     {/* Totals + Signature - LAST page only */}
                                         <>
                                             {/* Financials Totals */}
-                                            <div className="flex justify-end mt-6 mb-4">
-                                                <div className="w-72 bg-white p-5 rounded-2xl border-4 border-jilco-900 shadow-xl space-y-3 relative overflow-hidden">
+                                            <div className="jf-keep flex justify-end mt-6 mb-4 print:break-inside-avoid">
+                                                <div className="w-80 bg-white p-5 rounded-2xl print:p-4 border-4 border-jilco-900 shadow-xl space-y-3 relative overflow-hidden">
                                                     <div className="absolute top-0 right-0 w-full h-1.5 bg-[#087474]"></div>
                                                     <div className="flex justify-between text-[10px] font-black text-gray-500 uppercase">
                                                         <span>قبل الخصم:</span>
-                                                        <span className="font-mono text-black font-black">{formatMoney(grossSubtotal)}</span>
+                                                        <span className="font-mono text-black font-black"><span className="whitespace-nowrap">{formatMoney(grossSubtotal)}</span></span>
                                                     </div>
                                                     {discountTotal > 0 && <div className="flex justify-between text-[10px] font-black text-red-700 uppercase">
                                                         <span>الخصم:</span>
-                                                        <span className="font-mono font-black">-{formatMoney(discountTotal)}</span>
+                                                        <span className="font-mono font-black"><span className="whitespace-nowrap">-{formatMoney(discountTotal)}</span></span>
                                                     </div>}
                                                     <div className="flex justify-between text-[10px] font-black text-gray-500 uppercase">
                                                         <span>قبل الضريبة:</span>
-                                                        <span className="font-mono text-black font-black">{formatMoney(subtotal)}</span>
+                                                        <span className="font-mono text-black font-black"><span className="whitespace-nowrap">{formatMoney(subtotal)}</span></span>
                                                     </div>
                                                     <div className="flex justify-between text-[10px] font-black text-gray-500 uppercase">
                                                         <span>ضريبة القيمة المضافة 15%:</span>
-                                                        <span className="font-mono text-red-600 font-black">{formatMoney(taxAmount)}</span>
+                                                        <span className="font-mono text-red-600 font-black"><span className="whitespace-nowrap">{formatMoney(taxAmount)}</span></span>
                                                     </div>
                                                     <div className="border-t-2 border-gray-100 pt-3 flex justify-between items-center">
                                                         <span className="font-black text-jilco-900 text-xs uppercase">Grand Total:</span>
                                                         <div className="text-left">
-                                                            <span className="font-black text-black text-2xl font-mono">{formatMoney(grandTotal)}</span>
+                                                            <span className="font-black text-black text-2xl font-mono whitespace-nowrap print:text-xl">{formatMoney(grandTotal)}</span>
                                                             <p className="text-[8px] text-[#087474] font-black text-center">SAR ريال سعودي</p>
                                                         </div>
                                                     </div>
@@ -202,14 +202,14 @@ export const QuotePreview: React.FC<QuotePreviewProps> = ({ items, details, tech
                                             </div>
 
                                             {/* Signature & Stamp Section */}
-                                            <div className="grid grid-cols-2 gap-16 px-6 mt-auto pb-6 relative">
+                                            <div className="jf-keep grid grid-cols-2 gap-16 px-6 mt-auto pb-6 relative print:break-inside-avoid">
                                                 <div className="text-center relative">
                                                     <p className="font-black text-[9px] mb-12 text-gray-400 uppercase tracking-[0.2em]">Authorized Signature</p>
                                                     <div className="border-b-2 border-jilco-900 mx-auto w-48 mb-2"></div>
                                                     <p className="font-black text-jilco-900 text-xs uppercase">{config.headerTitle || 'الشركة'}</p>
                                                     {config.stamp && (details.status === 'sent' || details.status === 'accepted') && (
                                                         <div className="absolute left-1/2 -translate-x-1/2 bottom-[30px] z-50 pointer-events-none">
-                                                            <img src={config.stamp} alt="stamp" className="h-32 mx-auto mix-blend-multiply opacity-95 brightness-90" />
+                                                            <img src={config.stamp} alt="stamp" className="h-32 mx-auto mix-blend-multiply opacity-95 brightness-90 print:h-24" />
                                                         </div>
                                                     )}
                                                 </div>
@@ -228,16 +228,16 @@ export const QuotePreview: React.FC<QuotePreviewProps> = ({ items, details, tech
 
 
                 {/* PAGE 2: TECHNICAL SPECIFICATIONS WITH ROYAL FRAME */}
-                {Object.values(techSpecs).some(value => typeof value === 'string' && value.trim()) && <div className="a4-page bg-white shadow-2xl mb-10 print:mb-0 mx-auto flex flex-col relative">
+                {Object.values(techSpecs).some(value => typeof value === 'string' && value.trim()) && <div className="quote-flow a4-page bg-white shadow-2xl mb-10 print:mb-0 mx-auto flex flex-col relative">
 
-                    <div className="absolute inset-3 border-[6px] border-jilco-900 pointer-events-none z-0"></div>
-                    <div className="absolute inset-[18px] border border-[#087474] pointer-events-none z-0"></div>
-                    <div className="absolute inset-[24px] border border-gray-100 pointer-events-none z-0"></div>
+                    <div className="absolute inset-3 border-[6px] border-jilco-900 pointer-events-none z-0 print:hidden"></div>
+                    <div className="absolute inset-[18px] border border-[#087474] pointer-events-none z-0 print:hidden"></div>
+                    <div className="absolute inset-[24px] border border-gray-100 pointer-events-none z-0 print:hidden"></div>
 
-                    <div className="relative z-10 flex flex-col flex-1 m-[28px] bg-white">
+                    <div className="relative z-10 flex flex-col flex-1 m-[28px] bg-white print:m-0">
                         <QuoteHeader config={config} />
 
-                        <div className="px-10 py-6 flex-1 flex flex-col">
+                        <div className="px-10 py-6 flex-1 flex flex-col print:px-8 print:py-3">
                             <div className="flex items-center justify-between border-b-2 border-jilco-900 pb-4 mb-6">
                                 <h3 className="text-xl font-black text-jilco-900 flex items-center gap-3 uppercase">
                                     <div className="w-10 h-10 bg-jilco-900 text-[#087474] flex items-center justify-center rounded-xl shadow-lg"><Zap size={20} /></div>
@@ -279,14 +279,14 @@ export const QuotePreview: React.FC<QuotePreviewProps> = ({ items, details, tech
                 {/* PAGE 3: FEATURES PAGE (DYNAMIC) */}
                 {featuresList.length > 0 && <div className="quote-flow a4-page bg-white shadow-2xl mb-10 print:mb-0 mx-auto flex flex-col relative">
 
-                    <div className="absolute inset-3 border-[6px] border-jilco-900 pointer-events-none z-0"></div>
-                    <div className="absolute inset-[18px] border border-[#087474] pointer-events-none z-0"></div>
-                    <div className="absolute inset-[24px] border border-gray-100 pointer-events-none z-0"></div>
+                    <div className="absolute inset-3 border-[6px] border-jilco-900 pointer-events-none z-0 print:hidden"></div>
+                    <div className="absolute inset-[18px] border border-[#087474] pointer-events-none z-0 print:hidden"></div>
+                    <div className="absolute inset-[24px] border border-gray-100 pointer-events-none z-0 print:hidden"></div>
 
-                    <div className="relative z-10 flex flex-col flex-1 m-[28px] bg-white">
+                    <div className="relative z-10 flex flex-col flex-1 m-[28px] bg-white print:m-0">
                         <QuoteHeader config={config} />
 
-                        <div className="px-10 py-6 flex-1 flex flex-col">
+                        <div className="px-10 py-6 flex-1 flex flex-col print:px-8 print:py-3">
                             <div className="flex items-center justify-between border-b-2 border-jilco-900 pb-4 mb-6">
                                 <h3 className="text-xl font-black text-jilco-900 flex items-center gap-3 uppercase">
                                     <div className="w-10 h-10 bg-jilco-900 text-[#087474] flex items-center justify-center rounded-xl shadow-lg"><Star size={20} /></div>
@@ -312,16 +312,16 @@ export const QuotePreview: React.FC<QuotePreviewProps> = ({ items, details, tech
                 </div>}
 
                 {/* PAGE 4: OBLIGATIONS AND PAYMENT (OPTIMIZED SPACING) */}
-                <div className="a4-page bg-white shadow-2xl mb-10 print:mb-0 mx-auto flex flex-col relative">
+                <div className="quote-flow a4-page bg-white shadow-2xl mb-10 print:mb-0 mx-auto flex flex-col relative">
 
-                    <div className="absolute inset-3 border-[6px] border-jilco-900 pointer-events-none z-0"></div>
-                    <div className="absolute inset-[18px] border border-[#087474] pointer-events-none z-0"></div>
-                    <div className="absolute inset-[24px] border border-gray-100 pointer-events-none z-0"></div>
+                    <div className="absolute inset-3 border-[6px] border-jilco-900 pointer-events-none z-0 print:hidden"></div>
+                    <div className="absolute inset-[18px] border border-[#087474] pointer-events-none z-0 print:hidden"></div>
+                    <div className="absolute inset-[24px] border border-gray-100 pointer-events-none z-0 print:hidden"></div>
 
-                    <div className="relative z-10 flex flex-col flex-1 m-[28px] bg-white">
+                    <div className="relative z-10 flex flex-col flex-1 m-[28px] bg-white print:m-0">
                         <QuoteHeader config={config} />
 
-                        <div className="px-10 py-4 flex-1 flex flex-col space-y-4">
+                        <div className="px-10 py-4 flex-1 flex flex-col space-y-4 print:px-8 print:py-3 print:space-y-2">
 
                             {/* Header */}
                             <div className="flex items-center justify-between border-b-2 border-jilco-900 pb-3">
@@ -351,8 +351,8 @@ export const QuotePreview: React.FC<QuotePreviewProps> = ({ items, details, tech
                                             <tr key={idx}>
                                                 <td className="border border-gray-200 p-1.5 text-center font-bold">{idx + 1}</td>
                                                 <td className="border border-gray-200 p-1.5 font-bold text-gray-700">{term.name}</td>
-                                                <td className="border border-gray-200 p-1.5 text-center font-mono">{term.percentage}%</td>
-                                                <td className="border border-gray-200 p-1.5 text-center font-mono font-bold text-jilco-900">
+                                                <td className="border border-gray-200 p-1.5 text-center font-mono whitespace-nowrap">{term.percentage}%</td>
+                                                <td className="border border-gray-200 p-1.5 text-center font-mono font-bold text-jilco-900 whitespace-nowrap">
                                                     {formatMoney(paymentAmounts[idx])}
                                                 </td>
                                             </tr>
@@ -362,7 +362,7 @@ export const QuotePreview: React.FC<QuotePreviewProps> = ({ items, details, tech
                                         <tr>
                                             <td colSpan={2} className="border border-gray-200 p-1.5 text-left pl-4">الإجمالي (شامل الضريبة)</td>
                                             <td className="border border-gray-200 p-1.5 text-center dir-ltr">{details.paymentTerms.reduce((s, t) => s + t.percentage, 0)}%</td>
-                                            <td className="border border-gray-200 p-1.5 text-center font-mono">{formatMoney(grandTotal)}</td>
+                                            <td className="border border-gray-200 p-1.5 text-center font-mono whitespace-nowrap">{formatMoney(grandTotal)}</td>
                                         </tr>
                                     </tfoot>
                                 </table>
@@ -404,16 +404,16 @@ export const QuotePreview: React.FC<QuotePreviewProps> = ({ items, details, tech
                 </div>
 
                 {/* PAGE 5: HANDOVER AND WARRANTY PAGE */}
-                <div className="a4-page bg-white shadow-2xl mb-10 print:mb-0 mx-auto flex flex-col relative">
+                <div className="quote-flow a4-page bg-white shadow-2xl mb-10 print:mb-0 mx-auto flex flex-col relative">
 
-                    <div className="absolute inset-3 border-[6px] border-jilco-900 pointer-events-none z-0"></div>
-                    <div className="absolute inset-[18px] border border-[#087474] pointer-events-none z-0"></div>
-                    <div className="absolute inset-[24px] border border-gray-100 pointer-events-none z-0"></div>
+                    <div className="absolute inset-3 border-[6px] border-jilco-900 pointer-events-none z-0 print:hidden"></div>
+                    <div className="absolute inset-[18px] border border-[#087474] pointer-events-none z-0 print:hidden"></div>
+                    <div className="absolute inset-[24px] border border-gray-100 pointer-events-none z-0 print:hidden"></div>
 
-                    <div className="relative z-10 flex flex-col flex-1 m-[28px] bg-white">
+                    <div className="relative z-10 flex flex-col flex-1 m-[28px] bg-white print:m-0">
                         <QuoteHeader config={config} />
 
-                        <div className="px-10 py-6 flex-1 flex flex-col">
+                        <div className="px-10 py-6 flex-1 flex flex-col print:px-8 print:py-3">
                             <div className="flex items-center justify-between border-b-2 border-jilco-900 pb-4 mb-6">
                                 <h3 className="text-xl font-black text-jilco-900 flex items-center gap-3 uppercase">
                                     <div className="w-10 h-10 bg-jilco-900 text-[#087474] flex items-center justify-center rounded-xl shadow-lg"><ShieldCheck size={20} /></div>
@@ -432,16 +432,16 @@ export const QuotePreview: React.FC<QuotePreviewProps> = ({ items, details, tech
                 </div>
 
                 {/* PAGE 6: TERMS AND CONDITIONS WITH ROYAL FRAME */}
-                <div className="a4-page bg-white shadow-2xl mb-10 print:mb-0 mx-auto flex flex-col relative">
+                <div className="quote-flow a4-page bg-white shadow-2xl mb-10 print:mb-0 mx-auto flex flex-col relative">
 
-                    <div className="absolute inset-3 border-[6px] border-jilco-900 pointer-events-none z-0"></div>
-                    <div className="absolute inset-[18px] border border-[#087474] pointer-events-none z-0"></div>
-                    <div className="absolute inset-[24px] border border-gray-100 pointer-events-none z-0"></div>
+                    <div className="absolute inset-3 border-[6px] border-jilco-900 pointer-events-none z-0 print:hidden"></div>
+                    <div className="absolute inset-[18px] border border-[#087474] pointer-events-none z-0 print:hidden"></div>
+                    <div className="absolute inset-[24px] border border-gray-100 pointer-events-none z-0 print:hidden"></div>
 
-                    <div className="relative z-10 flex flex-col flex-1 m-[28px] bg-white">
+                    <div className="relative z-10 flex flex-col flex-1 m-[28px] bg-white print:m-0">
                         <QuoteHeader config={config} />
 
-                        <div className="px-10 py-6 flex-1 flex flex-col">
+                        <div className="px-10 py-6 flex-1 flex flex-col print:px-8 print:py-3">
                             <div className="flex items-center justify-between border-b-2 border-jilco-900 pb-4 mb-6">
                                 <h3 className="text-xl font-black text-jilco-900 flex items-center gap-3 uppercase">
                                     <div className="w-10 h-10 bg-jilco-900 text-[#087474] flex items-center justify-center rounded-xl shadow-lg"><FileText size={20} /></div>
@@ -460,7 +460,7 @@ export const QuotePreview: React.FC<QuotePreviewProps> = ({ items, details, tech
                                     <div className="absolute top-0 right-0 w-12 h-12 bg-jilco-900 text-[#087474] flex items-center justify-center rounded-bl-2xl">
                                         <ShieldCheck size={24} />
                                     </div>
-                                    <h4 className="font-black text-jilco-900 text-sm mb-5 border-b-2 border-teal-100 pb-2 uppercase">فترات الضمان المعتمدة</h4>
+                                    <h4 className="font-black text-jilco-900 text-sm mb-5 border-b-2 border-teal-100 pb-2 pr-10 uppercase">فترات الضمان المعتمدة</h4>
                                     <div className="space-y-4">
                                         <div className="flex justify-between items-center text-xs font-black">
                                             <span className="text-gray-500 uppercase">ضمان الأعمال والتركيب:</span>
@@ -477,7 +477,7 @@ export const QuotePreview: React.FC<QuotePreviewProps> = ({ items, details, tech
                                     <div className="absolute top-0 left-0 w-12 h-12 bg-[#087474] text-white flex items-center justify-center rounded-br-2xl">
                                         <CreditCard size={24} />
                                     </div>
-                                    <h4 className="font-black text-[#065f5f] text-sm mb-5 border-b-2 border-teal-100 pb-2 text-left uppercase" dir="ltr">Bank Information</h4>
+                                    <h4 className="font-black text-[#065f5f] text-sm mb-5 border-b-2 border-teal-100 pb-2 pl-10 text-left uppercase" dir="ltr">Bank Information</h4>
                                     <div className="space-y-3" dir="ltr">
                                         {verifiedBankAccounts.length > 0 ? (
                                             verifiedBankAccounts.slice(0, 2).map((bank, idx) => (
@@ -516,15 +516,15 @@ export const QuotePreview: React.FC<QuotePreviewProps> = ({ items, details, tech
 
                 {/* PAGE 7: OPTIONAL GALLERY PAGE WITH ROYAL FRAME */}
                 {details.showGallery && galleryImages.length > 0 && (
-                    <div className="a4-page bg-white shadow-2xl print:shadow-none mx-auto flex flex-col relative">
-                        <div className="absolute inset-3 border-[6px] border-jilco-900 pointer-events-none z-0"></div>
-                        <div className="absolute inset-[18px] border border-[#087474] pointer-events-none z-0"></div>
-                        <div className="absolute inset-[24px] border border-gray-100 pointer-events-none z-0"></div>
+                    <div className="quote-flow a4-page bg-white shadow-2xl print:shadow-none mx-auto flex flex-col relative">
+                        <div className="absolute inset-3 border-[6px] border-jilco-900 pointer-events-none z-0 print:hidden"></div>
+                        <div className="absolute inset-[18px] border border-[#087474] pointer-events-none z-0 print:hidden"></div>
+                        <div className="absolute inset-[24px] border border-gray-100 pointer-events-none z-0 print:hidden"></div>
 
-                        <div className="relative z-10 flex flex-col flex-1 m-[28px] bg-white">
+                        <div className="relative z-10 flex flex-col flex-1 m-[28px] bg-white print:m-0">
                             <QuoteHeader config={config} />
 
-                            <div className="px-10 py-6 flex-1 flex flex-col">
+                            <div className="px-10 py-6 flex-1 flex flex-col print:px-8 print:py-3">
                                 <div className="flex items-center justify-between border-b-2 border-jilco-900 pb-4 mb-6">
                                     <h3 className="text-xl font-black text-jilco-900 flex items-center gap-3 uppercase">
                                         <div className="w-10 h-10 bg-jilco-900 text-[#087474] flex items-center justify-center rounded-xl shadow-lg"><ImageIcon size={20} /></div>

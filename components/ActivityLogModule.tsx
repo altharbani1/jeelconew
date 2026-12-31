@@ -78,7 +78,8 @@ export const ActivityLogModule: React.FC = () => {
 
   const logTable = (rows: UserLog[]) => (
     <div className="overflow-x-auto">
-      <table className="w-full min-w-[820px] border-collapse text-right">
+      <table className="w-full min-w-[820px] border-collapse text-right print:min-w-0 print:table-fixed">
+        <colgroup><col className="w-[20%]" /><col className="w-[20%]" /><col className="w-[44%]" /><col className="w-[16%]" /></colgroup>
         <thead>
           <tr>
             <th className={voucherThClass}>المستخدم</th>
@@ -92,19 +93,19 @@ export const ActivityLogModule: React.FC = () => {
             <tr key={log.id} className="hover:bg-[#f4f8f8]">
               <td className={`${voucherTdClass} print:whitespace-normal`}>
                 <div className="flex items-center gap-2">
-                  <span className="grid h-[30px] w-[30px] shrink-0 place-items-center rounded-full bg-[#087474] font-black text-white">{(log.userName || '؟').charAt(0)}</span>
-                  <span>
-                    <b className="block text-slate-900">{log.userName || '—'}</b>
+                  <span className="grid h-[30px] w-[30px] shrink-0 place-items-center rounded-full bg-[#087474] font-black text-white print:hidden">{(log.userName || '؟').charAt(0)}</span>
+                  <span className="min-w-0">
+                    <b className="block break-words text-slate-900">{log.userName || '—'}</b>
                     <small className="font-bold text-slate-500">{ROLE_LABELS[log.userRole] || log.userRole || '—'}</small>
                   </span>
                 </div>
               </td>
               <td className={`${voucherTdClass} print:whitespace-normal`}>
-                <b className="block text-[#1b2b5b]">{redactSecrets(log.action)}</b>
+                <b className="block break-words text-[#1b2b5b]">{redactSecrets(log.action)}</b>
                 <VoucherBadge tone="neutral">{log.module || '—'}</VoucherBadge>
               </td>
               <td className={`${voucherTdClass} min-w-[220px] whitespace-normal break-words font-bold text-slate-600`}>{redactSecrets(log.details) || '—'}</td>
-              <td className={`${voucherTdClass} tabular-nums text-slate-500`} dir="ltr">
+              <td className={`${voucherTdClass} tabular-nums text-slate-500 print:whitespace-normal`} dir="ltr">
                 {new Date(log.timestamp).toLocaleDateString('en-GB')}
                 <span className="block">{new Date(log.timestamp).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })}</span>
               </td>
@@ -128,7 +129,7 @@ export const ActivityLogModule: React.FC = () => {
           <button title="طباعة سجل النشاط" onClick={() => window.print()} disabled={filteredLogs.length === 0} className={voucherBtnClass}><Printer size={15} /> طباعة</button>
           <ShareButton disabled={filteredLogs.length === 0} disabledTitle="لا توجد سجلات للطباعة" elementId="printable-area" fileName="سجل_النشاط" documentTitle="سجل نشاط المستخدمين" className="[&>button]:min-h-10 sm:[&>button]:min-h-8 [&>button]:justify-center [&>button]:rounded" />
         </header>
-        <div className="mx-auto grid max-w-[1100px] gap-3 p-3">
+        <div className="mx-auto grid max-w-[1100px] gap-3 p-3 print:block print:max-w-none print:p-0">
           <div id="printable-area" lang="ar" dir="rtl" style={voucherFontStyle} className="jf-print-doc relative mx-auto w-full max-w-[980px] rounded-md border border-slate-400 bg-white p-3.5 text-[#14202e] print:max-w-none print:border-0 print:p-0">
             <header className="flex items-center justify-between gap-4 rounded border-b-[3px] border-[#087474] bg-[#1b2b5b] px-3.5 py-2.5 text-white">
               <div>

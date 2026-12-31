@@ -142,6 +142,7 @@ export const SmartElevatorModule: React.FC = () => {
                     <button type="button" disabled={!image} onClick={() => window.print()} className={voucherBtnNavyClass}><Printer size={15} /> طباعة الملصق</button>
                 </div>
                 <div id="printable-area" dir="rtl" style={voucherFontStyle} className="jf-print-doc relative mx-auto w-full max-w-[520px] rounded-md border border-slate-400 bg-white p-4 text-center text-[#14202e] print:max-w-none print:border-0 print:p-0">
+                  <div className="jf-keep mx-auto w-full max-w-[150mm]">
                     <header className="rounded border-b-[3px] border-[#087474] bg-[#1b2b5b] px-3.5 py-2.5 text-white">
                         <b className="text-[17px] font-black">جيلكو للمصاعد</b>
                         <div className="text-[11px] font-bold text-[#b9c6e4]">JEELCO Elevators — ملصق المصعد الذكي</div>
@@ -159,7 +160,8 @@ export const SmartElevatorModule: React.FC = () => {
                             </div>
                         ))}
                     </dl>
-                    <div className="jf-keep mt-4">{statusBadge(currentElevator)}</div>
+                    <div className="mt-4">{statusBadge(currentElevator)}</div>
+                  </div>
                 </div>
             </div>
         );

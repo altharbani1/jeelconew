@@ -7,7 +7,7 @@ import { usePurchase } from '../contexts/PurchaseContext.tsx';
 import { useHR } from '../contexts/HRContext.tsx';
 import { useData } from '../contexts/DataContext.tsx';
 import { amountInArabicWords } from '../lib/invoiceCalculations.mjs';
-import { VoucherPrint, VoucherSaveNotice, VoucherPage, VoucherTabs, VoucherStats, VoucherBadge, paymentMethodLabels, voucherInputClass, voucherLabelClass, voucherSectionClass, voucherSectionTitleClass, voucherBtnClass, voucherBtnPrimaryClass, voucherBtnNavyClass, voucherIconBtnClass, voucherThClass, voucherTdClass } from './VoucherPrint.tsx';
+import { VoucherPrint, VoucherSaveNotice, VoucherPage, VoucherTabs, VoucherStats, VoucherBadge, paymentMethodLabels, voucherFontStyle, voucherInputClass, voucherLabelClass, voucherSectionClass, voucherSectionTitleClass, voucherBtnClass, voucherBtnPrimaryClass, voucherBtnNavyClass, voucherIconBtnClass, voucherThClass, voucherTdClass } from './VoucherPrint.tsx';
 import { useAuth } from '../contexts/AuthContext.tsx';
 import { ShareButton } from './ShareButton.tsx';
 
@@ -301,66 +301,94 @@ export const ExpenseModule: React.FC<{ initialView?: 'list' | 'editor' | 'report
         return { total, byCategory };
     }, [filteredExpenses]);
 
-    const renderReportView = () => (
-        <div className="flex-1 bg-gray-200 p-8 overflow-auto flex justify-center items-start print:p-0 print:m-0 print:bg-white print:w-full print:h-full print:absolute print:top-0 print:left-0 print:z-[200]">
-            <div className="print-document bg-white shadow-2xl w-[210mm] min-h-[297mm] p-0 relative flex flex-col print:shadow-none print:w-full">
-                {/* Header */}
-                <div className="px-10 py-6 border-b-2 border-[#1b2b5b] flex justify-between items-center">
-                    <div className="w-1/3 text-right">
-                        <h1 className="text-xl font-black text-[#1b2b5b]">{config.headerTitle}</h1>
-                        <p className="text-xs font-bold text-gray-500">{config.headerSubtitle}</p>
+    const renderReportView = () => {
+        const money = (value: number) => `${value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ر.س`;
+        const categoryLabel = categoryFilter === 'all' ? 'كل التصنيفات' : categories.find(c => c.id === categoryFilter)?.name || categoryFilter;
+        const methodLabel = methodFilter === 'all' ? 'الكل' : paymentMethodLabels[methodFilter] || methodFilter;
+        return (
+        <div dir="rtl" style={voucherFontStyle} className="flex-1 overflow-auto bg-[#eef1f3] p-3 text-[13px] text-[#14202e] print:overflow-visible print:bg-white print:p-0">
+            <div className="no-print mx-auto mb-3 flex max-w-[900px] flex-wrap gap-2">
+                <button onClick={() => window.print()} className={voucherBtnNavyClass}><Printer size={15} /> طباعة التقرير</button>
+                <button onClick={() => setViewMode('list')} className={voucherBtnClass}><ArrowLeft size={15} /> رجوع</button>
+            </div>
+            <div className="print-document jf-print-doc mx-auto w-full max-w-[900px] overflow-hidden rounded-md border border-slate-300 bg-white print:max-w-none print:border-0 print:[&_td]:py-1 print:[&_th]:py-1 print:[&_dt]:py-1 print:[&_dd]:py-1">
+                <header className="flex flex-wrap items-center justify-between gap-3 border-b-[3px] border-[#087474] bg-[#1b2b5b] px-3.5 py-2.5 text-white print:py-1.5">
+                    <div className="flex min-w-0 items-center gap-3">
+                        {config.logo && <img src={config.logo} alt="جيلكو للمصاعد" className="h-11 max-w-[40mm] rounded bg-white object-contain p-1 print:h-8" />}
+                        <div className="min-w-0"><b className="break-words text-[17px] font-black">{config.headerTitle || 'جيلكو للمصاعد'}</b>
+                        <div className="text-[11px] font-bold text-[#b9c6e4]">JEELCO Elevators — جيلكو المالية | JEELCO Finance</div></div>
                     </div>
-                    <div className="w-1/3 text-center">
-                        <h2 className="text-2xl font-black text-red-700 border-2 border-red-700 px-4 py-1 inline-block rounded-lg uppercase">كشف مصاريف</h2>
+                    <div className="shrink-0 text-left text-[11px] font-bold text-[#b9c6e4]">تاريخ الطباعة<br /><b dir="ltr" className="text-[13px] tabular-nums text-white">{new Date().toLocaleDateString('en-GB')}</b></div>
+                </header>
+                <div className="p-3.5 print:p-0 print:pt-3">
+                    <h2 className="m-0 text-center text-[22px] font-black text-[#1b2b5b] print:text-[19px]">كشف مصاريف</h2>
+                    <div className="mb-3.5 flex flex-wrap justify-center gap-x-6 gap-y-1 font-extrabold text-slate-600">
+                        <span>الفترة: <b dir="ltr" className="tabular-nums text-[#1b2b5b]">{startDate} — {endDate}</b></span>
+                        <span>التصنيف: <b className="text-[#1b2b5b]">{categoryLabel}</b></span>
+                        <span>طريقة الدفع: <b className="text-[#1b2b5b]">{methodLabel}</b></span>
+                        {searchTerm && <span>بحث: <b className="break-words text-[#1b2b5b]">{searchTerm}</b></span>}
+                        <span>عدد السندات: <b dir="ltr" className="tabular-nums text-[#1b2b5b]">{filteredExpenses.length}</b></span>
                     </div>
-                    <div className="w-1/3 text-left">
-                        <p className="text-xs font-bold text-gray-500">تاريخ الطباعة</p>
-                        <p className="font-mono text-sm">{new Date().toLocaleDateString('en-GB')}</p>
-                    </div>
-                </div>
-
-                {/* Table */}
-                <div className="px-10 py-6 flex-1">
-                    <table className="w-full text-xs text-right border-collapse">
-                        <thead>
-                            <tr className="bg-[#1b2b5b] text-white">
-                                <th className="p-2 border border-[#1b2b5b] w-10">#</th>
-                                <th className="p-2 border border-[#1b2b5b] w-24">التاريخ</th>
-                                <th className="p-2 border border-[#1b2b5b]">المستفيد / البيان</th>
-                                <th className="p-2 border border-[#1b2b5b] w-32">المشروع</th>
-                                <th className="p-2 border border-[#1b2b5b] w-32">التصنيف</th>
-                                <th className="p-2 border border-[#1b2b5b] w-24 text-center">المبلغ</th>
-                            </tr>
-                        </thead>
+                    <p className="mb-3 text-center text-xs font-bold text-slate-500">يشمل سندات الصرف التشغيلية ودفعات الموردين والرواتب المولّدة تلقائيًا الظاهرة في قائمة السندات.</p>
+                    <div className="overflow-x-auto print:overflow-visible">
+                    <table className="w-full min-w-[760px] border-collapse print:min-w-0 print:table-fixed">
+                        <colgroup><col style={{ width: '4%' }} /><col style={{ width: '11%' }} /><col style={{ width: '13%' }} /><col style={{ width: '30%' }} /><col style={{ width: '15%' }} /><col style={{ width: '14%' }} /><col style={{ width: '13%' }} /></colgroup>
+                        <thead><tr>
+                            <th className={voucherThClass}>#</th><th className={voucherThClass}>التاريخ</th>
+                            <th className={voucherThClass}>رقم السند</th><th className={voucherThClass}>المستفيد / البيان</th>
+                            <th className={voucherThClass}>المشروع</th><th className={voucherThClass}>التصنيف</th>
+                            <th className={voucherThClass}>المبلغ</th>
+                        </tr></thead>
                         <tbody>
                             {filteredExpenses.map((exp, idx) => (
-                                <tr key={exp.id} className="border-b border-gray-200">
-                                    <td className="p-2 border border-gray-200 text-center">{idx + 1}</td>
-                                    <td className="p-2 border border-gray-200 font-mono">{exp.date}</td>
-                                    <td className="p-2 border border-gray-200">
-                                        <p className="font-bold text-gray-800">{exp.paidTo}</p>
-                                        <p className="text-[10px] text-gray-500 font-bold">{exp.description}</p>
-                                    </td>
-                                    <td className="p-2 border border-gray-200">{exp.projectName || '-'}</td>
-                                    <td className="p-2 border border-gray-200">{exp.categoryName}</td>
-                                    <td className="p-2 border border-gray-200 text-center font-bold font-mono">{exp.amount.toLocaleString()}</td>
+                                <tr key={exp.id}>
+                                    <td dir="ltr" className={`${voucherTdClass} text-right tabular-nums`}>{idx + 1}</td>
+                                    <td dir="ltr" className={`${voucherTdClass} text-right tabular-nums`}>{exp.date}</td>
+                                    <td dir="ltr" className={`${voucherTdClass} text-right font-black tabular-nums`}>{exp.number}</td>
+                                    <td className={voucherTdClass}><b>{exp.paidTo}</b>{exp.description ? <span className="block text-xs font-bold text-slate-500">{exp.description}</span> : null}</td>
+                                    <td className={voucherTdClass}>{exp.projectName || '—'}</td>
+                                    <td className={voucherTdClass}>{exp.categoryName || 'غير مصنف'}</td>
+                                    <td dir="ltr" className={`${voucherTdClass} text-right font-black tabular-nums text-red-700`}>{money(exp.amount)}</td>
                                 </tr>
                             ))}
+                            {filteredExpenses.length === 0 && <tr><td colSpan={7} className="border-b border-slate-200 px-2 py-8 text-center font-bold text-slate-400">لا توجد مصاريف في الفترة المحددة</td></tr>}
+                            <tr className="bg-slate-100 font-black">
+                                <td colSpan={6} className={voucherTdClass}>إجمالي المصاريف في الفترة</td>
+                                <td dir="ltr" className={`${voucherTdClass} text-right tabular-nums`}>{money(stats.total)}</td>
+                            </tr>
                         </tbody>
                     </table>
+                    </div>
+                    {Object.keys(stats.byCategory).length > 0 && (
+                        <div className="jf-keep mt-4">
+                            <h3 className={voucherSectionTitleClass}>ملخص حسب التصنيف</h3>
+                            <div className="grid gap-2 sm:grid-cols-3 print:grid-cols-3">
+                                {(Object.entries(stats.byCategory) as Array<[string, number]>).sort((a, b) => b[1] - a[1]).map(([name, value]) => (
+                                    <div key={name} className="rounded border border-slate-300 bg-slate-50 px-3 py-2 text-center">
+                                        <small className="block break-words text-[11px] font-extrabold text-slate-500">{name}</small>
+                                        <b dir="ltr" className="tabular-nums">{money(value)}</b>
+                                    </div>
+                                ))}
+                            </div>
+                        </div>
+                    )}
+                    <div className="jf-keep">
+                        {config.stamp && <img src={config.stamp} alt="ختم الشركة" className="mx-auto mt-4 h-[104px] w-[104px] -rotate-6 object-contain opacity-90 mix-blend-multiply print:mt-2 print:h-[64px] print:w-[64px]" />}
+                        <div className="mt-9 grid grid-cols-3 gap-4 text-center font-extrabold text-slate-600 print:mt-6">
+                            {['المحاسب', 'الختم', 'المدير المالي'].map(x => <div key={x} className="border-t border-slate-400 pt-1.5">{x}</div>)}
+                        </div>
+                        {(config.contactPhone || config.contactEmail || config.website || config.footerText) && (
+                            <footer className="mt-6 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-2 text-[11px] font-bold text-slate-500 print:mt-4">
+                                <span className="break-words">{config.footerText}</span>
+                                <span dir="ltr">{[config.contactPhone, config.contactEmail, config.website].filter(Boolean).join(' · ')}</span>
+                            </footer>
+                        )}
+                    </div>
                 </div>
             </div>
-
-            <div className="fixed bottom-8 left-1/2 -translate-x-1/2 flex gap-4 print:hidden">
-                <button onClick={() => window.print()} className="bg-[#1b2b5b] text-white px-6 py-3 rounded-full font-bold shadow-lg hover:bg-black flex items-center gap-2">
-                    <Printer size={18} /> طباعة التقرير
-                </button>
-                <button onClick={() => setViewMode('list')} className="bg-white text-gray-700 px-6 py-3 rounded-full font-bold shadow-lg hover:bg-gray-50 flex items-center gap-2">
-                    <ArrowLeft size={18} /> رجوع
-                </button>
-            </div>
         </div>
-    );
+        );
+    };
 
     // --- LIST VIEW ---
     if (viewMode === 'list') {
@@ -464,7 +492,7 @@ export const ExpenseModule: React.FC<{ initialView?: 'list' | 'editor' | 'report
 
                     <section className={voucherSectionClass}>
                         <h3 className={voucherSectionTitleClass}>المبلغ والدفع</h3>
-                        <div><label className={voucherLabelClass}>المبلغ (ر.س)</label><input title="المبلغ" placeholder="0.00" type="number" min="0" step="0.01" value={Number.isFinite(currentExpense.amount) ? currentExpense.amount : ''} onChange={e => setCurrentExpense({ ...currentExpense, amount: parseFloat(e.target.value) })} className={`${voucherInputClass} !min-h-11 bg-[#eef6f6] text-center text-[22px] font-black text-[#1b2b5b]`} dir="ltr" />
+                        <div><label className={voucherLabelClass}>المبلغ (ر.س)</label><input title="المبلغ" placeholder="0.00" type="number" min="0" step="0.01" value={Number.isFinite(currentExpense.amount) ? currentExpense.amount : ''} onChange={e => setCurrentExpense({ ...currentExpense, amount: parseFloat(e.target.value) })} className={`${voucherInputClass} !min-h-11 bg-[#eef6f6] text-center text-[22px] font-black text-[#1b2b5b] print:text-[19px]`} dir="ltr" />
                         <p className="mt-2 rounded border border-dashed border-slate-400 bg-slate-50 px-2.5 py-2 text-[13px] font-extrabold leading-6 text-slate-700">{amountInArabicWords(Number.isFinite(currentExpense.amount) ? currentExpense.amount : 0)}</p></div>
                         <div className="mt-3"><label className={voucherLabelClass}>وذلك مقابل (البيان)</label><textarea placeholder="شرح المصروف" value={currentExpense.description} onChange={e => setCurrentExpense({ ...currentExpense, description: e.target.value })} className={`${voucherInputClass} h-24 resize-y leading-7`} /></div>
                         <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2">

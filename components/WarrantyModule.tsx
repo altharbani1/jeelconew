@@ -330,6 +330,14 @@ export const WarrantyModule: React.FC = () => {
     // --- EDITOR VIEW (Form & Preview) ---
     return (
         <div dir={language === 'en' ? 'ltr' : 'rtl'} style={voucherFontStyle} className="flex h-full min-h-0 w-full flex-col overflow-hidden bg-[#eef1f3] text-[13px] text-[#14202e] print:h-auto print:overflow-visible print:bg-white print:block">
+            {/* Page Border comes from the central @page jf-finance in index.html;
+                the certificate only opts into it via .jf-print-doc. */}
+            <style>{`@media print {
+              body:has(.warranty-certificate-page) #root *:not(:has(.warranty-certificate-page)):not(.warranty-certificate-page):not(.warranty-certificate-page *) { display: none !important; }
+              body #root .warranty-certificate-page { width: auto !important; min-height: 254mm !important; display: flex !important; flex-direction: column !important; }
+              body #root .warranty-certificate-page .warranty-signatures { break-inside: avoid !important; }
+              body #root .warranty-certificate-page .warranty-certificate-content { display: flex !important; flex-direction: column !important; flex: 1 !important; }
+            }`}</style>
 
             <div className="no-print sticky top-0 z-20 flex flex-wrap items-center gap-2 border-b border-slate-300 bg-white px-3 py-2">
                 <button disabled={saving} onClick={leaveEditor} className={voucherBtnClass}>
@@ -499,13 +507,13 @@ const CertificateContent: React.FC<{
 }> = ({ currentWarranty, config, isPreview }) => {
     const wrapperClass = isPreview
         ? 'warranty-certificate-preview bg-white relative flex'
-        : 'warranty-certificate-page bg-white relative hidden print:block print:shadow-none';
+        : 'warranty-certificate-page jf-print-doc bg-white relative hidden print:flex print:shadow-none';
 
     const wrapperStyle: React.CSSProperties = {
-        width: '210mm',
-        minHeight: '297mm',
+        width: isPreview ? '210mm' : 'auto',
+        minHeight: isPreview ? '297mm' : '254mm',
         overflow: 'visible',
-        boxShadow: isPreview ? '0 4px 32px rgba(0,0,0,0.18)' : 'none',
+        boxShadow: isPreview ? '0 4px 32px rgba(0,0,0,0.18), inset 0 0 0 1px #087474, inset 0 0 0 5px #fff, inset 0 0 0 6px #1b2b5b' : 'none',
         flexDirection: 'column',
         boxSizing: 'border-box',
         position: 'relative',
@@ -519,46 +527,18 @@ const CertificateContent: React.FC<{
 
     return (
         <div dir="rtl" className={wrapperClass} style={{ ...wrapperStyle, fontFamily: "'Tajawal','Noto Kufi Arabic',system-ui,sans-serif" }}>
-            {/* ═══ OUTER GOLD BORDER FRAME (absolute, inside edge 5mm) ═══ */}
-            <div className="warranty-decoration" style={{
-                position: 'absolute',
-                inset: '6mm',
-                border: '2px solid #087474',
-                outline: '1px solid #087474',
-                outlineOffset: '3px',
-                borderRadius: '1px',
-                pointerEvents: 'none',
-                zIndex: 30,
-                boxSizing: 'border-box',
-            }} />
-            {/* Corner accents */}
-            {([['top', 'right'], ['top', 'left'], ['bottom', 'right'], ['bottom', 'left']] as const).map(([v, h], i) => (
-                <div className="warranty-decoration" key={i} style={{
-                    position: 'absolute',
-                    [v]: '4mm',
-                    [h]: '4mm',
-                    width: '10mm',
-                    height: '10mm',
-                    borderTop: v === 'top' ? '3px solid #065f5b' : 'none',
-                    borderBottom: v === 'bottom' ? '3px solid #065f5b' : 'none',
-                    borderRight: h === 'right' ? '3px solid #065f5b' : 'none',
-                    borderLeft: h === 'left' ? '3px solid #065f5b' : 'none',
-                    zIndex: 31,
-                }} />
-            ))}
-
             {/* ═══ MAIN CONTENT — padding inside the border ═══ */}
             <div className="warranty-certificate-content" style={{
                 flex: 1,
                 display: 'flex',
                 flexDirection: 'column',
-                padding: '14mm 14mm 4mm 14mm',
+                padding: isPreview ? '14mm 14mm 4mm 14mm' : '4mm 4mm 3mm 4mm',
                 overflow: 'visible',
                 gap: '3mm',
             }}>
 
                 {/* ── HEADER ── */}
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '2px solid #1b2b5b', paddingBottom: '3mm' }}>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '3mm', justifyContent: 'space-between', alignItems: 'center', borderBottom: '2px solid #1b2b5b', paddingBottom: '3mm' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '3mm' }}>
                         {config.logo
                             ? <img src={config.logo} alt="Logo" style={{ height: '13mm', objectFit: 'contain' }} />
@@ -568,11 +548,14 @@ const CertificateContent: React.FC<{
                             <p style={{ fontWeight: 900, color: '#1b2b5b', fontSize: '4.5mm', lineHeight: 1.2 }}>{config.headerTitle}</p>
                             <p style={{ color: '#6b7280', fontSize: '2.8mm' }}>{config.headerSubtitle || 'JEELCO Elevators'}</p>
                             {config.contactPhone && <p style={{ color: '#9ca3af', fontSize: '2.5mm' }} dir="ltr">{config.contactPhone}</p>}
+                            {(config.commercialRegistration || config.taxNumber) && <p style={{ color: '#9ca3af', fontSize: '2.3mm', margin: 0 }}>{[config.commercialRegistration ? `سجل تجاري: ${config.commercialRegistration}` : '', config.taxNumber ? `الرقم الضريبي: ${config.taxNumber}` : ''].filter(Boolean).join(' · ')}</p>}
                         </div>
                     </div>
                     <div style={{ textAlign: 'center' }}>
                         <h1 style={{ fontWeight: 900, color: '#1b2b5b', fontSize: '8mm', letterSpacing: '1px', margin: 0 }}>شهادة ضمان</h1>
-                        <p style={{ color: '#087474', fontSize: '2.5mm', fontWeight: 700, letterSpacing: '2px', textTransform: 'uppercase', margin: '1mm 0 0' }}>Warranty Certificate</p>
+                        <p style={{ color: '#087474', fontSize: '2.5mm', fontWeight: 700,
+                WebkitPrintColorAdjust: 'exact',
+                printColorAdjust: 'exact', letterSpacing: '2px', textTransform: 'uppercase', margin: '1mm 0 0' }}>Warranty Certificate</p>
                         <p style={{ color: '#9ca3af', fontSize: '2.5mm', fontFamily: 'monospace', margin: '1mm 0 0' }}>رقم: {currentWarranty.certificateNumber}</p>
                         <p style={{ color: '#9ca3af', fontSize: '2.5mm', fontFamily: 'monospace', margin: '0.5mm 0 0' }}>{currentWarranty.date}</p>
                     </div>
@@ -583,7 +566,7 @@ const CertificateContent: React.FC<{
                     <p style={{ color: '#374151', fontSize: '3.5mm', margin: 0 }}>
                         تشهد شركة <strong style={{ color: '#1b2b5b' }}>{config.headerTitle}</strong> بأن العميل الكريم:
                     </p>
-                    <p style={{ fontWeight: 900, color: '#1b2b5b', fontSize: '6mm', borderBottom: '1px dotted #9ca3af', display: 'inline-block', padding: '0 8mm', margin: '2mm 0 1mm' }}>
+                    <p style={{ fontWeight: 900, color: '#1b2b5b', fontSize: '6mm', borderBottom: '1px dotted #9ca3af', display: 'inline-block', padding: '0 8mm', margin: '2mm 0 1mm', overflowWrap: 'anywhere', maxWidth: '100%', boxSizing: 'border-box' }}>
                         {currentWarranty.customerName || '..........................................'}
                     </p>
                     <p style={{ color: '#4b5563', fontSize: '3mm', margin: 0 }}>
@@ -691,35 +674,44 @@ const CertificateContent: React.FC<{
                     <div style={{ textAlign: 'center' }}>
                         <div style={{ height: '12mm' }} />
                         <div style={{ borderBottom: '2px solid #374151', width: '32mm', margin: '0 auto' }} />
-                        <p style={{ fontSize: '2.5mm', color: '#4b5563', fontWeight: 700, margin: '1.5mm 0 0' }}>إدارة الصيانة والضمان</p>
+                        <p style={{ fontSize: '2.5mm', color: '#4b5563', fontWeight: 700,
+                WebkitPrintColorAdjust: 'exact',
+                printColorAdjust: 'exact', margin: '1.5mm 0 0' }}>إدارة الصيانة والضمان</p>
                     </div>
                     <div style={{ textAlign: 'center', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center' }}>
                         {config.stamp
-                            ? <img src={config.stamp} alt="Stamp" style={{ height: '35mm', objectFit: 'contain', opacity: 0.9, transform: 'rotate(-5deg)', mixBlendMode: 'multiply' }} />
+                            ? <img src={config.stamp} alt="Stamp" style={{ height: '28mm', maxWidth: '100%', objectFit: 'contain', opacity: 0.9, transform: 'rotate(-5deg)', mixBlendMode: 'multiply' }} />
                             : null
                         }
                     </div>
                     <div style={{ textAlign: 'center' }}>
                         <div style={{ height: '12mm' }} />
                         <div style={{ borderBottom: '2px solid #374151', width: '32mm', margin: '0 auto' }} />
-                        <p style={{ fontSize: '2.5mm', color: '#4b5563', fontWeight: 700, margin: '1.5mm 0 0' }}>المدير العام</p>
+                        <p style={{ fontSize: '2.5mm', color: '#4b5563', fontWeight: 700,
+                WebkitPrintColorAdjust: 'exact',
+                printColorAdjust: 'exact', margin: '1.5mm 0 0' }}>المدير العام</p>
                     </div>
                 </div>
             </div>
 
             {/* ── FOOTER BAR ── */}
             <div style={{
-                background: '#1b2b5b',
-                color: 'white',
+                background: '#eef6f6',
+                borderTop: '2px solid #087474',
+                color: '#1b2b5b',
+                fontWeight: 700,
+                WebkitPrintColorAdjust: 'exact',
+                printColorAdjust: 'exact',
                 display: 'flex',
                 justifyContent: 'space-between',
-                padding: '2mm 14mm',
+                flexWrap: 'wrap',
+                gap: '1mm 4mm',
+                padding: '2mm 4mm',
                 fontSize: '2.5mm',
                 flexShrink: 0,
                 marginTop: '3mm',
             }}>
-                <span dir="ltr">{config.website || ''}</span>
-                <span dir="ltr">{[config.contactPhone, config.contactEmail].filter(Boolean).join(' | ')}</span>
+                <span dir="ltr" style={{ overflowWrap: 'anywhere', textAlign: 'center', width: '100%' }}>{[config.website, config.contactPhone, config.contactEmail].filter(Boolean).join(' | ')}</span>
             </div>
         </div>
     );

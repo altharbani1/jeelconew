@@ -31,6 +31,7 @@ export const SubcontractModule: React.FC = () => {
     const [showArchivedPayments, setShowArchivedPayments] = useState(false);
     const [statementSubcontractor, setStatementSubcontractor] = useState<Subcontractor | null>(null);
     const [printingPayment, setPrintingPayment] = useState<{ contract: Subcontract, payment: SubcontractPayment } | null>(null);
+    const [printingContract, setPrintingContract] = useState<Subcontract | null>(null);
 
     // --- SEARCH / FILTERS ---
     const [searchTerm, setSearchTerm] = useState('');
@@ -534,7 +535,7 @@ export const SubcontractModule: React.FC = () => {
             </header>
             {error && <div role="alert" className="no-print fixed inset-x-3 top-3 z-[10000] mx-auto max-w-lg rounded border border-red-200 bg-red-50 px-3 py-2 font-bold text-red-800">{error}</div>}
 
-            <div className={`mx-auto grid max-w-[1400px] gap-3 p-3 pb-20 sm:pb-3 ${statementSubcontractor || printingPayment ? 'print:hidden' : ''}`}>
+            <div className={`mx-auto grid max-w-[1400px] gap-3 p-3 pb-20 sm:pb-3 ${statementSubcontractor || printingPayment || printingContract ? 'print:hidden' : ''}`}>
 
                 {/* Dashboard Stats */}
                 <VoucherStats items={[
@@ -725,6 +726,7 @@ export const SubcontractModule: React.FC = () => {
                                     <div className="flex flex-wrap gap-2">
                                         <button aria-label="إغلاق تفاصيل العقد" onClick={() => setExpandedContractId(null)} className={voucherBtnClass}><X size={16} /></button>
                                         {contract.status === 'draft' && <button disabled={busy || !canManage} onClick={() => void updateSubcontract(contract.id, { status: 'active' })} className={voucherBtnPrimaryClass}><CheckCircle2 size={14} /> تفعيل العقد</button>}
+                                        <button onClick={() => setPrintingContract(contract)} className={voucherBtnNavyClass}><Printer size={14} /> طباعة العقد</button>
                                         <button onClick={() => { setCurrentSubcontract(contract); setShowSubcontractForm(true); }} className={voucherBtnClass}><Edit size={14} /> تعديل</button>
                                         <button disabled={busy || !canManage} onClick={() => void handleRemoveContract(contract)} className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded border border-red-200 bg-white px-3 py-1.5 text-[13px] font-extrabold text-red-700 transition hover:bg-red-50 disabled:opacity-45 sm:min-h-8"><Trash2 size={14} /> {contract.archived ? 'استعادة العقد' : 'حذف / أرشفة'}</button>
                                     </div>
@@ -874,6 +876,116 @@ export const SubcontractModule: React.FC = () => {
                 ))}
             </nav>
 
+
+            {printingContract && (() => {
+                const contract = printingContract;
+                const contractor = subcontractors.find(x => x.id === contract.subcontractorId);
+                const money = (v: number) => `${Number(v || 0).toLocaleString('ar-SA', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ر.س`;
+                const payments = (contract.payments || []).filter(x => !x.archived);
+                const paidTotal = payments.filter(x => x.status === 'paid').reduce((sum, x) => sum + Number(x.amount || 0), 0);
+                const pendingTotal = payments.filter(x => x.status !== 'paid').reduce((sum, x) => sum + Number(x.amount || 0), 0);
+                const statusLabel = contract.status === 'active' ? 'قيد التنفيذ' : contract.status === 'completed' ? 'مكتمل' : contract.status === 'cancelled' ? 'ملغي' : 'مسودة';
+                const partyRows: Array<[string, string]> = [
+                    ['الطرف الأول', 'جيلكو للمصاعد — JEELCO Elevators'],
+                    ['الطرف الثاني (مقاول الباطن)', contractor?.name || contract.subcontractorName || '—'],
+                    ['مسؤول المقاول', contractor?.contactPerson || '—'],
+                    ['هاتف المقاول', contractor?.phone || '—'],
+                    ['السجل / الهوية', contractor?.nationalId || '—'],
+                    ['الرقم الضريبي للمقاول', contractor?.vatNumber || '—'],
+                    ['عنوان المقاول', contractor?.address || '—'],
+                    ['بنك المقاول', [contractor?.bankName, contractor?.bankAccountNumber].filter(Boolean).join(' — ') || '—'],
+                ];
+                const contractRows: Array<[string, string]> = [
+                    ['رقم العقد', contract.number], ['تاريخ العقد', contract.date || '—'],
+                    ['المشروع', contract.projectName || '—'], ['حالة العقد', statusLabel],
+                    ['قيمة العقد الإجمالية', money(contract.totalAmount)],
+                    ['حد الدفعة المقدمة المتفق عليها', money(Number(contract.advancePaymentAmount || 0))],
+                    ['تاريخ البدء', contract.startDate || '—'], ['تاريخ الانتهاء المتوقع', contract.endDate || '—'],
+                    ['نسبة الإنجاز المسجلة', `${Math.min(100, Math.max(0, Number(contract.progressPercentage || 0)))}%`],
+                    ['المسدد حتى تاريخه', money(paidTotal)],
+                    ['مستخلصات قيد الاعتماد/الصرف', money(pendingTotal)],
+                    ['المتبقي من قيمة العقد', money(Number(contract.totalAmount || 0) - paidTotal)],
+                ];
+                const dl = (rows: Array<[string, string]>) => (
+                    <dl className="jf-contract-dl overflow-hidden rounded border border-slate-300">
+                        {rows.map(([label, value]) => (
+                            <div key={label} className="grid grid-cols-[150px_1fr] border-b border-slate-200 last:border-b-0 sm:grid-cols-[210px_1fr]">
+                                <dt className="bg-slate-100 px-3 py-1.5 font-black text-slate-600">{label}</dt>
+                                <dd className="m-0 break-words px-3 py-1.5 font-bold">{value}</dd>
+                            </div>
+                        ))}
+                    </dl>
+                );
+                return (
+                <div className="fixed inset-0 z-[9999] overflow-y-auto bg-[#eef1f3] p-2 print:static print:overflow-visible print:bg-white print:p-0 sm:p-4" dir="rtl">
+                    <style>{`@media print {
+                      body:has(.jf-subcontract-contract) #root *:not(:has(.jf-subcontract-contract)):not(.jf-subcontract-contract):not(.jf-subcontract-contract *) { display: none !important; }
+                      body #root .jf-subcontract-contract table { table-layout: fixed !important; }
+                      body #root .jf-subcontract-contract th, body #root .jf-subcontract-contract td { white-space: normal !important; overflow-wrap: anywhere !important; }
+                      body #root .jf-subcontract-contract tr { break-inside: auto !important; page-break-inside: auto !important; }
+                      body #root .jf-subcontract-contract .jf-contract-dl { display: grid !important; grid-template-columns: 1fr 1fr !important; }
+                      body #root .jf-subcontract-contract .jf-contract-dl > div { grid-template-columns: 118px 1fr !important; }
+                    }`}</style>
+                    <div className="no-print sticky top-0 z-10 mx-auto mb-3 flex max-w-[210mm] flex-wrap items-center justify-between gap-2 rounded-md border border-slate-300 bg-white px-3 py-2">
+                        <b className="text-sm font-black text-[#1b2b5b]">معاينة عقد مقاول باطن — {contract.number}</b>
+                        <div className="flex gap-1.5">
+                            <button type="button" onClick={() => window.print()} className={voucherBtnPrimaryClass}><Printer size={15} /> طباعة / PDF</button>
+                            <button type="button" title="إغلاق" aria-label="إغلاق" onClick={() => setPrintingContract(null)} className={voucherBtnClass}><X size={16} /> إغلاق</button>
+                        </div>
+                    </div>
+                    <div id="printable-area" className="jf-print-doc jf-subcontract-contract mx-auto w-full max-w-[210mm] rounded-md border border-slate-300 bg-white print:border-0">
+                        <header className="flex flex-wrap items-center justify-between gap-3 rounded-t border-b-[3px] border-[#087474] bg-[#1b2b5b] px-3.5 py-2.5 text-white print:rounded-none">
+                            <div><b className="text-[17px] font-black">جيلكو للمصاعد</b><div className="text-[11px] font-bold text-[#b9c6e4]">JEELCO Elevators — إدارة عقود ومقاولي الباطن</div></div>
+                            <div className="text-left text-[11px] font-bold text-[#b9c6e4]">عقد مقاول باطن<br /><b dir="ltr" className="break-all text-[13px] text-white">{contract.number}</b></div>
+                        </header>
+                        {contract.status !== 'active' && contract.status !== 'completed' && (
+                            <div className="jf-draft-banner border-b border-amber-300 bg-amber-50 px-4 py-2 text-center text-sm font-black text-amber-900">
+                                حالة العقد: {statusLabel} — لا يُعتمد للتنفيذ أو الصرف قبل الاعتماد النهائي
+                            </div>
+                        )}
+                        <div className="grid gap-3 p-3.5 print:p-0 print:pt-3">
+                            <div className="text-center"><h2 className="m-0 text-[22px] font-black text-[#1b2b5b]">عقد مقاول باطن</h2></div>
+                            <div><h3 className="mb-2 inline-block border-b-2 border-[#087474] pb-1 text-sm font-black text-[#1b2b5b]">أطراف العقد</h3>{dl(partyRows)}</div>
+                            <div><h3 className="mb-2 inline-block border-b-2 border-[#087474] pb-1 text-sm font-black text-[#1b2b5b]">بيانات العقد والقيمة</h3>{dl(contractRows)}</div>
+                            <div>
+                                <h3 className="mb-2 inline-block border-b-2 border-[#087474] pb-1 text-sm font-black text-[#1b2b5b]">نطاق العمل</h3>
+                                <div className="whitespace-pre-wrap break-words rounded border border-slate-300 p-3 font-bold leading-7">{contract.scopeOfWork || 'لا يوجد وصف لنطاق العمل'}</div>
+                            </div>
+                            <div>
+                                <h3 className="mb-2 inline-block border-b-2 border-[#087474] pb-1 text-sm font-black text-[#1b2b5b]">بنود عامة</h3>
+                                <ol className="list-decimal space-y-1 pe-5 font-bold leading-6">
+                                    <li>ينفذ مقاول الباطن الأعمال الواردة في نطاق العمل أعلاه وفق المواصفات والمخططات المعتمدة وتعليمات الطرف الأول.</li>
+                                    <li>مدة التنفيذ من تاريخ البدء إلى تاريخ الانتهاء المتوقع المبينين في بيانات العقد، وأي تعديل على المدة أو النطاق أو القيمة يكون كتابيًا ومعتمدًا من الطرفين.</li>
+                                    <li>قيمة العقد الإجمالية هي المبينة أعلاه، وتصرف المستحقات بمستخلصات معتمدة بعد حسم الاستبقاء واسترداد الدفعة المقدمة والخصومات المستحقة إن وجدت.</li>
+                                    <li>يلتزم مقاول الباطن بسلامة العاملين والموقع والمعدات، وتسليم الأعمال خالية من العيوب الظاهرة والخفية.</li>
+                                </ol>
+                            </div>
+                            {payments.length > 0 && <div>
+                                <h3 className="mb-2 inline-block border-b-2 border-[#087474] pb-1 text-sm font-black text-[#1b2b5b]">المستخلصات المسجلة</h3>
+                                <table className="w-full border-collapse">
+                                    <colgroup><col style={{ width: '46%' }} /><col style={{ width: '16%' }} /><col style={{ width: '18%' }} /><col style={{ width: '20%' }} /></colgroup>
+                                    <thead><tr><th className={voucherThClass}>البيان</th><th className={voucherThClass}>تاريخ الاستحقاق</th><th className={voucherThClass}>صافي المستحق</th><th className={voucherThClass}>الحالة</th></tr></thead>
+                                    <tbody>{payments.map(x => <tr key={x.id}>
+                                        <td className={voucherTdClass + ' whitespace-normal break-words font-bold'}>{x.description}</td>
+                                        <td className={voucherTdClass + ' tabular-nums'}>{x.dueDate || '—'}</td>
+                                        <td className={voucherTdClass + ' font-black tabular-nums'}>{money(x.amount)}</td>
+                                        <td className={voucherTdClass + ' whitespace-normal'}>{x.status === 'paid' ? 'تم الصرف' : x.status === 'approved' ? 'معتمد للصرف' : 'قيد الاعتماد'}</td>
+                                    </tr>)}</tbody>
+                                </table>
+                            </div>}
+                            {contract.notes && <div className="rounded border border-slate-300 p-3"><b className="font-black text-[#1b2b5b]">ملاحظات:</b><p className="mt-1 whitespace-pre-wrap break-words font-bold">{contract.notes}</p></div>}
+                            <div className="jf-keep grid grid-cols-1 gap-6 pt-6 text-center sm:grid-cols-2">
+                                {['الطرف الأول — جيلكو للمصاعد (الاسم والتوقيع والختم)', 'الطرف الثاني — مقاول الباطن (الاسم والتوقيع والختم)'].map(label => (
+                                    <div key={label}><p className="mb-12 text-[11px] font-extrabold text-slate-500">{label}</p><div className="mx-auto w-40 max-w-full border-b-2 border-slate-700" /></div>
+                                ))}
+                            </div>
+                            <p className="text-center text-[11px] font-bold text-slate-500">قالب عقد مستخرج آليًا من نظام جيلكو للمصاعد · القيم بالريال السعودي</p>
+                        </div>
+                    </div>
+                </div>
+                );
+            })()}
+
             {printingPayment && (() => {
                 const { contract, payment } = printingPayment;
                 const paid = payment.status === 'paid';
@@ -885,8 +997,19 @@ export const SubcontractModule: React.FC = () => {
                     ['استرداد المقدّم', money(Number(payment.advanceRecoveryAmount || 0))],
                     ['خصومات وغرامات', money(Number(payment.deductionsAmount || 0))],
                 ];
+                const paidOthers = (contract.payments || []).filter(x => !x.archived && x.id !== payment.id && x.status === 'paid').reduce((sum, x) => sum + Number(x.amount || 0), 0);
+                const methodLabel = payment.paymentMethod === 'cash' ? 'نقدًا' : payment.paymentMethod === 'check' ? 'شيك' : payment.paymentMethod === 'transfer' ? 'تحويل بنكي' : '—';
                 return (
                 <div className="fixed inset-0 z-[9999] overflow-y-auto bg-[#eef1f3] p-2 print:static print:overflow-visible print:bg-white print:p-0 sm:p-4" dir="rtl">
+                    <style>{`@media print {
+                      body:has(.jf-payment-certificate) #root *:not(:has(.jf-payment-certificate)):not(.jf-payment-certificate):not(.jf-payment-certificate *) { display: none !important; }
+                      body #root .jf-payment-certificate { display: flex !important; flex-direction: column !important; min-height: 252mm !important; }
+                      body #root .jf-payment-certificate table { table-layout: fixed !important; }
+                      body #root .jf-payment-certificate th, body #root .jf-payment-certificate td { white-space: normal !important; overflow-wrap: anywhere !important; }
+                      body #root .jf-payment-certificate .jf-cert-end { margin-top: auto !important; }
+                      body #root .jf-payment-certificate tr { break-inside: auto !important; page-break-inside: auto !important; }
+                      body #root .jf-subcontract-contract tr { break-inside: auto !important; page-break-inside: auto !important; }
+                    }`}</style>
                     <div className="no-print sticky top-0 z-10 mx-auto mb-3 flex max-w-[210mm] flex-wrap items-center justify-between gap-2 rounded-md border border-slate-300 bg-white px-3 py-2">
                         <b className="text-sm font-black text-[#1b2b5b]">معاينة شهادة الدفع — عقد {contract.number}</b>
                         <div className="flex gap-1.5">
@@ -894,7 +1017,7 @@ export const SubcontractModule: React.FC = () => {
                             <button type="button" title="إغلاق" aria-label="إغلاق" onClick={() => setPrintingPayment(null)} className={voucherBtnClass}><X size={16} /> إغلاق</button>
                         </div>
                     </div>
-                    <div id="printable-area" className="jf-print-doc mx-auto w-full max-w-[210mm] overflow-hidden rounded-md border border-slate-300 bg-white">
+                    <div id="printable-area" className="jf-print-doc jf-payment-certificate mx-auto w-full max-w-[210mm] rounded-md border border-slate-300 bg-white print:border-0">
                         <div className="flex flex-wrap items-center justify-between gap-3 border-b-2 border-[#087474] px-4 py-3">
                             <div>
                                 <div className="text-lg font-black text-[#1b2b5b]">جيلكو للمصاعد</div>
@@ -912,18 +1035,27 @@ export const SubcontractModule: React.FC = () => {
                         )}
                         <div className="grid gap-3 p-4">
                             <table className="w-full border-collapse">
+                                <colgroup><col style={{ width: '18%' }} /><col style={{ width: '32%' }} /><col style={{ width: '18%' }} /><col style={{ width: '32%' }} /></colgroup>
                                 <tbody>
-                                    <tr><th className={voucherThClass}>رقم العقد</th><td className={voucherTdClass + ' whitespace-normal font-black tabular-nums'}>{contract.number}</td>
-                                        <th className={voucherThClass}>المقاول</th><td className={voucherTdClass + ' whitespace-normal font-black'}>{contract.subcontractorName}</td></tr>
+                                    <tr><th className={voucherThClass}>رقم العقد</th><td className={voucherTdClass + ' whitespace-normal break-all font-black tabular-nums'}>{contract.number}</td>
+                                        <th className={voucherThClass}>المقاول</th><td className={voucherTdClass + ' whitespace-normal break-words font-black'}>{contract.subcontractorName}</td></tr>
                                     <tr><th className={voucherThClass}>المشروع</th><td className={voucherTdClass + ' whitespace-normal'}>{contract.projectName || '—'}</td>
                                         <th className={voucherThClass}>نسبة الإنجاز</th><td className={voucherTdClass + ' tabular-nums'}>{payment.progressPercentage ? `${payment.progressPercentage}%` : '—'}</td></tr>
                                     <tr><th className={voucherThClass}>تاريخ الاستحقاق</th><td className={voucherTdClass + ' tabular-nums'}>{payment.dueDate || '—'}</td>
                                         <th className={voucherThClass}>تاريخ الصرف</th><td className={voucherTdClass + ' tabular-nums'}>{paid ? (payment.paymentDate || '—') : 'لم يُصرف'}</td></tr>
-                                    <tr><th className={voucherThClass}>الوصف</th><td colSpan={3} className={voucherTdClass + ' whitespace-normal'}>مقاولات باطن لمشروع ({contract.projectName || '—'}) — {payment.description || '—'}</td></tr>
+                                    <tr><th className={voucherThClass}>قيمة العقد</th><td className={voucherTdClass + ' tabular-nums'}>{money(contract.totalAmount)}</td>
+                                        <th className={voucherThClass}>مسدد سابقًا</th><td className={voucherTdClass + ' tabular-nums'}>{money(paidOthers)}</td></tr>
+                                    <tr><th className={voucherThClass}>المتبقي بعد هذا المستخلص</th><td className={voucherTdClass + ' tabular-nums'}>{money(Number(contract.totalAmount || 0) - paidOthers - Number(payment.amount || 0))}</td>
+                                        <th className={voucherThClass}>طريقة / مرجع الصرف</th><td className={voucherTdClass + ' whitespace-normal break-all'}>{paid ? [methodLabel, payment.referenceNumber].filter(Boolean).join(' — ') : 'لم يُصرف'}</td></tr>
+                                    <tr><th className={voucherThClass}>الاعتماد الهندسي</th><td className={voucherTdClass + ' whitespace-normal'}>{payment.engineerApprovedAt ? 'معتمد' : 'قيد الاعتماد'}</td>
+                                        <th className={voucherThClass}>الاعتماد المالي</th><td className={voucherTdClass + ' whitespace-normal'}>{payment.financeApprovedAt ? 'معتمد' : payment.status === 'paid' ? 'مصروف' : 'قيد الاعتماد'}</td></tr>
+                                    <tr><th className={voucherThClass}>الوصف</th><td colSpan={3} className={voucherTdClass + ' whitespace-pre-wrap break-words'}>مقاولات باطن لمشروع ({contract.projectName || '—'}) — {payment.description || '—'}</td></tr>
+                                    {payment.notes && <tr><th className={voucherThClass}>ملاحظات</th><td colSpan={3} className={voucherTdClass + ' whitespace-pre-wrap break-words'}>{payment.notes}</td></tr>}
                                 </tbody>
                             </table>
                             <div className="overflow-hidden rounded border border-slate-300">
                                 <table className="w-full border-collapse">
+                                    <colgroup><col style={{ width: '65%' }} /><col style={{ width: '35%' }} /></colgroup>
                                     <thead><tr><th className={voucherThClass}>البند</th><th className={voucherThClass}>المبلغ</th></tr></thead>
                                     <tbody>{rows.map(([label, value]) => (
                                         <tr key={label}><td className={voucherTdClass + ' whitespace-normal font-bold'}>{label}</td><td className={voucherTdClass + ' tabular-nums'}>{value}</td></tr>
@@ -933,7 +1065,7 @@ export const SubcontractModule: React.FC = () => {
                                     <span>صافي المستحق</span><span className="tabular-nums">{money(payment.amount)}</span>
                                 </div>
                             </div>
-                            <div className="jf-keep grid grid-cols-1 gap-6 pt-8 text-center sm:grid-cols-3">
+                            <div className="jf-keep jf-cert-end grid grid-cols-1 gap-6 pt-8 text-center sm:grid-cols-3">
                                 {['مهندس المشروع / الاعتماد', 'المالية / الصندوق', 'توقيع المستلم (المقاول)'].map(label => (
                                     <div key={label}>
                                         <p className="mb-10 text-[11px] font-extrabold text-slate-500">{label}</p>

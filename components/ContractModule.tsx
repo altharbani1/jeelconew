@@ -145,7 +145,7 @@ const ContractPrintDocument: React.FC<{
     ...(contract.accessControl ? [['نظام التحكم بالوصول', contract.accessControl] as [string, string]] : []),
   ];
   const header = (
-    <div className="flex items-start justify-between gap-4 bg-[#1b2b5b] px-6 py-4 text-white" style={{ borderBottom: '4px solid #087474' }}>
+    <div className="flex items-start justify-between gap-4 bg-[#1b2b5b] px-6 py-4 text-white print:py-2.5" style={{ borderBottom: '4px solid #087474' }}>
       <div>
         <div className="text-xl font-black">{config.headerTitle || 'جيلكو للمصاعد'}</div>
         <div className="mt-0.5 text-xs font-bold opacity-90">{LEGAL_NAME}</div>
@@ -160,23 +160,26 @@ const ContractPrintDocument: React.FC<{
     </div>
   );
   const footer = (page: number) => (
-    <div className="mt-auto flex items-center justify-between border-t border-slate-200 px-6 py-3 text-[11px] font-bold text-slate-500">
+    <div className="mt-auto flex items-center justify-between border-t border-slate-200 px-6 py-3 text-[11px] font-bold text-slate-500 print:py-2">
       <span>{config.footerText || 'الرياض - المملكة العربية السعودية'}</span>
-      <span>عقد {contract.number || '—'} — الصفحة {page} من 3</span>
+      <span>عقد {contract.number || '—'} — الجزء {page} من 3</span>
     </div>
   );
   const signatures = (
-    <div className="jf-keep relative mt-6 grid grid-cols-2 gap-16 px-2 text-center">
+    <div className="jf-keep relative mt-6 grid grid-cols-2 gap-16 px-2 text-center print:mt-3">
       <div className="relative">
-        <p className="mb-8 text-sm font-black text-[#1b2b5b]">توقيع الطرف الأول</p>
-        {config.stamp && contract.status !== 'draft' && (
-          <img src={config.stamp} alt="ختم الشركة" className="absolute bottom-2 left-1/2 w-28 -translate-x-1/2 opacity-90 mix-blend-multiply" />
-        )}
+        <p className="mb-2 text-sm font-black text-[#1b2b5b]">توقيع الطرف الأول</p>
+        <div className="flex h-24 items-center justify-center print:h-10">
+          {config.stamp && contract.status !== 'draft' && (
+            <img src={config.stamp} alt="ختم الشركة" className="max-h-24 w-24 object-contain print:max-h-10 print:w-14 opacity-90 mix-blend-multiply" />
+          )}
+        </div>
         <div className="mx-auto w-44 border-b-2 border-[#1b2b5b]" />
         <p className="mt-2 text-[11px] font-bold text-slate-500">{LEGAL_NAME}</p>
       </div>
       <div>
-        <p className="mb-8 text-sm font-black text-[#1b2b5b]">توقيع الطرف الثاني (العميل)</p>
+        <p className="mb-2 text-sm font-black text-[#1b2b5b]">توقيع الطرف الثاني (العميل)</p>
+        <div className="h-24 print:h-10" />
         <div className="mx-auto w-44 border-b-2 border-slate-400" />
         <p className="mt-2 text-[11px] font-bold text-slate-500">{contract.secondPartyName || '—'}</p>
       </div>
@@ -199,7 +202,7 @@ const ContractPrintDocument: React.FC<{
             عقد ملغي{contract.cancelledReason ? ` — ${contract.cancelledReason}` : ''}
           </div>
         )}
-        <div className="px-6 py-4 text-[13px] leading-6">
+        <div className="px-6 py-4 text-[13px] leading-6 print:py-2.5">
           <h2 className="mb-3 text-center text-2xl font-black text-[#1b2b5b]">عقد توريد وتركيب مصعد</h2>
           <div className="mb-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
             <dl className="overflow-hidden rounded border border-slate-300">
@@ -254,8 +257,8 @@ const ContractPrintDocument: React.FC<{
                 {terms.map((term: any, index: number) => (
                   <tr key={index}>
                     <td className={voucherTdClass + ' font-bold'}>{term.name}</td>
-                    <td className={voucherTdClass}>{term.percentage}%</td>
-                    <td className={voucherTdClass + ' font-black'}>{money(term.amount)}</td>
+                    <td className={voucherTdClass + ' whitespace-nowrap'}>{term.percentage}%</td>
+                    <td className={voucherTdClass + ' whitespace-nowrap font-black'}>{money(term.amount)}</td>
                     <td className={voucherTdClass}>{({ upcoming: 'قادمة', due: 'مستحقة', claimed: 'مطالب بها', paid: 'مدفوعة' } as any)[term.status || 'upcoming']}</td>
                   </tr>
                 ))}
@@ -270,7 +273,7 @@ const ContractPrintDocument: React.FC<{
       {/* Page 2: technical specifications */}
       <section className={pageClass}>
         {header}
-        <div className="px-6 py-4 text-[13px] leading-6">
+        <div className="px-6 py-4 text-[13px] leading-6 print:py-2.5">
           <h2 className="mb-3 text-center text-xl font-black text-[#1b2b5b]">جدول المواصفات الفنية المعتمدة</h2>
           <table className="w-full border-collapse text-[13px]">
             <tbody>
@@ -290,7 +293,7 @@ const ContractPrintDocument: React.FC<{
       {/* Page 3: legal annex + approved amendments */}
       <section className={pageClass}>
         {header}
-        <div className="px-6 py-4 text-[13px] leading-6">
+        <div className="px-6 py-4 text-[13px] leading-6 print:py-2.5">
           <h2 className="mb-3 text-center text-xl font-black text-[#1b2b5b]">الملحق القانوني (الشروط والضمان)</h2>
           {[
             ['التزامات الطرف الأول (المقاول)', contract.firstPartyObligations],
@@ -315,10 +318,10 @@ const ContractPrintDocument: React.FC<{
                   {approvedAmendments.map(amendment => (
                     <tr key={amendment.id}>
                       <td className={voucherTdClass + ' font-black'}>{amendment.number}</td>
-                      <td className={voucherTdClass}>{amendment.date}</td>
+                      <td className={voucherTdClass + ' whitespace-nowrap'}>{amendment.date}</td>
                       <td className={voucherTdClass + ' whitespace-normal'}>{amendment.reason}</td>
                       <td className={voucherTdClass + ' whitespace-normal'}>{(amendment.changes || []).join('، ') || '—'}</td>
-                      <td className={voucherTdClass + ' font-black'}>{money(amendment.newTotalValue ?? contract.totalValue)}</td>
+                      <td className={voucherTdClass + ' whitespace-nowrap font-black'}>{money(amendment.newTotalValue ?? contract.totalValue)}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -1003,7 +1006,7 @@ export const ContractModule: React.FC = () => {
                               update({ paymentTerms });
                             }} />
                         </td>
-                        <td className={voucherTdClass + ' font-black'}>{money(term.amount)}</td>
+                        <td className={voucherTdClass + ' whitespace-nowrap font-black'}>{money(term.amount)}</td>
                         <td className={voucherTdClass}>
                           <select title="حالة الدفعة" value={term.status || 'upcoming'} className={voucherInputClass + ' w-32'}
                             onChange={e => {
@@ -1198,7 +1201,7 @@ export const ContractModule: React.FC = () => {
                 {(contract.amendments || []).map(amendment => (
                   <tr key={amendment.id}>
                     <td className={voucherTdClass + ' font-black text-[#1b2b5b]'}>{amendment.number}</td>
-                    <td className={voucherTdClass}>{amendment.date}</td>
+                    <td className={voucherTdClass + ' whitespace-nowrap'}>{amendment.date}</td>
                     <td className={voucherTdClass + ' whitespace-normal'}>{amendment.reason}</td>
                     <td className={voucherTdClass + ' whitespace-normal'}>{(amendment.changes || []).join('، ') || '—'}</td>
                     <td className={voucherTdClass}>{money(amendment.previousTotalValue || 0)} ← {money(amendment.newTotalValue ?? contract.totalValue)}</td>

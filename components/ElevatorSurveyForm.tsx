@@ -122,6 +122,17 @@ export const ElevatorSurveyForm = ({ config, data, onChange, customers = [] }: {
   const columns = english ? ["Landing", "Entrance Side", "Opening Width", "Opening Height", "Clear Shaft Width", "Clear Shaft Depth"] : landingColumns;
   const companyName = english ? config.headerSubtitle || "JILCO ELEVATORS" : config.headerTitle || "جيلكو للمصاعد";
   return <>
+    {/* Print fit inside the shared A4 page margins + central page border:
+        the stylesheet's 210mm width would clip, and break-inside:avoid on the
+        whole sheet would overflow when field values are long. */}
+    <style>{`@media print{
+      .elevator-survey{width:auto!important;min-height:0!important;padding:1.5mm!important;box-shadow:none!important;break-inside:auto!important}
+      .elevator-survey section{margin-top:2.5mm!important}
+      .elevator-survey .survey-signatures input,.elevator-survey .survey-signatures .survey-value{min-height:7mm!important}
+      .elevator-survey h3{break-after:avoid}
+      .elevator-survey .survey-signatures{break-inside:avoid}
+      .elevator-survey .survey-value{overflow-wrap:anywhere}
+    }`}</style>
     <div className="mb-3 flex items-center gap-2 print:hidden">
       <label htmlFor="survey-language">لغة النموذج / Form language</label>
       <select id="survey-language" value={english ? "en" : "ar"} onChange={event => setEnglish(event.target.value === "en")} className="rounded border bg-white px-2 py-1">
