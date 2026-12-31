@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="description" content="بوابة جيلكو الموحدة للدخول إلى نظامي الصيانة والمالية">
+  <meta name="theme-color" content="#1b2b5b">
+  <title>بوابة جيلكو الموحدة | JEELCO</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800;900&display=swap" rel="stylesheet">
+  <style>
+    :root{--navy:#1b2b5b;--teal:#087474;--teal-light:#35c5c5;--ink:#172033;--muted:#667085;--line:rgba(255,255,255,.18)}
+    *{box-sizing:border-box}
+    html,body{margin:0;min-height:100%}
+    body{font-family:Tajawal,Arial,sans-serif;background:#071126;color:#fff}
+    .page{min-height:100svh;background:linear-gradient(120deg,rgba(7,17,38,.97),rgba(27,43,91,.84)),radial-gradient(circle at 12% 18%,rgba(8,116,116,.9),transparent 38%);padding:30px 20px 42px}
+    .wrap{max-width:920px;margin:auto}
+    header{display:flex;justify-content:space-between;align-items:center;gap:16px}
+    .brand{display:flex;align-items:center;gap:12px}
+    .mark{width:48px;height:48px;border:2px solid var(--teal-light);border-radius:11px;display:grid;place-items:center;font-size:22px;font-weight:900}
+    .brand-en{font-size:23px;font-weight:900;letter-spacing:3px;line-height:1}
+    .brand-ar{color:#54d3d3;font-size:13px;font-weight:800;margin-top:5px}
+    .badge{border:1px solid rgba(255,255,255,.28);border-radius:999px;padding:7px 13px;font-size:12px;color:#dbe6f7;white-space:nowrap}
+    .hero{text-align:center;max-width:640px;margin:58px auto 34px}
+    .eyebrow{color:#54d3d3;font-size:13px;font-weight:900}
+    h1{font-size:clamp(30px,6vw,44px);line-height:1.35;margin:10px 0 0;font-weight:900}
+    .hero p{color:#c7d2e8;line-height:1.9;margin:12px 0 0;font-size:16px}
+    .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
+    .card{display:block;text-decoration:none;background:#fff;color:var(--ink);border-radius:14px;overflow:hidden;box-shadow:0 24px 55px rgba(0,0,0,.3);transition:transform .18s ease,box-shadow .18s ease}
+    .card:hover{transform:translateY(-3px);box-shadow:0 30px 65px rgba(0,0,0,.36)}
+    .card:focus-visible{outline:3px solid var(--teal-light);outline-offset:4px}
+    .stripe{height:8px}
+    .maintenance .stripe{background:linear-gradient(90deg,var(--teal),var(--teal-light))}
+    .finance .stripe{background:linear-gradient(90deg,var(--navy),#4666b5)}
+    .card-body{padding:26px}
+    .card-top{display:flex;justify-content:space-between;align-items:flex-start;gap:14px}
+    .kicker{font-size:12px;font-weight:900;letter-spacing:1.5px}
+    .maintenance .kicker{color:var(--teal)}
+    .finance .kicker{color:var(--navy)}
+    h2{font-size:25px;color:var(--navy);margin:6px 0 0;font-weight:900}
+    .icon{width:44px;height:44px;flex:0 0 44px;border-radius:11px;display:grid;place-items:center}
+    .maintenance .icon{background:#e7f5f5;color:var(--teal)}
+    .finance .icon{background:#eaf0fa;color:var(--navy)}
+    .icon svg{width:24px;height:24px}
+    .desc{color:var(--muted);font-size:14px;line-height:1.9;margin:14px 0 22px;min-height:52px}
+    .cta{display:flex;justify-content:space-between;align-items:center;color:#fff;border-radius:8px;padding:13px 15px;font-weight:900}
+    .maintenance .cta{background:var(--teal)}
+    .finance .cta{background:var(--navy)}
+    .arrow{font-size:24px;line-height:1}
+    footer{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;color:#9fb0cf;font-size:12px;margin-top:30px;padding-top:18px;border-top:1px solid var(--line)}
+    @media(max-width:680px){.page{padding:22px 14px 30px}.hero{margin:40px auto 26px}.grid{grid-template-columns:1fr}.desc{min-height:0}.badge{display:none}footer{justify-content:center;text-align:center}}
+    @media(prefers-reduced-motion:reduce){.card{transition:none}.card:hover{transform:none}}
+  </style>
+</head>
+<body>
+  <main class="page">
+    <div class="wrap">
+      <header>
+        <div class="brand" aria-label="جيلكو للمصاعد">
+          <div class="mark" aria-hidden="true">J</div>
+          <div><div class="brand-en">JEELCO</div><div class="brand-ar">جيلكو للمصاعد</div></div>
+        </div>
+        <div class="badge">الأنظمة الداخلية</div>
+      </header>
+
+      <section class="hero">
+        <div class="eyebrow">بوابة جيلكو الموحدة</div>
+        <h1>كل أنظمة جيلكو<br>من مكان واحد</h1>
+        <p>اختر النظام الذي تريد العمل عليه، وسيفتح مباشرة في صفحته الآمنة.</p>
+      </section>
+
+      <nav class="grid" aria-label="أنظمة جيلكو">
+        <a class="card maintenance" href="https://jeelco-maintenance.netlify.app">
+          <div class="stripe"></div>
+          <div class="card-body">
+            <div class="card-top">
+              <div><div class="kicker">OPERATIONS</div><h2>جيلكو للصيانة</h2></div>
+              <div class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06A1.7 1.7 0 0 0 15 19.4a1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09A1.7 1.7 0 0 0 9 19.4a1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.6 9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1-1.55V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.51 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.4 9c.24.6.86 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1Z"/></svg></div>
+            </div>
+            <p class="desc">البلاغات، الفنيون، الزيارات، العقود، الشهادات والطوارئ</p>
+            <div class="cta"><span>دخول نظام الصيانة</span><span class="arrow" aria-hidden="true">‹</span></div>
+          </div>
+        </a>
+
+        <a class="card finance" href="https://jeelconew.netlify.app">
+          <div class="stripe"></div>
+          <div class="card-body">
+            <div class="card-top">
+              <div><div class="kicker">FINANCE</div><h2>جيلكو المالية</h2></div>
+              <div class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg></div>
+            </div>
+            <p class="desc">الفواتير، السندات، المشتريات، العروض، الرواتب والتقارير</p>
+            <div class="cta"><span>دخول النظام المالي</span><span class="arrow" aria-hidden="true">‹</span></div>
+          </div>
+        </a>
+      </nav>
+
+      <footer><span>شركة الجيل الحديث للأمن والسلامة</span><span>JEELCO Elevators</span></footer>
+    </div>
+  </main>
+</body>
+</html>
