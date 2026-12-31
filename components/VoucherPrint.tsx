@@ -136,8 +136,8 @@ export const VoucherPrint: React.FC<VoucherPrintProps> = ({
     ];
 
     return (
-        <div id="printable-area" lang="ar" dir="rtl" style={voucherFontStyle} className="relative mx-auto w-full max-w-[860px] rounded-md border border-slate-400 bg-white p-3.5 text-[#14202e] print:max-w-none print:border-0 print:p-0">
-            {draft && <div className="mb-3 border border-amber-200 bg-amber-50 p-2 text-center text-sm font-bold text-amber-900 print:hidden">مسودة غير محفوظة</div>}
+        <div id="printable-area" lang="ar" dir="rtl" style={voucherFontStyle} className="jf-print-doc jf-voucher relative mx-auto w-full max-w-[860px] rounded-md border border-slate-400 bg-white p-3.5 text-[#14202e] print:max-w-none print:border-0 print:p-0">
+            {draft && <div className="jf-draft-banner mb-3 border border-amber-200 bg-amber-50 p-2 text-center text-sm font-bold text-amber-900">مسودة غير محفوظة — لا تُعتمد للصرف أو القبض</div>}
             <header className="flex items-center justify-between gap-4 rounded border-b-[3px] border-[#087474] bg-[#1b2b5b] px-3.5 py-2.5 text-white">
                 <div className="flex items-center gap-3">
                     {config.logo && <img src={config.logo} alt="جيلكو للمصاعد" className="h-11 max-w-[40mm] rounded bg-white object-contain p-1" />}
@@ -169,15 +169,14 @@ export const VoucherPrint: React.FC<VoucherPrintProps> = ({
                 ))}
             </dl>
 
-            <div className={`my-3.5 flex items-center justify-between gap-3 rounded border px-3.5 py-3 ${isReceipt ? 'border-[#087474] bg-[#eef6f6]' : 'border-red-300 bg-red-50'}`}>
+            <div className={`jf-keep my-3.5 flex items-center justify-between gap-3 rounded border px-3.5 py-3 ${isReceipt ? 'border-[#087474] bg-[#eef6f6]' : 'border-red-300 bg-red-50'}`}>
                 <span className="font-black">{isReceipt ? 'المبلغ المستلم' : 'المبلغ المصروف'}</span>
                 <b dir="ltr" className={`text-2xl font-black tabular-nums ${isReceipt ? 'text-[#065f5b]' : 'text-red-800'}`}>{formatInvoiceMoney(amount)} ر.س</b>
             </div>
 
-            {showStamp && (
-                config.stamp
-                    ? <img src={config.stamp} alt="ختم الشركة" className="mx-auto mt-4 h-[104px] w-[104px] -rotate-6 object-contain opacity-90 mix-blend-multiply" />
-                    : <div className="mx-auto mt-4 grid h-[104px] w-[104px] -rotate-[8deg] place-items-center rounded-full border-2 border-[#087474] text-center text-[11px] font-black leading-5 text-[#065f5b] opacity-85">جيلكو للمصاعد<br />JEELCO<br />ختم الشركة</div>
+            <div className="jf-voucher-end jf-keep">
+            {showStamp && config.stamp && (
+                <img src={config.stamp} alt="ختم الشركة" className="mx-auto mt-4 h-[104px] w-[104px] -rotate-6 object-contain opacity-90 mix-blend-multiply" />
             )}
 
             <div className="mt-9 grid grid-cols-3 gap-4 text-center font-extrabold text-slate-600 sm:gap-5">
@@ -192,6 +191,7 @@ export const VoucherPrint: React.FC<VoucherPrintProps> = ({
                     <span dir="ltr">{[config.contactPhone, config.contactEmail, config.website].filter(Boolean).join(' · ')}</span>
                 </footer>
             )}
+            </div>
         </div>
     );
 };

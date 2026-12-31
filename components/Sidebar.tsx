@@ -159,9 +159,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
     const handleCustomerSelect = (e: React.ChangeEvent<HTMLSelectElement>) => {
         const customerId = e.target.value;
         const customer = customers.find(c => c.id === customerId);
-        if (customer) {
+        if (!customer) {
+            setDetails(prev => ({ ...prev, customerId: undefined }));
+        } else {
             setDetails(prev => ({
                 ...prev,
+                customerId: customer.id,
                 customerName: customer.fullName,
                 customerAddress: customer.address || prev.customerAddress,
                 projectName: prev.projectName || (customer.companyName ? customer.companyName : '')
@@ -277,9 +280,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
                                 title="اختر عميلاً لاستيراد بياناته"
                                 onChange={handleCustomerSelect}
                                 className="w-full p-2 text-xs border border-gray-300 rounded-lg outline-none bg-white font-bold text-gray-900"
-                                defaultValue=""
+                                value={details.customerId || ''}
                             >
-                                <option value="" disabled>-- اختر العميل --</option>
+                                <option value="">-- بدون ربط بعميل مسجل --</option>
                                 {customers.map(c => (
                                     <option key={c.id} value={c.id}>{c.fullName} - {c.phone}</option>
                                 ))}
@@ -287,7 +290,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         </div>
 
                         <div><label className="block text-[10px] font-black text-gray-500 mb-1">رقم العرض</label><input type="text" title="رقم العرض" placeholder="Q-2024-001" value={details.number} onChange={e => setDetails({ ...details, number: e.target.value })} className="w-full p-2.5 border border-gray-300 rounded-lg font-mono text-sm bg-white text-gray-900 focus:border-jilco-500 outline-none" /></div>
-                        <div><label className="block text-[10px] font-black text-gray-500 mb-1">اسم العميل</label><input type="text" title="اسم العميل" placeholder="اسم العميل" value={details.customerName} onChange={e => setDetails({ ...details, customerName: e.target.value })} className="w-full p-2.5 border border-gray-300 rounded-lg text-sm bg-white text-gray-900 focus:border-jilco-500 outline-none" /></div>
+                        <div><label className="block text-[10px] font-black text-gray-500 mb-1">اسم العميل</label><input type="text" title="اسم العميل" placeholder="اسم العميل" value={details.customerName} onChange={e => setDetails({ ...details, customerName: e.target.value, customerId: customers.find(c => c.id === details.customerId)?.fullName === e.target.value ? details.customerId : undefined })} className="w-full p-2.5 border border-gray-300 rounded-lg text-sm bg-white text-gray-900 focus:border-jilco-500 outline-none" /></div>
                         <div><label className="block text-[10px] font-black text-gray-500 mb-1">الموقع/المشروع</label><input type="text" title="اسم المشروع أو الموقع" placeholder="موقع المشروع" value={details.projectName} onChange={e => setDetails({ ...details, projectName: e.target.value })} className="w-full p-2.5 border border-gray-300 rounded-lg text-sm bg-white text-gray-900 focus:border-jilco-500 outline-none" /></div>
 
                         <div className="grid grid-cols-2 gap-4 pt-4 border-t border-gray-200">

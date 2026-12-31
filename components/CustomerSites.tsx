@@ -49,8 +49,8 @@ export function CustomerSites({ customer }: { customer: Customer }) {
       });
     }
   }
-  if (hasPermission('view_quotes') && uniqueName) {
-    for (const quote of quotes.filter(entry => entry.details?.customerName?.trim() === name)) {
+  if (hasPermission('view_quotes')) {
+    for (const quote of quotes.filter(entry => entry.details?.customerId ? entry.details.customerId === customer.id : entry.customerId ? entry.customerId === customer.id : uniqueName && entry.details?.customerName?.trim() === name)) {
       documents.push({
         key: 'quote-' + quote.id, title: 'عرض سعر ' + quote.details.number, date: quote.details.date,
         site: siteLabel(quote.details.projectName),
@@ -59,22 +59,27 @@ export function CustomerSites({ customer }: { customer: Customer }) {
       });
     }
   }
-  const sites = new Map<string, SiteDocument[]>();
+  const sites = new Map<string, { label: string; records: SiteDocument[] }>();
   for (const doc of documents) {
-    const group = sites.get(doc.site);
-    if (group) group.push(doc);
-    else sites.set(doc.site, [doc]);
+    // A quote often carries only the project name while its contract also
+    // carries the address; group both under the same site.
+    const key = doc.site.split(' · ')[0].trim();
+    const group = sites.get(key);
+    if (group) {
+      group.records.push(doc);
+      if (doc.site.length > group.label.length) group.label = doc.site;
+    } else sites.set(key, { label: doc.site, records: [doc] });
   }
-  return <section className="flex-1 overflow-auto space-y-4">
-    {!uniqueName && <p className="rounded bg-amber-50 p-3 text-sm">لتشابه أسماء العملاء، نعرض المستندات المرتبطة بمعرّف العميل فقط.</p>}
-    {!sites.size && <p className="rounded-xl bg-white p-6">لا توجد مستندات مواقع مرتبطة بهذا العميل ضمن صلاحياتك.</p>}
-    {Array.from(sites, ([site, records]) => <article key={site} className="rounded-xl border bg-white p-4">
-      <h2 className="mb-3 font-bold text-jilco-900">{site}</h2>
-      {records.map(doc => <details key={doc.key} className="border-t py-2">
-        <summary className="cursor-pointer font-bold">{doc.title} <small className="font-normal">{doc.date}</small></summary>
-        <dl className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3">
+  return <section className="space-y-3">
+    {!uniqueName && <p className="rounded-md border border-amber-200 bg-amber-50 p-3 text-[13px] font-bold text-amber-900">لتشابه أسماء العملاء، نعرض المستندات المرتبطة بمعرّف العميل فقط.</p>}
+    {!sites.size && <p className="rounded-md border border-slate-300 bg-white p-6 text-center font-bold text-slate-500">لا توجد مستندات مواقع مرتبطة بهذا العميل ضمن صلاحياتك.</p>}
+    {Array.from(sites, ([site, { label, records }]) => <article key={site} className="rounded-md border border-slate-300 bg-white p-3">
+      <h2 className="mb-2.5 inline-block border-b-2 border-[#087474] pb-2 text-sm font-black text-[#1b2b5b]">{label}</h2>
+      {records.map(doc => <details key={doc.key} className="border-t border-slate-200 py-2">
+        <summary className="cursor-pointer text-[13px] font-extrabold text-slate-800">{doc.title} <small className="font-normal">{doc.date}</small></summary>
+        <dl className="mt-3 grid grid-cols-2 gap-3 rounded-md bg-slate-50 p-3 sm:grid-cols-3">
           {doc.fields.filter(([, value]) => value != null && value !== '').map(([label, value]) =>
-            <div key={label}><dt className="text-xs text-gray-500">{label}</dt><dd>{value}</dd></div>)}
+            <div key={label}><dt className="text-xs font-extrabold text-slate-500">{label}</dt><dd>{value}</dd></div>)}
         </dl>
       </details>)}
     </article>)}

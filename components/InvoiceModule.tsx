@@ -290,7 +290,7 @@ export const InvoiceModule: React.FC = () => {
                 customerAddress: customer.address || '',
                 customerPhone: customer.phone || ''
             }));
-            const customerQuotes = savedQuotes.filter(q => q.details.customerName === customer.fullName);
+            const customerQuotes = savedQuotes.filter(q => q.details.customerId ? q.details.customerId === customer.id : q.customerId ? q.customerId === customer.id : q.details.customerName === customer.fullName && customers.filter(c => c.fullName === customer.fullName).length === 1);
             setAvailableQuotes(customerQuotes);
         }
     };

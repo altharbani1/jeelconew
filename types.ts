@@ -19,6 +19,8 @@ export interface QuoteDetails {
   number: string;
   date: string;
   customerName: string;
+  customerId?: string;
+  status?: 'draft' | 'sent' | 'accepted' | 'rejected';
   customerAddress: string;
   projectName: string;
   validity: string;
@@ -108,6 +110,7 @@ export interface InvoiceData {
   voidReason?: string;
   customerId?: string;
   paidAmount?: number;
+  openingPaidAmount?: number;
   subtotal?: number;
   taxAmount?: number;
   grandTotal?: number;
@@ -547,9 +550,21 @@ export interface CustomerNote {
   addedBy?: string;
 }
 
+export interface CustomerContact {
+  id: string;
+  name: string;
+  role?: string;
+  phone?: string;
+  email?: string;
+  isPrimary?: boolean;
+}
+
 export interface Customer {
   followUpOwner?: string;
   followUpDate?: string;
+  primaryContactName?: string;
+  contacts?: CustomerContact[];
+  nationalAddressShort?: string;
   id: string;
   fullName: string;
   phone: string;

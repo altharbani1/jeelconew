@@ -10,6 +10,7 @@ import { useInventory } from '../contexts/InventoryContext.tsx';
 import { usePurchase } from '../contexts/PurchaseContext.tsx';
 import { useProject } from '../contexts/ProjectContext.tsx';
 import { ShareButton } from './ShareButton';
+import { amountInArabicWords } from '../lib/invoiceCalculations.mjs';
 import {
   voucherFontStyle, voucherInputClass, voucherLabelClass, voucherSectionClass,
   voucherSectionTitleClass, voucherBtnClass, voucherBtnPrimaryClass, voucherBtnNavyClass,
@@ -24,25 +25,6 @@ const INITIAL_CONFIG: CompanyConfig = {
   logo: null, stamp: null, headerTitle: 'جيلكو للمصاعد', headerSubtitle: '', footerText: '', contactPhone: '', contactEmail: '', bankAccounts: []
 };
 
-// --- Helper: Tafqit ---
-const tafqit = (number: number): string => {
-  if (number === 0) return "صفر";
-  const units = ["", "واحد", "اثنان", "ثلاثة", "أربعة", "خمسة", "ستة", "سبعة", "ثمانية", "تسعة"];
-  const thousands = ["", "ألف", "ألفان", "ثلاثة آلاف", "أربعة آلاف", "خمسة آلاف", "ستة آلاف", "سبعة آلاف", "ثمانية آلاف", "تسعة آلاف"];
-  if (number >= 1000000) return `${number} ريال سعودي`;
-  const k = Math.floor(number / 1000);
-  const remainder = number % 1000;
-  let text = "";
-  if (k > 0) {
-    if (k === 1) text += "ألف";
-    else if (k === 2) text += "ألفان";
-    else if (k >= 3 && k <= 10) text += thousands[k];
-    else text += `${k} ألف`;
-    if (remainder > 0) text += " و ";
-  }
-  if (remainder > 0 || text === "") text += `${remainder}`;
-  return text + " ريال سعودي فقط لا غير";
-};
 
 export const PurchaseModule: React.FC<{ initialTab?: PurchaseTab; reportOnly?: boolean }> = ({ initialTab = 'invoices', reportOnly = false }) => {
   const {
@@ -303,7 +285,7 @@ setCurrentInvoice(prev => ({ ...prev, attachments: (prev.attachments || []).filt
   };
   const openInvoice = (inv: PurchaseInvoice) => { setDetailsInvoice(null); setCurrentInvoice(inv); setInvoiceDirty(false); setShowInvoiceEditor(true); };
 
-  const renderPurchaseSheet = (inv: Partial<PurchaseInvoice>, draftUnsaved = false) => {
+  const renderPurchaseSheet = (inv: Partial<PurchaseInvoice>, draftUnsaved = false, isPrintTarget = true) => {
     const supplier = suppliers.find(sup => sup.id === inv.supplierId);
     const items = inv.items || [];
     const subtotal = inv.totalAmount ?? items.reduce((sum, i) => sum + i.total, 0);
@@ -312,8 +294,8 @@ setCurrentInvoice(prev => ({ ...prev, attachments: (prev.attachments || []).filt
     const paid = inv.id ? paidOf(inv as PurchaseInvoice) : (inv.paidAmount || 0);
     const linked = inv.id ? payments.filter(pay => pay.invoiceId === inv.id) : [];
     return (
-      <div id="printable-area" lang="ar" dir="rtl" style={voucherFontStyle} className="mx-auto w-full min-w-0 max-w-[900px] overflow-hidden rounded-md border border-slate-400 bg-white p-3 sm:p-3.5 text-[#14202e] print:max-w-none print:border-0 print:p-0">
-        {draftUnsaved && <div className="mb-3 border border-amber-200 bg-amber-50 p-2 text-center text-sm font-bold text-amber-900 print:hidden">مسودة غير محفوظة</div>}
+      <div id={isPrintTarget ? 'printable-area' : undefined} lang="ar" dir="rtl" style={voucherFontStyle} className={`${isPrintTarget ? 'jf-print-doc' : 'print:hidden'} mx-auto w-full min-w-0 max-w-[900px] overflow-hidden rounded-md border border-slate-400 bg-white p-3 sm:p-3.5 text-[#14202e] print:max-w-none print:border-0 print:p-0`}>
+        {(draftUnsaved || inv.status === 'draft') && <div className="jf-draft-banner mb-3 border border-amber-200 bg-amber-50 p-2 text-center text-sm font-bold text-amber-900">مسودة غير محفوظة — لا تُعتمد للصرف أو القبض</div>}
         <header className="flex items-center justify-between gap-4 rounded border-b-[3px] border-[#087474] bg-[#1b2b5b] px-3.5 py-2.5 text-white">
           <div className="flex items-center gap-3">
             {config.logo && <img src={config.logo} alt="جيلكو للمصاعد" className="h-11 max-w-[40mm] rounded bg-white object-contain p-1" />}
@@ -352,7 +334,7 @@ setCurrentInvoice(prev => ({ ...prev, attachments: (prev.attachments || []).filt
             <td dir="ltr" className={`${voucherTdClass} text-right font-black tabular-nums`}>{money(item.total)}</td>
           </tr>)}</tbody>
         </table></div>
-        <div className="ms-auto mt-3 w-full max-w-[340px] overflow-hidden rounded-md border border-slate-300">
+        <div className="jf-keep ms-auto mt-3 w-full max-w-[340px] overflow-hidden rounded-md border border-slate-300">
           {[['المجموع قبل الضريبة', subtotal], ['ضريبة القيمة المضافة 15%', tax]].map(([label, value]) => (
             <div key={label as string} className="flex justify-between border-b border-slate-200 px-3 py-2 font-extrabold"><span>{label}</span><b dir="ltr" className="tabular-nums">{money(value as number)}</b></div>))}
           <div className="flex justify-between bg-[#1b2b5b] px-3 py-2 text-base font-black text-white"><span>الإجمالي شامل الضريبة</span><b dir="ltr" className="tabular-nums">{money(grand)}</b></div>
@@ -362,7 +344,7 @@ setCurrentInvoice(prev => ({ ...prev, attachments: (prev.attachments || []).filt
         {linked.length > 0 && <>
           <h3 className={voucherSectionTitleClass + ' mt-4'}>الدفعات وسندات الصرف المرتبطة</h3>
           <div className="overflow-x-auto"><table className="w-full min-w-[560px] border-collapse">
-            <thead><tr>{['سند الصرف', 'التاريخ', 'طريقة الدفع', 'المرجع', 'المبلغ', 'إجراء'].map(h => <th key={h} className={voucherThClass}>{h}</th>)}</tr></thead>
+            <thead><tr>{['سند الصرف', 'التاريخ', 'طريقة الدفع', 'المرجع', 'المبلغ'].map(h => <th key={h} className={voucherThClass}>{h}</th>)}<th className={`${voucherThClass} print:hidden`}>إجراء</th></tr></thead>
             <tbody>{linked.map(pay => <tr key={pay.id}>
               <td className={voucherTdClass}><VoucherBadge tone="in">PV-{pay.id.slice(-6)}</VoucherBadge></td>
               <td dir="ltr" className={`${voucherTdClass} text-right tabular-nums`}>{pay.date}</td>
@@ -373,7 +355,7 @@ setCurrentInvoice(prev => ({ ...prev, attachments: (prev.attachments || []).filt
             </tr>)}</tbody>
           </table></div>
         </>}
-        <div className="mt-9 grid grid-cols-3 gap-4 text-center font-extrabold text-slate-600">
+        <div className="jf-keep mt-9 grid grid-cols-3 gap-4 text-center font-extrabold text-slate-600">
           {['المستلم', 'المحاسب', 'المعتمِد'].map(x => <div key={x} className="border-t border-slate-400 pt-1.5">{x}</div>)}
         </div>
       </div>
@@ -394,7 +376,7 @@ setCurrentInvoice(prev => ({ ...prev, attachments: (prev.attachments || []).filt
           <button onClick={() => window.print()} className={voucherBtnPrimaryClass}><Printer size={15} /> طباعة</button>
         </div>
         <VoucherPrint config={config} kind="payment" number={`PV-${printingPayment.id.slice(-6)}`} date={printingPayment.date}
-          party={supplier?.name || ''} amount={printingPayment.amount} amountInWords={tafqit(printingPayment.amount)}
+          party={supplier?.name || ''} amount={printingPayment.amount} amountInWords={amountInArabicWords(Number.isFinite(printingPayment.amount) ? printingPayment.amount : 0)}
           reason={printingPayment.notes || 'دفعة من الحساب'} paymentMethod={printingPayment.method}
           reference={printingPayment.referenceNumber} referenceLabel="رقم المرجع"
           details={linkedInvoice ? [{ label: 'فاتورة الشراء المرتبطة', value: linkedInvoice.number }] : []}
@@ -719,7 +701,7 @@ setCurrentInvoice(prev => ({ ...prev, attachments: (prev.attachments || []).filt
         </div>
         <section className={voucherSectionClass}>
           <h2 className={voucherSectionTitleClass}>معاينة الطباعة</h2>
-          {renderPurchaseSheet(preview, invoiceDirty)}
+          {renderPurchaseSheet(preview, invoiceDirty, !printingInvoice && !printingPayment)}
         </section>
       </div>
     );
@@ -749,7 +731,7 @@ setCurrentInvoice(prev => ({ ...prev, attachments: (prev.attachments || []).filt
           { label: 'نسبة السداد', value: `${pct}%` },
         ]} />
         <div className="h-2 overflow-hidden rounded-full bg-slate-200"><div className="h-full bg-[#087474]" style={{ width: `${pct}%` }} /></div>
-        {renderPurchaseSheet(inv)}
+        {renderPurchaseSheet(inv, false, !printingInvoice && !printingPayment)}
       </div>
     );
   };
@@ -844,7 +826,7 @@ setCurrentInvoice(prev => ({ ...prev, attachments: (prev.attachments || []).filt
             <button onClick={() => window.print()} className={`${voucherBtnPrimaryClass} col-span-2 lg:col-span-1`}><Printer size={15} /> طباعة التقرير</button>
           </div>
         </div>
-        <div className="print-document overflow-hidden rounded-md border border-slate-300 bg-white print:border-0">
+        <div className="print-document jf-print-doc overflow-hidden rounded-md border border-slate-300 bg-white print:border-0">
           <header className="flex flex-wrap items-center justify-between gap-3 border-b-[3px] border-[#087474] bg-[#1b2b5b] px-3.5 py-2.5 text-white">
             <div className="flex items-center gap-3">
               {config.logo && <img src={config.logo} alt="جيلكو للمصاعد" className="h-11 max-w-[40mm] rounded bg-white object-contain p-1" />}
@@ -881,7 +863,7 @@ setCurrentInvoice(prev => ({ ...prev, attachments: (prev.attachments || []).filt
                 <td dir="ltr" className={`${voucherTdClass} text-right tabular-nums`}>{money(Math.abs(totalPurchases - totalPaid))}</td>
               </tr></tfoot>
             </table></div>
-            <div className="mt-9 grid grid-cols-3 gap-4 text-center font-extrabold text-slate-600">
+            <div className="jf-keep mt-9 grid grid-cols-3 gap-4 text-center font-extrabold text-slate-600">
               {['إعداد المحاسب', 'اعتماد المدير المالي', 'اعتماد المدير العام'].map(x => <div key={x} className="border-t border-slate-400 pt-1.5">{x}</div>)}
             </div>
           </div>
@@ -936,7 +918,7 @@ setCurrentInvoice(prev => ({ ...prev, attachments: (prev.attachments || []).filt
               { label: balance > 0 ? 'الرصيد المستحق للمورد' : 'دفع زائد', value: money(Math.abs(balance)), tone: balance > 0 ? 'red' : 'teal' },
               { label: 'عدد الحركات', value: String(txWithBalance.length) },
             ]} /></div>
-            <div id="supplier-statement-print" className="print-document overflow-hidden rounded-md border border-slate-300 bg-white print:border-0">
+            <div id="supplier-statement-print" className="print-document jf-print-doc overflow-hidden rounded-md border border-slate-300 bg-white print:border-0">
               <header className="flex flex-wrap items-center justify-between gap-3 border-b-[3px] border-[#087474] bg-[#1b2b5b] px-3.5 py-2.5 text-white">
                 <div className="flex items-center gap-3">
                   {config.logo && <img src={config.logo} alt="جيلكو للمصاعد" className="h-11 max-w-[40mm] rounded bg-white object-contain p-1" />}
@@ -979,7 +961,7 @@ setCurrentInvoice(prev => ({ ...prev, attachments: (prev.attachments || []).filt
                     <td dir="ltr" className={`${voucherTdClass} text-right tabular-nums ${balance > 0 ? 'text-red-700' : 'text-[#065f5b]'}`}>{money(Math.abs(balance))} {balance > 0 ? '(مستحق)' : '(زائد)'}</td>
                   </tr></tfoot>
                 </table></div>
-                <div className="mt-9 grid grid-cols-3 gap-4 text-center font-extrabold text-slate-600">
+                <div className="jf-keep mt-9 grid grid-cols-3 gap-4 text-center font-extrabold text-slate-600">
                   {['المحاسب', 'المدير المالي', 'المدير العام'].map(x => <div key={x} className="border-t border-slate-400 pt-1.5">{x}</div>)}
                 </div>
                 <div className="mt-4 flex justify-end print:hidden">
