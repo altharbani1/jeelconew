@@ -75,10 +75,21 @@ test('migration and UI guardrails', () => {
   for (const needle of ['login_phone_identities','finance_login_otp_challenges','finance_login_otp_events','begin_finance_login_otp','verify_finance_login_otp','966564359821',"'admin','manager','sales','accountant','technician'"])
     assert.ok(mig.includes(needle), needle);
   assert.match(mig,/revoke all on public\.login_phone_identities from public, anon, authenticated/);
-  const login=fs.readFileSync(new URL('../components/LoginScreen.tsx',import.meta.url),'utf8');
+  const app=fs.readFileSync(new URL('../App.tsx',import.meta.url),'utf8');
+  assert.ok(app.includes('return <FirstRunSetup />'), 'App renders FirstRunSetup as the actual sign-in screen');
+  const login=fs.readFileSync(new URL('../components/FirstRunSetup.tsx',import.meta.url),'utf8');
   assert.ok(login.includes("browserSession.allowLogin()"));
   assert.ok(login.indexOf('browserSession.allowLogin()') < login.indexOf('supabase.auth.verifyOtp'));
+  assert.ok(login.includes("type: 'magiclink'"));
+  assert.ok(login.includes('/.netlify/functions/auth-otp'));
   assert.ok(login.includes('البريد الإلكتروني') && login.includes('رقم الجوال'));
+  assert.ok(login.includes('Email address') && login.includes('Mobile number'));
+  assert.ok(login.includes("{isLogin && <div role=\"tablist\""), 'email/phone tabs only in login mode');
+  assert.ok(login.includes("loginTab === 'phone'"));
+  assert.ok(login.includes('إرسال رمز واتساب') && login.includes('إعادة إرسال الرمز بعد'));
+  assert.ok(login.includes('Number(data.retryAfterSeconds) || 60'));
+  assert.ok(login.includes('maxLength={6}') && login.includes("autoComplete=\"one-time-code\""));
+  assert.ok(login.includes('code.length !== 6'));
   const users=fs.readFileSync(new URL('../components/UserManagementModule.tsx',import.meta.url),'utf8');
   assert.ok(users.includes('رقم الجوال لدخول واتساب OTP'));
 });
