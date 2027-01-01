@@ -467,7 +467,7 @@ export const ExpenseModule: React.FC<{ initialView?: 'list' | 'editor' | 'report
                 <button title="رجوع للسندات" onClick={() => setViewMode('list')} className={voucherBtnClass}><ArrowLeft size={15} /> رجوع للسندات</button>
                 <span className="flex-1" />
                 <button title={isDirty ? 'احفظ السند أولًا' : 'طباعة السند'} onClick={() => window.print()} disabled={isDirty || saving} className={voucherBtnClass}><Printer size={15} /> طباعة</button>
-                <ShareButton disabled={isDirty || saving} disabledTitle="احفظ السند أولًا" elementId="printable-area" fileName={`سند_صرف_${currentExpense.number}`} documentTitle={`سند صرف رقم ${currentExpense.number}`} recipientName={currentExpense.paidTo || ''} documentType="receipt" className="[&>button]:min-h-10 sm:[&>button]:min-h-8 [&>button]:justify-center [&>button]:rounded" />
+                <ShareButton disabled={isDirty || saving} disabledTitle="احفظ السند أولًا" elementId="printable-area" fileName={`سند_صرف_${currentExpense.number}`} documentTitle={`سند صرف رقم ${currentExpense.number}`} recipientName={currentExpense.paidTo || ''} documentType="receipt" documentLabel="سند الصرف" documentNumber={currentExpense.number} className="[&>button]:min-h-10 sm:[&>button]:min-h-8 [&>button]:justify-center [&>button]:rounded" />
                 <button title={isGenerated ? 'سند مولّد تلقائيًا' : 'حفظ السند'} onClick={handleSave} disabled={saving || isGenerated} className={voucherBtnNavyClass}><Save size={15} /> {saving ? 'جارٍ الحفظ…' : 'حفظ سند الصرف'}</button>
             </div>
             <div className="no-print"><VoucherSaveNotice dirty={isDirty} saving={saving} readOnly={isGenerated} /></div>

@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { Download, MessageCircle, X, Loader2, CheckCircle, AlertCircle, Phone } from 'lucide-react';
-import { shareDocument, downloadPdf, prepareShareFile } from '../lib/pdfShareService';
+import { downloadPdf, prepareShareFile, generatePdfBlob } from '../lib/pdfShareService';
+import { supabase } from '../lib/supabase';
 import { normalizeWhatsAppPhone } from '../lib/whatsappShare';
 
 interface ShareButtonProps {
@@ -12,6 +13,8 @@ interface ShareButtonProps {
     recipientPhone?: string;   // رقم الهاتف (اختياري)
     recipientName?: string;    // اسم المستلم للرسالة
     documentType?: 'quote' | 'invoice' | 'receipt' | 'contract' | 'ticket';
+    documentLabel?: string;    // نوع المستند لرسالة واتساب (مثال: الفاتورة)
+    documentNumber?: string;   // رقم المستند لرسالة واتساب
     className?: string;
     disabled?: boolean;
     disabledTitle?: string;
@@ -25,17 +28,40 @@ const DOC_LABELS: Record<string, string> = {
     ticket: 'التذكرة',
 };
 
-const DOC_MESSAGES: Record<string, (name: string, title: string) => string> = {
-    quote: (name, title) =>
-        `🏢 *جيلكو للمصاعد*\n\nالسلام عليكم ${name ? `${name} ` : ''}☀️\n\nنرجو مراجعة ${title} وإفادتنا لاعتماده.\n\nنرحب بأي استفسار.\n\n📞 للتواصل: شركة جيلكو للمصاعد`,
-    invoice: (name, title) =>
-        `🏢 *جيلكو للمصاعد*\n\nالسلام عليكم ${name ? `${name} ` : ''}☀️\n\nيُرجى مراجعة ${title} وإفادتنا بأي ملاحظة.\n\n📞 للتواصل: شركة جيلكو للمصاعد`,
-    receipt: (name, title) =>
-        `🏢 *جيلكو للمصاعد*\n\nالسلام عليكم ${name ? `${name} ` : ''}☀️\n\nيُرجى مراجعة ${title}.\n\nشكراً لثقتكم بنا 🙏\n\n📞 للتواصل: شركة جيلكو للمصاعد`,
-    ticket: (name, title) => `السلام عليكم ${name}، مرفق ${title}.`,
-    contract: (name, title) =>
-        `🏢 *جيلكو للمصاعد*\n\nالسلام عليكم ${name ? `${name} ` : ''}☀️\n\nيُرجى مراجعة ${title} والإفادة.\n\n📞 للتواصل: شركة جيلكو للمصاعد`,
-};
+const TITLE_LABELS: Array<[RegExp, string]> = [
+    [/سند صرف/, 'سند الصرف'],
+    [/سند قبض/, 'سند القبض'],
+    [/كشف حساب/, 'كشف الحساب'],
+    [/مطالبة مالية/, 'المطالبة المالية'],
+    [/إشعار دائن/, 'الإشعار الدائن'],
+    [/إشعار مدين/, 'الإشعار المدين'],
+    [/فاتورة شراء/, 'فاتورة الشراء'],
+    [/عرض السعر|عرض سعر/, 'عرض السعر'],
+    [/فاتورة/, 'الفاتورة'],
+    [/عقد/, 'العقد'],
+];
+
+function deriveDocumentLabel(documentType: string, documentTitle?: string): string {
+    const title = documentTitle || '';
+    for (const [pattern, label] of TITLE_LABELS) if (pattern.test(title)) return label;
+    return DOC_LABELS[documentType] || 'المستند';
+}
+
+function deriveDocumentNumber(documentTitle?: string, fileName?: string): string {
+    const fromTitle = (documentTitle || '').match(/رقم\s+([^\s]+)/)?.[1]
+        || (documentTitle || '').match(/([A-Za-z]{1,6}[-_]?\d[\w-]*)/)?.[1];
+    if (fromTitle) return fromTitle;
+    const fromFile = (fileName || '').match(/([A-Za-z]{1,6}[-_]?\d[\w-]*|\d{2,})/)?.[1];
+    return fromFile || '-';
+}
+
+async function blobToBase64(blob: Blob): Promise<string> {
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    let binary = '';
+    const chunk = 0x8000;
+    for (let i = 0; i < bytes.length; i += chunk) binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+    return btoa(binary);
+}
 
 export const ShareButton: React.FC<ShareButtonProps> = ({
     language = "ar",
@@ -46,32 +72,32 @@ export const ShareButton: React.FC<ShareButtonProps> = ({
     recipientPhone: defaultPhone = '',
     recipientName = '',
     documentType = 'invoice',
+    documentLabel,
+    documentNumber,
     className = '',
     disabled = false,
     disabledTitle,
 }) => {
     const copy = (ar: string, en: string) => language === "en" ? en : ar;
     const [isOpen, setIsOpen] = useState(false);
-    const [status, setStatus] = useState<'idle' | 'loading' | 'success' | 'manual' | 'error'>('idle');
+    const [status, setStatus] = useState<'idle' | 'loading' | 'success' | 'error'>('idle');
     const [message, setMessage] = useState('');
     const [phone, setPhone] = useState(defaultPhone);
     const [feedback, setFeedback] = useState('');
-    const [whatsappLink, setWhatsappLink] = useState('');
+    const [confirming, setConfirming] = useState(false);
+    const sendingRef = useRef(false);
     const [preparedFile, setPreparedFile] = useState<File | null>(null);
     const [filePreparing, setFilePreparing] = useState(false);
     const [nativeShareAvailable, setNativeShareAvailable] = useState(false);
     const dropdownRef = useRef<HTMLDivElement>(null);
     const feedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-    const label = DOC_LABELS[documentType] || 'المستند';
-    const autoMessage = language === "en" ? `Hello ${recipientName || "there"}, please find ${documentTitle || "the document"} attached.` : (DOC_MESSAGES[documentType] || DOC_MESSAGES.invoice)(
-        recipientName,
-        documentTitle || label
-    );
+    const label = deriveDocumentLabel(documentType, documentTitle);
+    const number = documentNumber || deriveDocumentNumber(documentTitle, fileName);
+    const autoMessage = `السلام عليكم ${recipientName || 'عميلنا الكريم'}، مرفق لكم ${label} رقم ${number} من جيلكو للمصاعد. شكرًا لتعاملكم معنا.`;
 
-    useEffect(() => {
-        setMessage(autoMessage);
-    }, [autoMessage]);
+    useEffect(() => { setMessage(autoMessage); }, [autoMessage]);
+    useEffect(() => { setPhone(defaultPhone); }, [defaultPhone]);
 
     useEffect(() => {
         if (!isOpen || typeof navigator.share !== 'function' || typeof navigator.canShare !== 'function') return;
@@ -112,54 +138,60 @@ export const ShareButton: React.FC<ShareButtonProps> = ({
     }, []);
 
     const handleShare = async (type: 'whatsapp' | 'download') => {
-        if (type === 'whatsapp' && phone.trim() && !normalizeWhatsAppPhone(phone)) {
-            setStatus('error');
-            setFeedback(copy('رقم الواتساب غير صحيح. استخدم رقمًا دوليًا أو جوالًا سعوديًا.', 'Enter a valid international or Saudi mobile number.'));
-            return;
+        if (type === 'whatsapp') {
+            if (!phone.trim() || !normalizeWhatsAppPhone(phone)) {
+                setStatus('error');
+                setFeedback(copy('أدخل رقم واتساب صحيحًا: جوال سعودي يبدأ بـ05 أو رقمًا دوليًا كاملًا.', 'Enter a valid Saudi or international WhatsApp number.'));
+                return;
+            }
+            if (!confirming) { setConfirming(true); setStatus('idle'); setFeedback(''); return; }
         }
+        if (sendingRef.current) return;
+        sendingRef.current = true;
         if (feedbackTimerRef.current) clearTimeout(feedbackTimerRef.current);
         setStatus('loading');
-        setIsOpen(false);
         setFeedback('');
-        setWhatsappLink('');
 
         try {
             if (type === 'download') {
                 await downloadPdf(elementId, fileName, sourceDocument);
+                setIsOpen(false);
                 setStatus('success');
                 setFeedback(copy("تم تنزيل ملف PDF.", "PDF downloaded."));
                 feedbackTimerRef.current = setTimeout(() => setStatus('idle'), 3000);
                 return;
             }
 
-            const result = await shareDocument({
-                sourceDocument,
-                elementId,
-                fileName,
-                recipientPhone: phone || undefined,
-                message,
-                documentTitle: documentTitle || label,
+            const blob = await generatePdfBlob(elementId, fileName, sourceDocument);
+            const pdfBase64 = await blobToBase64(blob);
+            const { data: sessionData } = await supabase.auth.getSession();
+            const token = sessionData.session?.access_token;
+            if (!token) throw new Error(copy('سجل الدخول أولًا ثم أعد الإرسال.', 'Sign in first, then send again.'));
+            const res = await fetch('/.netlify/functions/whatsapp-document', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+                body: JSON.stringify({
+                    phone: normalizeWhatsAppPhone(phone),
+                    customerName: recipientName || '',
+                    documentLabel: documentLabel || label,
+                    documentNumber: number,
+                    fileName: `${fileName}.pdf`,
+                    pdfBase64,
+                }),
             });
-
-            if (result.status === 'error') {
-                setStatus('error');
-                setFeedback(copy(result.message, "Could not share the document. Try downloading the PDF."));
-                feedbackTimerRef.current = setTimeout(() => setStatus('idle'), 4000);
-            } else if (result.status === 'manual_attachment') {
-                setStatus('manual');
-                setWhatsappLink(result.whatsappUrl);
-                setFeedback(result.whatsappOpened
-                    ? copy("تم تنزيل PDF وفتح واتساب. أرفق الملف يدويًا قبل إرسال الرسالة.", "The PDF was downloaded and WhatsApp was opened. Attach the file before sending.")
-                    : copy("تم تنزيل PDF، لكن تعذر فتح واتساب تلقائيًا. افتحه من الرابط وأرفق الملف يدويًا.", "The PDF was downloaded. Open WhatsApp from the link and attach the file."));
-            } else {
-                setStatus('success');
-                setFeedback(copy("اكتملت المشاركة عبر تطبيق جهازك.", "Shared using your device."));
-                feedbackTimerRef.current = setTimeout(() => setStatus('idle'), 3000);
-            }
+            const data = await res.json().catch(() => null);
+            if (!res.ok || !data?.ok) throw new Error(data?.error || copy('تعذر إرسال المستند عبر واتساب الآن.', 'Could not send the document via WhatsApp.'));
+            setConfirming(false);
+            setIsOpen(false);
+            setStatus('success');
+            setFeedback(copy(`أُرسل ${label} رقم ${number} عبر واتساب إلى ${phone}.`, `Sent via WhatsApp to ${phone}.`));
+            feedbackTimerRef.current = setTimeout(() => setStatus('idle'), 5000);
         } catch (error) {
             setStatus('error');
-            setFeedback(copy(error instanceof Error ? error.message : "تعذر تجهيز المستند.", "Could not prepare the document."));
-            feedbackTimerRef.current = setTimeout(() => setStatus('idle'), 4000);
+            setFeedback(error instanceof Error ? error.message : copy("تعذر تجهيز المستند.", "Could not prepare the document."));
+            feedbackTimerRef.current = setTimeout(() => setStatus('idle'), 6000);
+        } finally {
+            sendingRef.current = false;
         }
     };
 
@@ -209,9 +241,7 @@ export const ShareButton: React.FC<ShareButtonProps> = ({
                             ? 'bg-green-600 text-white'
                             : status === 'error'
                                 ? 'bg-red-500 text-white'
-                            : status === 'manual'
-                                ? 'bg-amber-600 hover:bg-amber-700 text-white'
-                                : 'bg-[#25D366] hover:bg-[#1da851] active:scale-95 text-white'
+                            : 'bg-[#25D366] hover:bg-[#1da851] active:scale-95 text-white'
                     }
         `}
             >
@@ -221,8 +251,6 @@ export const ShareButton: React.FC<ShareButtonProps> = ({
                         ? <CheckCircle size={16} />
                         : status === 'error'
                             ? <AlertCircle size={16} />
-                            : status === 'manual'
-                                ? <AlertCircle size={16} />
                             : (
                                 <svg viewBox="0 0 24 24" className="w-4 h-4 fill-white" xmlns="http://www.w3.org/2000/svg">
                                     <path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347z" />
@@ -231,16 +259,13 @@ export const ShareButton: React.FC<ShareButtonProps> = ({
                             )
                 }
                 <span>
-                    {isLoading ? copy("جاري التحضير...", "Preparing…") : status === 'success' ? copy("تم ✓", "Done") : status === 'manual' ? copy("أرفق PDF", "Attach PDF") : status === 'error' ? copy("خطأ!", "Error") : copy("إرسال", "Share")}
+                    {isLoading ? copy("جاري الإرسال...", "Sending…") : status === 'success' ? copy("تم ✓", "Done") : status === 'error' ? copy("خطأ!", "Error") : copy("إرسال", "Share")}
                 </span>
             </button>
 
             {feedback && status !== 'loading' && (
-                <div role="status" className={`mt-2 max-w-80 rounded-xl p-3 text-xs font-bold shadow-sm ${status === 'error' ? 'bg-red-50 text-red-700' : status === 'manual' ? 'bg-amber-50 text-amber-900' : status === 'idle' ? 'bg-gray-50 text-gray-700' : 'bg-green-50 text-green-800'}`}>
+                <div role="status" className={`mt-2 max-w-80 rounded-xl p-3 text-xs font-bold shadow-sm ${status === 'error' ? 'bg-red-50 text-red-700' : status === 'idle' ? 'bg-gray-50 text-gray-700' : 'bg-green-50 text-green-800'}`}>
                     {feedback}
-                    {status === 'manual' && whatsappLink && (
-                        <a href={whatsappLink} target="_blank" rel="noopener noreferrer" className="mt-2 block underline">{copy("فتح واتساب", "Open WhatsApp")}</a>
-                    )}
                 </div>
             )}
 
@@ -267,7 +292,7 @@ export const ShareButton: React.FC<ShareButtonProps> = ({
                         {/* رقم الهاتف */}
                         <div>
                             <label className="text-[11px] font-black text-gray-700 mb-1 flex items-center gap-1">
-                                <Phone size={11} /> {copy("رقم الواتساب (اختياري)", "WhatsApp number (optional)")}
+                                <Phone size={11} /> {copy("رقم واتساب المستلم", "Recipient WhatsApp number")}
                             </label>
                             <input
                                 type="tel"
@@ -278,18 +303,18 @@ export const ShareButton: React.FC<ShareButtonProps> = ({
                                 className="w-full p-2.5 border border-gray-300 rounded-xl text-sm text-gray-900 bg-white font-mono font-bold outline-none focus:border-[#25D366] focus:ring-2 focus:ring-[#25D366] text-left placeholder-gray-400"
                                 dir="ltr"
                             />
-                            <p className="text-[10px] text-gray-500 mt-1">{copy("يقبل 05 أو +966 أو 00966. يجهز واتساب الرسالة فقط.", "Accepts 05, +966 or 00966. WhatsApp pre-fills text only.")}</p>
+                            <p className="text-[10px] text-gray-500 mt-1">{copy("يقبل 05 أو +966 أو 00966، ويُرسل الملف مباشرة من رقم جيلكو الرسمي.", "Accepts 05, +966 or 00966; sent directly from the JEELCO number.")}</p>
                         </div>
 
                         {/* الرسالة */}
                         <div>
                             <label className="text-[11px] font-black text-gray-700 mb-1 flex items-center gap-1">
-                                <MessageCircle size={11} /> {copy("نص الرسالة", "Message")}
+                                <MessageCircle size={11} /> {copy("نص الرسالة ثم ملف PDF", "Message, then the PDF file")}
                             </label>
                             <textarea
                                 title={copy("نص الرسالة المرفقة", "Message to send")}
                                 value={message}
-                                onChange={e => setMessage(e.target.value)}
+                                readOnly
                                 rows={4}
                                 className="w-full p-2.5 border border-gray-300 rounded-xl text-xs text-gray-900 bg-white font-bold outline-none focus:border-[#25D366] focus:ring-2 focus:ring-[#25D366] resize-none leading-relaxed"
                             />
@@ -302,17 +327,25 @@ export const ShareButton: React.FC<ShareButtonProps> = ({
                         )}
                         {filePreparing && <p className="text-[10px] text-gray-500">{copy('جاري تجهيز خيار مشاركة الملف…', 'Preparing file sharing…')}</p>}
 
+                        {confirming && (
+                            <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 text-xs font-bold text-amber-900 leading-relaxed">
+                                {copy(`تأكيد الإرسال: سيصل ${label} رقم ${number} ملف PDF إلى الرقم ${phone} من رقم جيلكو الرسمي.`, `Confirm: ${label} ${number} PDF will be sent to ${phone}.`)}
+                                <button onClick={() => setConfirming(false)} className="mt-2 block underline">{copy('إلغاء التأكيد', 'Cancel')}</button>
+                            </div>
+                        )}
+
                         {/* أزرار الإجراءات */}
                         <div className="grid grid-cols-2 gap-2 pt-1">
                             <button
                                 title={copy("إرسال عبر واتساب", "Share via WhatsApp")}
+                                disabled={isLoading}
                                 onClick={() => handleShare('whatsapp')}
                                 className="flex items-center justify-center gap-2 bg-[#25D366] hover:bg-[#1da851] text-white py-2.5 rounded-xl font-black text-sm transition-all active:scale-95 shadow-md"
                             >
                                 <svg viewBox="0 0 24 24" className="w-4 h-4 fill-white" xmlns="http://www.w3.org/2000/svg">
                                     <path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347z" /><path d="M12 0C5.373 0 0 5.373 0 12c0 2.127.558 4.126 1.528 5.858L0 24l6.335-1.658A11.945 11.945 0 0012 24c6.627 0 12-5.373 12-12S18.627 0 12 0zm0 21.818a9.818 9.818 0 01-5.017-1.376l-.36-.214-3.734.979.994-3.634-.235-.374A9.818 9.818 0 1112 21.818z" />
                                 </svg>
-                                WhatsApp
+                                {confirming ? copy('تأكيد الإرسال', 'Confirm send') : 'WhatsApp'}
                             </button>
                             <button
                                 title={copy("تحميل المستند كملف PDF", "Download document as PDF")}
@@ -326,7 +359,7 @@ export const ShareButton: React.FC<ShareButtonProps> = ({
 
                         {/* ملاحظة طريقة العمل */}
                         <div className="bg-blue-50 rounded-xl p-3 text-[10px] text-blue-700 font-bold leading-relaxed">
-                            {copy("زر واتساب يفتح محادثة برسالة جاهزة وينزّل PDF؛ أرفق الملف وأرسله بنفسك. مشاركة الملف عبر تطبيقات الجهاز لا تحدد رقم المستلم تلقائياً.", "WhatsApp opens a pre-filled chat and downloads the PDF; attach and send it yourself. Device file sharing does not select the recipient number.")}
+                            {copy("يرسل المستند مباشرة من رقم جيلكو الرسمي بعد تأكيدك الرقم، ولا يرسل شيء تلقائيا عند الحفظ.", "Sent directly from the JEELCO number after you confirm. Nothing is sent automatically on save.")}
                         </div>
                     </div>
                 </div>

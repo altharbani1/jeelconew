@@ -1277,7 +1277,7 @@ export const InvoiceModule: React.FC = () => {
               fileName={`فاتورة_${invoice.number}`}
               documentTitle={`فاتورة ضريبية رقم ${invoice.number}`}
               recipientName={invoice.customerName || ''} recipientPhone={invoice.customerPhone}
-              documentType="invoice"
+              documentType="invoice" documentLabel="الفاتورة" documentNumber={invoice.number}
               className="[&>button]:min-h-10 sm:[&>button]:min-h-8 [&>button]:justify-center [&>button]:rounded" />
             <button onClick={() => window.print()} className={voucherBtnNavyClass}><Printer size={15} /> طباعة A4</button>
           </div>

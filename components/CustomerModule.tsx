@@ -602,7 +602,7 @@ export const CustomerModule: React.FC<{ statementOnly?: boolean }> = ({ statemen
       <div className="ms-auto flex flex-wrap gap-2">
         <ShareButton elementId="printable-area" fileName={`كشف-حساب-${customer.fullName}`}
           documentTitle={`كشف حساب ${customer.fullName}`} recipientPhone={customer.phone}
-          recipientName={customer.fullName} documentType="invoice" className={voucherBtnClass} />
+          recipientName={customer.fullName} documentType="invoice" documentLabel="كشف الحساب" documentNumber={customer.fullName} className={voucherBtnClass} />
         <button onClick={() => window.print()} className={voucherBtnNavyClass}><Printer size={16} /> طباعة الكشف</button>
       </div>
     </div>

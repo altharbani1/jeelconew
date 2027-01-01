@@ -339,7 +339,7 @@ export const ReceiptModule: React.FC<{ initialView?: 'list' | 'editor' | 'statem
                 <button title="رجوع للسندات" onClick={() => setViewMode('list')} className={voucherBtnClass}><ArrowLeft size={15} /> رجوع للسندات</button>
                 <span className="flex-1" />
                 <button title={isDirty ? 'احفظ السند أولًا' : 'طباعة السند'} onClick={() => window.print()} disabled={isDirty || saving} className={voucherBtnClass}><Printer size={15} /> طباعة</button>
-                <ShareButton disabled={isDirty || saving} disabledTitle="احفظ السند أولًا" elementId="printable-area" fileName={`سند_قبض_${currentReceipt.number}`} documentTitle={`سند قبض رقم ${currentReceipt.number}`} recipientName={currentReceipt.receivedFrom || ''} documentType="receipt" className="[&>button]:min-h-10 sm:[&>button]:min-h-8 [&>button]:justify-center [&>button]:rounded" />
+                <ShareButton disabled={isDirty || saving} disabledTitle="احفظ السند أولًا" elementId="printable-area" fileName={`سند_قبض_${currentReceipt.number}`} documentTitle={`سند قبض رقم ${currentReceipt.number}`} recipientName={currentReceipt.receivedFrom || ''} documentType="receipt" documentLabel="سند القبض" documentNumber={currentReceipt.number} className="[&>button]:min-h-10 sm:[&>button]:min-h-8 [&>button]:justify-center [&>button]:rounded" />
                 <button title="حفظ السند" onClick={handleSaveReceipt} disabled={saving} className={voucherBtnPrimaryClass}><Save size={15} /> {saving ? 'جارٍ الحفظ…' : 'حفظ سند القبض'}</button>
             </div>
             <div className="no-print"><VoucherSaveNotice dirty={isDirty} saving={saving} /></div>

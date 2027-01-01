@@ -378,7 +378,7 @@ export const QuoteModule: React.FC = () => {
             {currentQuote && currentQuote.details.status!=='draft' && <button className={voucherBtnClass} onClick={()=>newVersion(currentQuote)}><Copy size={15}/> إصدار جديد</button>}
             {currentQuote && canConvertQuote(details).ok && <><button className={voucherBtnClass} onClick={()=>convertToInvoice(currentQuote)}><ReceiptText size={15}/> تحويل لفاتورة</button><button className={voucherBtnClass} onClick={()=>convertToContract(currentQuote)}><FileSignature size={15}/> تحويل لعقد</button></>}
             <button className={voucherBtnClass} disabled={!canPrint} title={canPrint?'طباعة':'احفظ العرض أولًا'} onClick={handlePrint}><Printer size={15}/> طباعة</button>
-            <ShareButton elementId="printable-area" fileName={`عرض_سعر_${details.number}`} documentTitle={`عرض السعر رقم ${details.number}`} recipientName={details.customerName||''} documentType="quote" disabled={!canPrint} disabledTitle="احفظ العرض أولًا"/>
+            <ShareButton elementId="printable-area" fileName={`عرض_سعر_${details.number}`} documentTitle={`عرض السعر رقم ${details.number}`} recipientName={details.customerName||''} recipientPhone={details.customerPhone||''} documentType="quote" documentLabel="عرض السعر" documentNumber={details.number} disabled={!canPrint} disabledTitle="احفظ العرض أولًا"/>
         </div>
     );
 
