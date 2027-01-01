@@ -9,6 +9,7 @@ import { useData } from '../contexts/DataContext.tsx';
 import { amountInArabicWords } from '../lib/invoiceCalculations.mjs';
 import { VoucherPrint, VoucherSaveNotice, VoucherPage, VoucherTabs, VoucherStats, VoucherBadge, paymentMethodLabels, voucherFontStyle, voucherInputClass, voucherLabelClass, voucherSectionClass, voucherSectionTitleClass, voucherBtnClass, voucherBtnPrimaryClass, voucherBtnNavyClass, voucherIconBtnClass, voucherThClass, voucherTdClass } from './VoucherPrint.tsx';
 import { useAuth } from '../contexts/AuthContext.tsx';
+import { riyadhDateString } from '../lib/projectFinance.mjs';
 import { useManager } from '../contexts/ManagerContext.tsx';
 import { ShareButton } from './ShareButton.tsx';
 
@@ -71,8 +72,8 @@ export const ExpenseModule: React.FC<{ initialView?: 'list' | 'editor' | 'report
 
     // Search & Filter State
     const [searchTerm, setSearchTerm] = useState('');
-    const [startDate, setStartDate] = useState(new Date(new Date().getFullYear(), new Date().getMonth(), 1).toISOString().split('T')[0]);
-    const [endDate, setEndDate] = useState(new Date().toISOString().split('T')[0]);
+    const [startDate, setStartDate] = useState(riyadhDateString().slice(0, 8) + '01');
+    const [endDate, setEndDate] = useState(riyadhDateString());
     const [categoryFilter, setCategoryFilter] = useState('all');
     const [methodFilter, setMethodFilter] = useState('all');
 
@@ -82,7 +83,7 @@ export const ExpenseModule: React.FC<{ initialView?: 'list' | 'editor' | 'report
     const [currentExpense, setCurrentExpense] = useState<Expense>({
         id: '',
         number: '',
-        date: new Date().toISOString().split('T')[0],
+        date: riyadhDateString(),
         categoryId: '',
         categoryName: '',
         paidTo: '',
@@ -125,7 +126,7 @@ export const ExpenseModule: React.FC<{ initialView?: 'list' | 'editor' | 'report
           .map(p => ({
             id: `HR-${p.id}`,
             number: `HRV-${p.id.slice(-6)}`,
-            date: p.date || new Date().toISOString().split('T')[0],
+            date: p.date || riyadhDateString(),
             categoryId: 'salary',
             categoryName: 'رواتب وأجور',
             paidTo: p.employeeName,
@@ -150,8 +151,8 @@ export const ExpenseModule: React.FC<{ initialView?: 'list' | 'editor' | 'report
     const handleCreateNew = () => {
         setCurrentExpense({
             id: Date.now().toString(),
-            number: `PV-${new Date().getFullYear()}-${String(expenses.filter(e => !e.id.startsWith('SP-')).length + 1).padStart(3, '0')}`,
-            date: new Date().toISOString().split('T')[0],
+            number: `PV-${riyadhDateString().slice(0, 4)}-${String(expenses.filter(e => !e.id.startsWith('SP-')).length + 1).padStart(3, '0')}`,
+            date: riyadhDateString(),
             categoryId: '',
             categoryName: '',
             paidTo: '',
@@ -227,7 +228,7 @@ export const ExpenseModule: React.FC<{ initialView?: 'list' | 'editor' | 'report
                         name: file.name,
                         url: ev.target.result as string,
                         type: file.type.includes('image') ? 'image' : 'pdf',
-                        date: new Date().toISOString().split('T')[0]
+                        date: riyadhDateString()
                     };
                     setCurrentExpense(prev => ({
                         ...prev,
@@ -320,7 +321,7 @@ export const ExpenseModule: React.FC<{ initialView?: 'list' | 'editor' | 'report
                         <div className="min-w-0"><b className="break-words text-[17px] font-black">{config.headerTitle || 'جيلكو للمصاعد'}</b>
                         <div className="text-[11px] font-bold text-[#b9c6e4]">JEELCO Elevators — جيلكو المالية | JEELCO Finance</div></div>
                     </div>
-                    <div className="shrink-0 text-left text-[11px] font-bold text-[#b9c6e4]">تاريخ الطباعة<br /><b dir="ltr" className="text-[13px] tabular-nums text-white">{new Date().toLocaleDateString('en-GB')}</b></div>
+                    <div className="shrink-0 text-left text-[11px] font-bold text-[#b9c6e4]">تاريخ الطباعة<br /><b dir="ltr" className="text-[13px] tabular-nums text-white">{new Date().toLocaleDateString('en-GB', { timeZone: 'Asia/Riyadh' })}</b></div>
                 </header>
                 <div className="p-3.5 print:p-0 print:pt-3">
                     <h2 className="m-0 text-center text-[22px] font-black text-[#1b2b5b] print:text-[19px]">كشف مصاريف</h2>
@@ -333,7 +334,7 @@ export const ExpenseModule: React.FC<{ initialView?: 'list' | 'editor' | 'report
                     </div>
                     <p className="mb-3 text-center text-xs font-bold text-slate-500">يشمل سندات الصرف التشغيلية ودفعات الموردين والرواتب المولّدة تلقائيًا الظاهرة في قائمة السندات.</p>
                     <div className="overflow-x-auto print:overflow-visible">
-                    <table className="w-full min-w-[760px] border-collapse print:min-w-0 print:table-fixed">
+                    <table className="w-full min-w-[760px] border-collapse print:min-w-0 print:table-fixed print:[&_th]:whitespace-normal print:[&_td]:whitespace-normal print:[&_td]:break-words">
                         <colgroup><col style={{ width: '4%' }} /><col style={{ width: '11%' }} /><col style={{ width: '13%' }} /><col style={{ width: '30%' }} /><col style={{ width: '15%' }} /><col style={{ width: '14%' }} /><col style={{ width: '13%' }} /></colgroup>
                         <thead><tr>
                             <th className={voucherThClass}>#</th><th className={voucherThClass}>التاريخ</th>
@@ -394,7 +395,7 @@ export const ExpenseModule: React.FC<{ initialView?: 'list' | 'editor' | 'report
 
     // --- LIST VIEW ---
     if (viewMode === 'list') {
-        const monthPrefix = new Date().toISOString().slice(0, 7);
+        const monthPrefix = riyadhDateString().slice(0, 7);
         const monthTotal = expenses.filter(e => (e.date || '').startsWith(monthPrefix)).reduce((sum, e) => sum + e.amount, 0);
         const money = (value: number) => `${value.toLocaleString(undefined, { maximumFractionDigits: 2 })} ر.س`;
         return (

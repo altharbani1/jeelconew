@@ -11,8 +11,9 @@ import { useSubcontract } from '../contexts/SubcontractContext';
 import { useSupabaseAuth } from '../contexts/SupabaseAuthContext';
 import { createProjectPlan, deriveProjectExecution } from '../lib/projectExecution';
 import {
-  computeProjectFinance, distributePhaseDates, nextProjectNumber,
-  projectDisplayNumber, visibleProjectsForUser,
+  computeProjectFinance, contractDeliveryDate, distributePhaseDates,
+  effectiveContractBeforeTax, isContractEligibleForProject, nextProjectNumber,
+  projectDisplayNumber, validateProjectContract, visibleProjectsForUser,
 } from '../lib/projectFinance.mjs';
 import { openProjectDocument, uploadProjectDocument } from '../services/projectDocuments';
 import { supabase } from '../services/supabaseClient';
@@ -50,8 +51,8 @@ export function ProjectModule() {
   const { currentUser, users, hasPermission } = useAuth();
   const { user } = useSupabaseAuth();
   const { config } = useData();
-  const { customers, invoices, receipts } = useSales();
-  const { purchaseInvoices } = usePurchase();
+  const { customers, invoices, receipts, taxNotes } = useSales();
+  const { purchaseInvoices, supplierPayments } = usePurchase();
   const { inventoryTransactions } = useInventory();
   const { hrEmployees, hrPayrolls } = useHR();
   const { subcontracts, subcontractors } = useSubcontract();
@@ -110,6 +111,9 @@ export function ProjectModule() {
     invoices: invoiceRecords,
     receipts: receiptRecords,
     purchases: purchaseRecords,
+    supplierPayments,
+    taxNotes,
+    allProjects,
     subcontracts,
     expenses,
     inventoryTransactions,
@@ -131,10 +135,10 @@ export function ProjectModule() {
     return map;
     // financeFor reads the record arrays below; listing them keeps summaries current.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [visibleProjects, contracts, claims, invoiceRecords, receiptRecords, purchaseRecords, subcontracts, expenses, inventoryTransactions, canViewFinance]);
+  }, [visibleProjects, contracts, claims, invoiceRecords, receiptRecords, purchaseRecords, supplierPayments, taxNotes, allProjects, subcontracts, expenses, inventoryTransactions, canViewFinance]);
   const selectedFinance = useMemo(() => project ? financeFor(project) : null,
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [project, contracts, claims, invoiceRecords, receiptRecords, purchaseRecords, subcontracts, expenses, inventoryTransactions]);
+    [project, contracts, claims, invoiceRecords, receiptRecords, purchaseRecords, supplierPayments, taxNotes, allProjects, subcontracts, expenses, inventoryTransactions]);
 
   const people = useMemo(() => [...new Map([
     ...users.filter(person => person.status === 'active' && ['admin', 'manager', 'technician'].includes(person.role)),
@@ -143,6 +147,10 @@ export function ProjectModule() {
   const managers = people.filter(person => ['admin', 'manager'].includes(person.role));
   const contractOptions = useMemo(() => contracts.flatMap(contract => {
     if (!contract.id || !contract.number) return [];
+    // Draft/cancelled/ended contracts cannot start a project, and a
+    // contract already linked to another project cannot be reused.
+    if (!isContractEligibleForProject(contract)) return [];
+    if (allProjects.some(item => item.contractId === contract.id && item.id !== projectId)) return [];
     const customerId = contract.customerId || contract.secondPartyId || undefined;
     const customer = customerRecords.find(item => item.id === customerId);
     return [{
@@ -153,12 +161,12 @@ export function ProjectModule() {
       customerPhone: contract.customerPhone || contract.secondPartyPhone || customer?.phone || customer?.mobile,
       siteName: contract.location || contract.siteName,
       elevatorCount: contract.elevatorCount || contract.elevatorQuantity,
-      valueBeforeTax: contract.valueBeforeTax,
+      valueBeforeTax: effectiveContractBeforeTax(contract, {}),
       totalValue: contract.totalValue,
       paymentTerms: contract.paymentTerms,
-      expectedDeliveryDate: contract.expectedDeliveryDate,
+      expectedDeliveryDate: contractDeliveryDate(contract),
     }];
-  }), [contracts, customerRecords]);
+  }), [contracts, customerRecords, allProjects, projectId]);
   const customerOptions = useMemo(() => customerRecords.flatMap(customer => customer.id ? [{
     id: customer.id,
     name: customer.fullName || customer.name || customer.companyName || 'عميل',
@@ -208,6 +216,18 @@ export function ProjectModule() {
 
   const createProject = async (draft: Project) => {
     if (!canApprove || !user?.company_id) { setWriteStatus('error'); return false; }
+    const linkedContract = draft.contractId
+      ? contracts.find(contract => contract.id === draft.contractId) : undefined;
+    const contractError = validateProjectContract({
+      contract: linkedContract, projects: allProjects, exceptProjectId: draft.id,
+    });
+    if (draft.contractId && (!linkedContract || contractError)) {
+      setWriteStatus('error');
+      setMessage(contractError || 'العقد المرتبط غير موجود؛ حدّث البيانات ثم أعد المحاولة.');
+      return false;
+    }
+    // Delivery date comes from the contract when the form left it empty.
+    if (linkedContract && !draft.endDate) draft = { ...draft, endDate: contractDeliveryDate(linkedContract) };
     setWriteStatus('saving'); setMessage('');
     const projectDraft: Project = {
       ...draft,
@@ -237,7 +257,10 @@ export function ProjectModule() {
 
   const updatePhase = async (id: string, patch: Partial<ProjectPhase>) => {
     const phase = allPhases.find(item => item.id === id && item.projectId === projectId);
-    if (!canEditExecution || !phase || !project) { setWriteStatus('error'); return false; }
+    if (!canEditExecution || !phase || !project || project.status === 'completed') {
+      if (project?.status === 'completed') setMessage('المشروع مقفل؛ لا تُعدّل مراحله أو بياناته بعد الإقفال.');
+      setWriteStatus('error'); return false;
+    }
     setWriteStatus('saving');
     const { data, error } = await trackRpc(supabase.rpc('update_project_execution', {
       p_collection: 'jilco_phases',
@@ -252,6 +275,22 @@ export function ProjectModule() {
 
   const updateProject = async (patch: Partial<Project>, action?: string) => {
     if (!canApprove || !project) { setWriteStatus('error'); return false; }
+    if (project.status === 'completed') {
+      setWriteStatus('error');
+      setMessage('المشروع مقفل؛ لا تُعدّل قيمته أو بنود تسليمه أو محضره بعد الإقفال.');
+      return false;
+    }
+    if (patch.contractId && patch.contractId !== project.contractId) {
+      const linkedContract = contracts.find(contract => contract.id === patch.contractId);
+      const contractError = validateProjectContract({
+        contract: linkedContract, projects: allProjects, exceptProjectId: project.id,
+      });
+      if (!linkedContract || contractError) {
+        setWriteStatus('error');
+        setMessage(contractError || 'العقد المرتبط غير موجود؛ حدّث البيانات ثم أعد المحاولة.');
+        return false;
+      }
+    }
     setWriteStatus('saving');
     const finalPatch: Partial<Project> = action && !patch.activityLog
       ? { ...patch, activityLog: [...(project.activityLog || []), activityEntry(action)] }
@@ -332,6 +371,10 @@ export function ProjectModule() {
     setWriteStatus('saved');
   };
 
+  const rawRole = (user as any)?.role || '';
+  if (rawRole && !['admin', 'manager', 'sales', 'accountant', 'technician'].includes(rawRole)) {
+    return <p className="p-6 font-bold" role="alert">دور حسابك «{rawRole}» غير معروف في النظام، فلا يمكن تحديد صلاحياتك. تواصل مع مدير النظام لتصحيح الدور ثم سجّل الدخول من جديد.</p>;
+  }
   if (!canView) return <p className="p-6" role="status">لا تتوفر لك صلاحية عرض المشاريع.</p>;
 
   if ((view === 'create' || view === 'edit') && canApprove) {
@@ -343,7 +386,7 @@ export function ProjectModule() {
         people={managers}
         teamPeople={people}
         today={today}
-        nextNumber={project?.number || nextProjectNumber(allProjects)}
+        nextNumber={project?.number || nextProjectNumber(allProjects, Number(today.slice(0, 4)))}
         onSave={view === 'edit' ? saveEditedProject : createProject}
         onBack={() => setView(view === 'edit' && project ? 'detail' : 'portfolio')}
       />
@@ -383,6 +426,8 @@ export function ProjectModule() {
 
   const execution = deriveProjectExecution(projectPhases, today);
   const status = effectiveProjectStatus(project, projectPhases);
+  const isClosed = project.status === 'completed';
+  const canEditProject = canApprove && !isClosed;
   const number = projectDisplayNumber(project);
   const tabs: Array<[Tab, string]> = [
     ['execution', 'التنفيذ'],
@@ -451,11 +496,12 @@ export function ProjectModule() {
         <button type="button" onClick={() => setView('portfolio')} className={voucherBtnClass}>
           <ArrowRight size={15} /> المشاريع
         </button>
-        {canApprove && (
+        {canEditProject && (
           <button type="button" onClick={() => setView('edit')} className={voucherBtnClass}>
             <Pencil size={15} /> تعديل
           </button>
         )}
+        {isClosed && <span className="text-xs font-black text-emerald-800">مقفل — للاطلاع فقط</span>}
         {canViewFinance && (
           <button type="button" onClick={() => setView('statement')} className={voucherBtnNavyClass}>
             <FileText size={15} /> كشف التكاليف
@@ -515,12 +561,12 @@ export function ProjectModule() {
           project={project}
           phases={projectPhases}
           today={today}
-          canEdit={canEditExecution}
-          canApprove={canApprove}
+          canEdit={canEditExecution && !isClosed}
+          canApprove={canEditProject}
           assignees={people}
           onUpdatePhase={updatePhase}
           onUpdateProject={patch => updateProject(patch)}
-          onUploadDocument={canApprove && user?.company_id
+          onUploadDocument={canEditProject && user?.company_id
             ? file => uploadProjectDocument(user.company_id as string, project, file, today,
               patch => updateProject(patch, `رفع وثيقة ${file.name}`))
             : undefined}
@@ -534,7 +580,7 @@ export function ProjectModule() {
           finance={selectedFinance}
           employees={employeeRecords}
           payrolls={payrollRecords}
-          canEdit={canApprove}
+          canEdit={canEditProject}
           onSaveAllocations={saveLaborAllocations}
         />
       )}
@@ -542,11 +588,11 @@ export function ProjectModule() {
       {tab === 'materials' && (
         <section className={voucherSectionClass}>
           <h2 className={voucherSectionTitleClass}>مواد المشروع</h2>
-          {canApprove && canViewInventory
+          {canEditProject && canViewInventory
             ? <div className="mb-3"><ProjectMaterials project={project} /></div>
             : <p className="mb-3 text-xs font-bold text-slate-500">صرف المواد للمدير مع صلاحية المخزون؛ السجل أدناه للاطلاع.</p>}
           <div className="overflow-x-auto rounded border border-slate-200">
-            <table className="w-full min-w-[640px] border-collapse text-[13px]">
+            <table className="w-full min-w-[640px] border-collapse text-[13px] print:min-w-0 print:table-fixed print:[&_th]:whitespace-normal print:[&_td]:whitespace-normal print:[&_td]:break-words">
               <thead><tr>
                 <th className={voucherThClass}>التاريخ</th><th className={voucherThClass}>الصنف</th>
                 <th className={voucherThClass}>الكمية</th>
@@ -601,7 +647,7 @@ export function ProjectModule() {
                 </dd>
               </div>
             </dl>
-            {canApprove && <button type="button" onClick={() => setView('edit')} className={`${voucherBtnPrimaryClass} mt-3`}>تعديل الفريق</button>}
+            {canEditProject && <button type="button" onClick={() => setView('edit')} className={`${voucherBtnPrimaryClass} mt-3`}>تعديل الفريق</button>}
           </section>
           <section className={voucherSectionClass}>
             <h2 className={voucherSectionTitleClass}>مقاولو الباطن المرتبطون</h2>
@@ -631,7 +677,7 @@ export function ProjectModule() {
       {tab === 'documents' && (
         <section className={voucherSectionClass}>
           <h2 className={voucherSectionTitleClass}>وثائق المشروع ومحضر التسليم</h2>
-          {canApprove && (
+          {canEditProject && (
             <div className="mb-3 flex flex-wrap items-center gap-2">
               <input ref={fileInput} type="file" accept="application/pdf,image/jpeg,image/png,image/webp" className="hidden"
                 onChange={event => void uploadDocument(event.target.files?.[0])} />

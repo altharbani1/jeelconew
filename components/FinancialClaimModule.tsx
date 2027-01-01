@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowRight, Edit, FileWarning, Plus, Printer, Save, Trash2 } from 'lucide-react';
 import { CompanyConfig, FinancialClaim } from '../types';
 import { useData } from '../contexts/DataContext.tsx';
@@ -19,15 +19,20 @@ const INITIAL_CONFIG: CompanyConfig = {
 };
 const DEFAULT_NOTES = 'نرجو من سعادتكم التكرم بسداد المبلغ المستحق لاستكمال الأعمال حسب الجدول الزمني.';
 const statusLabels: Record<FinancialClaim['status'], string> = {
-  pending: 'معلّقة', paid: 'مسددة', cancelled: 'ملغاة',
+  pending: 'معلّقة', approved: 'معتمدة', rejected: 'مرفوضة', paid: 'مسددة', cancelled: 'ملغاة',
 };
 const statusTone = (status: string): 'ok' | 'out' | 'draft' =>
-  status === 'paid' ? 'ok' : status === 'cancelled' ? 'out' : 'draft';
-const today = () => new Date().toISOString().split('T')[0];
+  status === 'paid' || status === 'approved' ? 'ok' : status === 'cancelled' || status === 'rejected' ? 'out' : 'draft';
+// Business dates follow Asia/Riyadh regardless of the device timezone.
+const today = () => new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Asia/Riyadh', year: 'numeric', month: '2-digit', day: '2-digit',
+}).format(new Date());
+
+type ClaimRecord = FinancialClaim & { receiptId?: string; receiptNumber?: string };
 
 export const FinancialClaimModule: React.FC = () => {
   const { config: companyConfig } = useData();
-  const { customers } = useSales();
+  const { customers, receipts } = useSales();
   const { claims, contracts, projects: projectRecords, saveProjectRecord, deleteProjectRecord } = useProject();
   const projectOptions = (projectRecords || []).map((record: any) => {
     const project = record?.data && typeof record.data === 'object' ? { ...record.data, id: record.id || record.data.id } : record;
@@ -41,10 +46,11 @@ export const FinancialClaimModule: React.FC = () => {
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
   const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
   const [savedSnapshot, setSavedSnapshot] = useState<string | null>(null);
   const [printWhenReady, setPrintWhenReady] = useState(false);
-  const [currentClaim, setCurrentClaim] = useState<FinancialClaim>({
-    id: '', number: `FC-${new Date().getFullYear()}-001`, date: today(),
+  const [currentClaim, setCurrentClaim] = useState<ClaimRecord>({
+    id: '', number: `FC-${today().slice(0, 4)}-001`, date: today(),
     customerId: '', customerName: '', projectName: '', claimAmount: 0,
     description: '', notes: DEFAULT_NOTES, status: 'pending',
   });
@@ -99,13 +105,33 @@ export const FinancialClaimModule: React.FC = () => {
         .some(value => String(value || '').toLowerCase().includes(query)));
   });
 
-  const update = (patch: Partial<FinancialClaim>) =>
+  // Contracts arrive wrapped as { id, data, specs }; read number/customer
+  // from data, not the wrapper (which showed a UUID and saved no customer).
+  const contractOptions = useMemo(() => (contracts || []).map((record: any) => {
+    const data = record?.data && typeof record.data === 'object' ? record.data : record;
+    return { ...data, id: record?.id || data?.id };
+  }).filter((contract: any) => contract?.id), [contracts]);
+
+  // Ctrl+P must not print an unsaved draft claim.
+  useEffect(() => {
+    const blockDraftPrint = (event: KeyboardEvent) => {
+      if (viewMode === 'editor' && isDirty
+        && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'p') {
+        event.preventDefault();
+        alert('احفظ المطالبة أولًا؛ لا تُطبع المسودة.');
+      }
+    };
+    window.addEventListener('keydown', blockDraftPrint);
+    return () => window.removeEventListener('keydown', blockDraftPrint);
+  });
+
+  const update = (patch: Partial<ClaimRecord>) =>
     setCurrentClaim(prev => ({ ...prev, ...patch }));
 
   const handleCreateNew = () => {
     if (viewMode === 'editor' && isDirty
       && !window.confirm('توجد تغييرات غير محفوظة. إنشاء مطالبة جديدة سيتجاهلها. متابعة؟')) return;
-    const year = new Date().getFullYear();
+    const year = Number(today().slice(0, 4));
     const nextSequence = claimList.reduce((max: number, claim: any) => {
       const match = new RegExp(`^FC-${year}-(\\d+)$`).exec(String(claim?.number || ''));
       return match ? Math.max(max, Number(match[1]) || 0) : max;
@@ -121,13 +147,16 @@ export const FinancialClaimModule: React.FC = () => {
     setViewMode('editor');
   };
 
-  const handleEdit = (claim: FinancialClaim, print = false) => {
-    const linkedContract = !claim.contractId && claim.contractNumber
-      ? (contracts || []).find((c: any) => c.number === claim.contractNumber)
-      : undefined;
-    const normalized: FinancialClaim = {
+  const handleEdit = (claim: ClaimRecord, print = false) => {
+    const linkedContract = contractOptions.find((c: any) =>
+      (claim.contractId && c.id === claim.contractId)
+      || (claim.contractNumber && c.number === claim.contractNumber));
+    const normalized: ClaimRecord = {
       ...claim,
       contractId: claim.contractId || linkedContract?.id,
+      contractNumber: claim.contractNumber || linkedContract?.number,
+      customerId: claim.customerId || linkedContract?.customerId || '',
+      customerName: claim.customerName || linkedContract?.secondPartyName || '',
       claimAmount: Number(claim.claimAmount) || 0,
       status: claim.status || 'pending',
       notes: claim.notes || '',
@@ -140,6 +169,18 @@ export const FinancialClaimModule: React.FC = () => {
     setViewMode('editor');
   };
 
+  const linkedContract = contractOptions.find((c: any) => c.id === currentClaim.contractId);
+  const contractRemaining = linkedContract ? (() => {
+    const claimed = claimList
+      .filter((c: any) => c.id !== currentClaim.id && (c.status || 'pending') !== 'cancelled'
+        && (c.contractId === linkedContract.id || c.contractNumber === linkedContract.number))
+      .reduce((sum: number, c: any) => sum + (Number(c.claimAmount) || 0), 0);
+    return Math.round(((Number(linkedContract.totalValue) || 0) - claimed) * 100) / 100;
+  })() : null;
+  const linkedReceipt = (receipts || []).find((r: any) =>
+    (currentClaim.receiptNumber && r.number === currentClaim.receiptNumber)
+    || (currentClaim.receiptId && (r.id || r.number) === currentClaim.receiptId));
+
   const validationErrors = [
     !currentClaim.number.trim() && 'رقم المطالبة مطلوب.',
     claimList.some((c: any) => c.id !== currentClaim.id
@@ -149,20 +190,29 @@ export const FinancialClaimModule: React.FC = () => {
     !currentClaim.customerName.trim() && 'اسم العميل مطلوب.',
     !(Number(currentClaim.claimAmount) >= 0.01) && 'مبلغ المطالبة يجب أن يكون أكبر من صفر.',
     !currentClaim.description.trim() && 'بيان الدفعة مطلوب حتى لا تصدر مطالبة بلا سبب.',
+    linkedContract && ['draft', 'cancelled'].includes(linkedContract.status || 'approved')
+      && 'لا تُنشأ مطالبة على عقد مسودة أو ملغي؛ اعتمد العقد أولًا.',
+    contractRemaining !== null && currentClaim.status !== 'cancelled'
+      && Number(currentClaim.claimAmount) > contractRemaining + 0.005
+      && `المبلغ أكبر من المتبقي من قيمة العقد (${formatInvoiceMoney(Math.max(0, contractRemaining))} ر.س).`,
+    currentClaim.status === 'paid' && !linkedReceipt
+      && 'المطالبة المدفوعة يجب أن ترتبط بسند قبض فعلي.',
   ].filter(Boolean) as string[];
 
   const handleSave = async () => {
+    if (savingRef.current) return;
     if (validationErrors.length) {
       alert(validationErrors.join('\n'));
       return;
     }
-    const claim: FinancialClaim = {
+    const claim: ClaimRecord = {
       ...currentClaim,
       number: currentClaim.number.trim(),
       customerName: currentClaim.customerName.trim(),
       projectName: currentClaim.projectName.trim(),
       claimAmount: Math.round(Number(currentClaim.claimAmount) * 100) / 100,
     };
+    savingRef.current = true;
     setSaving(true);
     try {
       const saved = await saveProjectRecord('jilco_claims_archive', claim.id, claim);
@@ -173,6 +223,7 @@ export const FinancialClaimModule: React.FC = () => {
       setCurrentClaim(claim);
       setSavedSnapshot(JSON.stringify(claim));
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   };
@@ -209,7 +260,9 @@ export const FinancialClaimModule: React.FC = () => {
       projectId: project.id,
       projectName: project.name || prev.projectName,
       customerId: project.customerId || prev.customerId,
-      customerName: project.clientName || prev.customerName,
+      customerName: project.clientName
+        || (customers || []).find((c: any) => c.id === project.customerId)?.fullName
+        || prev.customerName,
       contractId: project.contractId || prev.contractId,
       contractNumber: project.contractNumber || prev.contractNumber,
     }));
@@ -220,15 +273,15 @@ export const FinancialClaimModule: React.FC = () => {
       update({ contractId: undefined, contractNumber: undefined });
       return;
     }
-    const contract = (contracts || []).find((c: any) => c.id === contractId);
+    const contract = contractOptions.find((c: any) => c.id === contractId);
     if (!contract) return;
     setCurrentClaim(prev => ({
       ...prev,
       contractId: contract.id,
       contractNumber: contract.number || '',
-      customerId: prev.customerId || contract.customerId || '',
-      customerName: prev.customerName || contract.secondPartyName || '',
-      projectName: prev.projectName || contract.location || '',
+      customerId: contract.customerId || contract.secondPartyId || prev.customerId || '',
+      customerName: contract.secondPartyName || prev.customerName || '',
+      projectName: contract.location || prev.projectName || '',
     }));
   };
 
@@ -403,6 +456,28 @@ export const FinancialClaimModule: React.FC = () => {
             </section>
 
             <section className={voucherSectionClass}>
+              <h2 className={voucherSectionTitleClass}>سند القبض المرتبط</h2>
+              <label className={voucherLabelClass} htmlFor="claim-receipt">سند قبض (إلزامي عند حالة «مسددة»)</label>
+              <select id="claim-receipt" value={currentClaim.receiptNumber || ''}
+                onChange={e => {
+                  const receipt = (receipts || []).find((r: any) => r.number === e.target.value);
+                  update({ receiptNumber: e.target.value || undefined, receiptId: receipt?.id || receipt?.number });
+                }} className={voucherInputClass}>
+                <option value="">— بلا سند مرتبط —</option>
+                {(receipts || []).map((receipt: any) => (
+                  <option key={receipt.id || receipt.number} value={receipt.number}>
+                    {receipt.number} — {receipt.receivedFrom} — {formatInvoiceMoney(Number(receipt.amount) || 0)} ر.س
+                  </option>
+                ))}
+              </select>
+              {contractRemaining !== null && (
+                <p className="m-0 mt-2 text-xs font-bold text-slate-600">
+                  المتبقي من قيمة العقد {linkedContract?.number}: {formatInvoiceMoney(Math.max(0, contractRemaining))} ر.س
+                </p>
+              )}
+            </section>
+
+            <section className={voucherSectionClass}>
               <h2 className={voucherSectionTitleClass}>العميل والمشروع</h2>
               <div className="grid gap-2.5">
                 <div>
@@ -422,7 +497,7 @@ export const FinancialClaimModule: React.FC = () => {
                   <label className={voucherLabelClass} htmlFor="claim-contract">العقد المرتبط (اختياري)</label>
                   <select id="claim-contract" value={currentClaim.contractId || ''} onChange={e => handleContractSelect(e.target.value)} className={voucherInputClass}>
                     <option value="">— بلا عقد مرتبط —</option>
-                    {(contracts || []).map((contract: any) => (
+                    {contractOptions.map((contract: any) => (
                       <option key={contract.id} value={contract.id}>
                         {contract.number || contract.id}{contract.secondPartyName ? ` — ${contract.secondPartyName}` : ''}
                       </option>
@@ -502,6 +577,7 @@ export const FinancialClaimModule: React.FC = () => {
                 ['السادة', currentClaim.customerName || '—'],
                 ...(currentClaim.projectName ? [['المشروع / الموقع', currentClaim.projectName]] : []),
                 ...(currentClaim.contractNumber ? [['رقم العقد', currentClaim.contractNumber]] : []),
+                ...(currentClaim.receiptNumber ? [['سند القبض', currentClaim.receiptNumber]] : []),
               ].map(([label, value]) => (
                 <div key={label} className="grid grid-cols-[118px_1fr] border-b border-slate-200 last:border-b-0 sm:grid-cols-[170px_1fr]">
                   <dt className="bg-slate-100 px-3 py-2 font-black text-slate-600">{label}</dt>

@@ -62,7 +62,7 @@ assert.equal(finance.collected, 57500);
 assert.equal(finance.receivable, 23000);
 assert.equal(finance.receipts.length, 1);
 assert.equal(finance.categories.purchases.actual, 40000, 'draft purchase is committed, not actual');
-assert.equal(finance.categories.purchases.committed, 30000, 'unpaid half of approved + draft');
+assert.equal(finance.categories.purchases.committed, 10000, 'draft only; approved unpaid half is actual, not double-counted');
 assert.equal(finance.categories.materials.actual, 1000);
 assert.equal(finance.unknownMaterialCosts, 1);
 assert.equal(finance.categories.subcontracts.actual, 15000);
@@ -74,7 +74,7 @@ assert.equal(finance.margin, null);
 assert.equal(finance.forecastMargin, null);
 assert.equal(finance.cashPaid, 23000 + 11000 + 3000 + 2000);
 assert.equal(finance.cashFlow, 57500 - finance.cashPaid);
-assert.equal(finance.categories.purchases.variance, 60000 - 40000 - 30000);
+assert.equal(finance.categories.purchases.variance, 60000 - 40000 - 10000);
 assert.ok(finance.rows.every(row => row.source && row.category));
 
 const noRevenue = computeProjectFinance({ project: { id: 'X' } });

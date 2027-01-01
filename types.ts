@@ -239,7 +239,7 @@ export interface FinancialClaim {
   projectId?: string;
   description: string; // وصف الدفعة (مثال: الدفعة الثانية - توريد المواد)
   notes?: string;
-  status: 'pending' | 'paid' | 'cancelled';
+  status: 'pending' | 'approved' | 'rejected' | 'paid' | 'cancelled';
 }
 
 // --- WARRANTY SYSTEM TYPES ---

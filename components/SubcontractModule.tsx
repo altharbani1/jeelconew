@@ -7,6 +7,7 @@ import { subcontractService } from '../services/subcontractService';
 import { SubcontractDocumentsPanel } from './SubcontractDocumentsPanel';
 import { SubcontractStatement } from './SubcontractStatement';
 import { SubcontractRegister } from './SubcontractRegister';
+import { riyadhDateString, subcontractAdvanceRecoveryCap, subcontractRemaining, subcontractStats } from '../lib/projectFinance.mjs';
 import { VoucherStats, VoucherBadge, voucherFontStyle, voucherInputClass, voucherLabelClass, voucherBtnClass, voucherBtnPrimaryClass, voucherBtnNavyClass, voucherThClass, voucherTdClass } from './VoucherPrint.tsx';
 
 export const SubcontractModule: React.FC = () => {
@@ -48,14 +49,14 @@ export const SubcontractModule: React.FC = () => {
         status: 'draft',
         progressPercentage: 0,
         payments: [],
-        date: new Date().toISOString().split('T')[0]
+        date: riyadhDateString()
     });
 
     const [showPaymentForm, setShowPaymentForm] = useState(false);
     const [selectedContractId, setSelectedContractId] = useState<string>('');
     const [currentPayment, setCurrentPayment] = useState<Partial<SubcontractPayment>>({
         status: 'pending',
-        dueDate: new Date().toISOString().split('T')[0]
+        dueDate: riyadhDateString()
     });
 
     // UI Mod: Add state for the specific payment currently being paid (converted to expense)
@@ -63,27 +64,7 @@ export const SubcontractModule: React.FC = () => {
 
 
     // --- STATS ---
-    const stats = useMemo(() => {
-        const liveContracts = subcontracts.filter(c => !c.archived);
-        const activeContracts = liveContracts.filter(c => c.status === 'active').length;
-        const totalCommitted = liveContracts.filter(c => c.status === 'active' || c.status === 'completed').reduce((sum, c) => sum + (c.totalAmount || 0), 0);
-
-        let totalPaid = 0;
-        let totalPending = 0;
-
-        liveContracts.forEach(c => {
-            c.payments?.filter(p => !p.archived).forEach(p => {
-                if (p.status === 'paid') totalPaid += p.amount;
-                else totalPending += p.amount;
-            });
-        });
-
-        const payments = liveContracts.flatMap(c => (c.payments || []).filter(p => !p.archived));
-        const pendingEngineering = payments.filter(p => p.status === 'pending' && !p.engineerApprovedAt).length;
-        const pendingFinance = payments.filter(p => p.status === 'pending' && !!p.engineerApprovedAt && !p.financeApprovedAt).length;
-        const overduePending = payments.filter(p => p.status !== 'paid' && new Date(`${p.dueDate}T23:59:59`).getTime() < Date.now()).length;
-        return { activeContracts, totalCommitted, totalPaid, totalPending, pendingEngineering, pendingFinance, overduePending };
-    }, [subcontracts]);
+    const stats = useMemo(() => subcontractStats(subcontracts, riyadhDateString()), [subcontracts]);
 
     const filteredContracts = useMemo(() => subcontracts.filter(c =>
         Boolean(c.archived) === showArchivedContracts &&
@@ -151,7 +132,7 @@ export const SubcontractModule: React.FC = () => {
         }
 
         setShowSubcontractForm(false);
-        setCurrentSubcontract({ status: 'draft', progressPercentage: 0, payments: [], date: new Date().toISOString().split('T')[0] });
+        setCurrentSubcontract({ status: 'draft', progressPercentage: 0, payments: [], date: riyadhDateString() });
     };
 
     // --- PAYMENT ACTIONS ---
@@ -170,9 +151,14 @@ export const SubcontractModule: React.FC = () => {
         if (![gross, vat, retention, advance, deductions].every(v => Number.isFinite(v) && v >= 0 && Math.round(v * 100) / 100 === v) || gross <= 0 || net <= 0 || !currentPayment.dueDate) {
             alert('تحقق من المبالغ: يجب أن تكون موجبة أو صفرًا بدقة هللتين، وصافي المستحق أكبر من صفر.'); return;
         }
+        const advanceCap = subcontractAdvanceRecoveryCap(contract, vouchers, currentPayment.id || '');
+        if (advance > advanceCap + 0.005) {
+            alert(`استرداد الدفعة المقدمة يتجاوز المقدم المدفوع فعليًا المتبقي (${advanceCap.toLocaleString('ar-SA', { minimumFractionDigits: 2 })} ر.س). سجّل سند صرف الدفعة المقدمة أولًا أو خفّض الاسترداد.`);
+            return;
+        }
         if (!await savePayment(selectedContractId, { ...currentPayment, amount: net, grossWorkValue: gross, vatAmount: vat, retentionAmount: retention, advanceRecoveryAmount: advance, deductionsAmount: deductions })) return;
         setShowPaymentForm(false);
-        setCurrentPayment({ status: 'pending', dueDate: new Date().toISOString().split('T')[0] });
+        setCurrentPayment({ status: 'pending', dueDate: riyadhDateString() });
         setSelectedContractId('');
     };
 
@@ -435,7 +421,7 @@ export const SubcontractModule: React.FC = () => {
                 <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-3">
                     <div className="grid gap-4 sm:grid-cols-2"><label className={voucherLabelClass}>بيان المستخلص<input className={voucherInputClass} placeholder="مثال: مستخلص أعمال تركيب — المرحلة الأولى" value={currentPayment.description || ''} onChange={e => setCurrentPayment({ ...currentPayment, description: e.target.value })} /></label><label className={voucherLabelClass}>تاريخ الاستحقاق<input type="date" className={voucherInputClass} value={currentPayment.dueDate || ''} onChange={e => setCurrentPayment({ ...currentPayment, dueDate: e.target.value })} /></label></div>
                     <div className="rounded border border-slate-300 p-3"><div className="mb-4 flex items-center justify-between"><div><h4 className="inline-block border-b-2 border-[#087474] pb-1 text-sm font-black text-[#1b2b5b]">تفاصيل الاحتساب</h4><p className="text-xs text-slate-500">المبالغ بالريال السعودي، حتى منزلتين عشريتين</p></div><span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-black text-slate-700">قيمة الأعمال والضريبة</span></div><div className="grid gap-4 sm:grid-cols-2">{amountField('grossWorkValue','قيمة الأعمال المنفذة قبل الضريبة','تدخل في تكلفة المشروع وقيمة المستخلص')}{amountField('vatAmount','ضريبة القيمة المضافة','صفر إذا لا تنطبق')}</div></div>
-                    <div className="rounded border border-amber-200 bg-amber-50 p-3"><div className="mb-4"><h4 className="inline-block border-b-2 border-[#087474] pb-1 text-sm font-black text-[#1b2b5b]">الحسميات والاستقطاعات</h4><p className="text-xs text-slate-500">تظهر كحسابات مستقلة عند اعتماد وترحيل المستخلص</p></div><div className="grid gap-4 sm:grid-cols-2">{amountField('retentionAmount','استبقاء محتجز','يُسجل ضمن ذمم الاستبقاء')}{amountField('advanceRecoveryAmount','استرداد دفعة مقدمة','يخفض رصيد الدفعات المقدمة')}{amountField('deductionsAmount','خصومات وغرامات','تُسجل كتخفيض لقيمة المستخلص')}</div></div>
+                    <div className="rounded border border-amber-200 bg-amber-50 p-3"><div className="mb-4"><h4 className="inline-block border-b-2 border-[#087474] pb-1 text-sm font-black text-[#1b2b5b]">الحسميات والاستقطاعات</h4><p className="text-xs text-slate-500">تظهر كحسابات مستقلة عند اعتماد وترحيل المستخلص</p></div><div className="grid gap-4 sm:grid-cols-2">{amountField('retentionAmount','استبقاء محتجز','يُسجل ضمن ذمم الاستبقاء')}{amountField('advanceRecoveryAmount','استرداد دفعة مقدمة', (() => { const c = subcontracts.find(x => x.id === selectedContractId); return c ? `سقف الاسترداد من المقدم المدفوع فعليًا: ${subcontractAdvanceRecoveryCap(c, vouchers, currentPayment.id || '').toLocaleString('ar-SA', { minimumFractionDigits: 2 })} ر.س` : 'يخفض رصيد الدفعات المقدمة'; })())}{amountField('deductionsAmount','خصومات وغرامات','تُسجل كتخفيض لقيمة المستخلص')}</div></div>
                     <div className="grid gap-4 sm:grid-cols-2"><label className={voucherLabelClass}>نسبة الإنجاز المرتبطة % <span className="font-medium text-slate-400">(اختياري)</span><input type="number" min="0" max="100" step="0.01" className={`${voucherInputClass} tabular-nums`} value={currentPayment.progressPercentage ?? ''} onChange={e => setCurrentPayment({ ...currentPayment, progressPercentage: e.target.value === '' ? undefined : Number(e.target.value) })} /></label><label className={voucherLabelClass}>ملاحظات<input className={voucherInputClass} value={currentPayment.notes || ''} onChange={e => setCurrentPayment({ ...currentPayment, notes: e.target.value })} placeholder="مرجع محضر الاستلام أو ملاحظات إضافية" /></label></div>
                     <div className="overflow-hidden rounded border border-slate-300"><div className="flex flex-wrap items-center justify-between gap-2 bg-[#1b2b5b] px-3 py-2.5 text-white"><div><div className="text-xs text-[#eef6f6]">صافي المستحق للمقاول</div><div className="mt-0.5 text-2xl font-black tabular-nums">{money(net)} <span className="text-xs font-semibold">ر.س</span></div></div><CheckCircle2 size={22} className="text-[#7fd1d1]" /></div><div className="grid grid-cols-1 gap-x-4 gap-y-1.5 bg-slate-50 p-3 text-xs font-bold sm:grid-cols-3"><div>قيمة الأعمال <b className="float-left">{money(value('grossWorkValue'))}</b></div><div>الضريبة <b className="float-left">+ {money(value('vatAmount'))}</b></div><div>الاستبقاء <b className="float-left">− {money(value('retentionAmount'))}</b></div><div>استرداد المقدّم <b className="float-left">− {money(value('advanceRecoveryAmount'))}</b></div><div>الخصومات <b className="float-left">− {money(value('deductionsAmount'))}</b></div></div></div>
                     {net <= 0 && <p role="alert" className="rounded border border-red-200 bg-red-50 px-3 py-2 font-bold text-red-800">يجب أن يكون صافي المستحق أكبر من صفر.</p>}
@@ -529,7 +515,7 @@ export const SubcontractModule: React.FC = () => {
                         <button disabled={!canManage || busy} onClick={() => { setCurrentSubcontractor({ status: 'active', rating: 3 }); setShowSubcontractorForm(true); }} className={voucherBtnPrimaryClass}><Plus size={15} /> مقاول جديد</button>
                     )}
                     {activeTab === 'contracts' && (
-                        <button disabled={!canManage || busy} onClick={() => { setCurrentSubcontract({ status: 'draft', progressPercentage: 0, payments: [], date: new Date().toISOString().split('T')[0] }); setShowSubcontractForm(true); }} className={voucherBtnPrimaryClass}><Plus size={15} /> عقد جديد</button>
+                        <button disabled={!canManage || busy} onClick={() => { setCurrentSubcontract({ status: 'draft', progressPercentage: 0, payments: [], date: riyadhDateString() }); setShowSubcontractForm(true); }} className={voucherBtnPrimaryClass}><Plus size={15} /> عقد جديد</button>
                     )}
                 </div>
             </header>
@@ -789,7 +775,7 @@ export const SubcontractModule: React.FC = () => {
                                 <div className="border-t border-slate-300 bg-white p-3">
                                     <div className="flex justify-between items-center mb-3">
                                         <h4 className="flex items-center gap-2 text-sm font-black text-[#1b2b5b]"><DollarSign size={15} className="text-[#087474]" /> سجل المستخلصات</h4>
-                                        <button disabled={!canManage || busy || contract.status !== 'active'} title={contract.status !== 'active' ? 'فعّل العقد أولاً' : 'إضافة دفعة مستحقة'} onClick={() => { setSelectedContractId(contract.id); setCurrentPayment({ status: 'pending', dueDate: new Date().toISOString().split('T')[0] }); setShowPaymentForm(true); }} className={voucherBtnPrimaryClass}>
+                                        <button disabled={!canManage || busy || contract.status !== 'active'} title={contract.status !== 'active' ? 'فعّل العقد أولاً' : 'إضافة دفعة مستحقة'} onClick={() => { setSelectedContractId(contract.id); setCurrentPayment({ status: 'pending', dueDate: riyadhDateString() }); setShowPaymentForm(true); }} className={voucherBtnPrimaryClass}>
                                             <Plus size={14} /> إضافة دفعة مستحقة
                                         </button>
                                     </div>
@@ -830,7 +816,7 @@ export const SubcontractModule: React.FC = () => {
                                                                         amount: payment.amount,
                                                                         paymentMethod: 'transfer',
                                                                         referenceNumber: '',
-                                                                        paymentDate: new Date().toISOString().split('T')[0]
+                                                                        paymentDate: riyadhDateString()
                                                                     })} className={voucherBtnPrimaryClass}>تحويل كمنصرف</button>
                                                                 )}
                                                                 <button disabled={busy || !canManage} title={payment.archived ? 'استعادة الدفعة' : 'حذف / أرشفة الدفعة'} onClick={() => handleDeletePayment(contract.id, payment.id)} className="inline-flex min-h-10 items-center justify-center rounded border border-red-200 bg-white px-2.5 py-1.5 text-[13px] font-extrabold text-red-700 transition hover:bg-red-50 disabled:opacity-45 sm:min-h-8">{payment.archived ? 'استعادة' : <Trash2 size={15} />}</button>
@@ -904,7 +890,7 @@ export const SubcontractModule: React.FC = () => {
                     ['نسبة الإنجاز المسجلة', `${Math.min(100, Math.max(0, Number(contract.progressPercentage || 0)))}%`],
                     ['المسدد حتى تاريخه', money(paidTotal)],
                     ['مستخلصات قيد الاعتماد/الصرف', money(pendingTotal)],
-                    ['المتبقي من قيمة العقد', money(Number(contract.totalAmount || 0) - paidTotal)],
+                    ['المتبقي من قيمة العقد (بعد الأعمال المعتمدة)', money(subcontractRemaining(contract))],
                 ];
                 const dl = (rows: Array<[string, string]>) => (
                     <dl className="jf-contract-dl overflow-hidden rounded border border-slate-300">
@@ -998,6 +984,7 @@ export const SubcontractModule: React.FC = () => {
                     ['خصومات وغرامات', money(Number(payment.deductionsAmount || 0))],
                 ];
                 const paidOthers = (contract.payments || []).filter(x => !x.archived && x.id !== payment.id && x.status === 'paid').reduce((sum, x) => sum + Number(x.amount || 0), 0);
+                const remainingAfter = Math.max(0, subcontractRemaining(contract, payment.id) - Number(payment.grossWorkValue ?? payment.amount ?? 0));
                 const methodLabel = payment.paymentMethod === 'cash' ? 'نقدًا' : payment.paymentMethod === 'check' ? 'شيك' : payment.paymentMethod === 'transfer' ? 'تحويل بنكي' : '—';
                 return (
                 <div className="fixed inset-0 z-[9999] overflow-y-auto bg-[#eef1f3] p-2 print:static print:overflow-visible print:bg-white print:p-0 sm:p-4" dir="rtl">
@@ -1045,7 +1032,7 @@ export const SubcontractModule: React.FC = () => {
                                         <th className={voucherThClass}>تاريخ الصرف</th><td className={voucherTdClass + ' tabular-nums'}>{paid ? (payment.paymentDate || '—') : 'لم يُصرف'}</td></tr>
                                     <tr><th className={voucherThClass}>قيمة العقد</th><td className={voucherTdClass + ' tabular-nums'}>{money(contract.totalAmount)}</td>
                                         <th className={voucherThClass}>مسدد سابقًا</th><td className={voucherTdClass + ' tabular-nums'}>{money(paidOthers)}</td></tr>
-                                    <tr><th className={voucherThClass}>المتبقي بعد هذا المستخلص</th><td className={voucherTdClass + ' tabular-nums'}>{money(Number(contract.totalAmount || 0) - paidOthers - Number(payment.amount || 0))}</td>
+                                    <tr><th className={voucherThClass}>المتبقي بعد هذا المستخلص</th><td className={voucherTdClass + ' tabular-nums'}>{money(remainingAfter)}</td>
                                         <th className={voucherThClass}>طريقة / مرجع الصرف</th><td className={voucherTdClass + ' whitespace-normal break-all'}>{paid ? [methodLabel, payment.referenceNumber].filter(Boolean).join(' — ') : 'لم يُصرف'}</td></tr>
                                     <tr><th className={voucherThClass}>الاعتماد الهندسي</th><td className={voucherTdClass + ' whitespace-normal'}>{payment.engineerApprovedAt ? 'معتمد' : 'قيد الاعتماد'}</td>
                                         <th className={voucherThClass}>الاعتماد المالي</th><td className={voucherTdClass + ' whitespace-normal'}>{payment.financeApprovedAt ? 'معتمد' : payment.status === 'paid' ? 'مصروف' : 'قيد الاعتماد'}</td></tr>

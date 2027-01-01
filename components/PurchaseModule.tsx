@@ -10,6 +10,11 @@ import { useInventory } from '../contexts/InventoryContext.tsx';
 import { usePurchase } from '../contexts/PurchaseContext.tsx';
 import { useProject } from '../contexts/ProjectContext.tsx';
 import { ShareButton } from './ShareButton';
+import { useAuth } from '../contexts/AuthContext.tsx';
+import {
+  derivedPurchaseStatus, matchPurchaseProduct, purchaseDueAmount,
+  purchasePaidAmount, purchaseStockPlan, riyadhDateString,
+} from '../lib/projectFinance.mjs';
 import { amountInArabicWords } from '../lib/invoiceCalculations.mjs';
 import {
   voucherFontStyle, voucherInputClass, voucherLabelClass, voucherSectionClass,
@@ -36,7 +41,20 @@ export const PurchaseModule: React.FC<{ initialTab?: PurchaseTab; reportOnly?: b
   } = usePurchase();
 
   const { projects } = useProject();
-  const { supplierProducts: products, saveInventoryRecord } = useInventory();
+  const { supplierProducts: products, inventoryTransactions, saveInventoryRecord } = useInventory();
+  const { currentUser, hasPermission } = useAuth();
+  // Action permissions, not just screen visibility: view-only users are
+  // read-only; approval/payment needs approve_payments, delete needs
+  // delete_records (admin/manager hold both by role).
+  const canEditPurchases = hasPermission('view_purchases')
+    && (['admin', 'manager', 'accountant'].includes(currentUser?.role || '')
+      || hasPermission('approve_payments'));
+  const canApprovePurchases = hasPermission('approve_payments');
+  const canDeletePurchases = hasPermission('delete_records');
+  const deny = (allowed: boolean) => {
+    if (!allowed) alert('لا تتوفر لك صلاحية تنفيذ هذا الإجراء في المشتريات.');
+    return !allowed;
+  };
 
   const [activeTab, setActiveTab] = useState<PurchaseTab>(initialTab);
 
@@ -74,7 +92,7 @@ export const PurchaseModule: React.FC<{ initialTab?: PurchaseTab; reportOnly?: b
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
   const [newItem, setNewItem] = useState({ description: '', partNumber: '', quantity: '', unit: 'حبة', unitPrice: '' });
-  const [currentPayment, setCurrentPayment] = useState<Partial<SupplierPayment>>({ method: 'transfer', date: new Date().toISOString().split('T')[0] });
+  const [currentPayment, setCurrentPayment] = useState<Partial<SupplierPayment>>({ method: 'transfer', date: riyadhDateString() });
 
   // Print State
   const [printingInvoice, setPrintingInvoice] = useState<PurchaseInvoice | null>(null);
@@ -82,8 +100,8 @@ export const PurchaseModule: React.FC<{ initialTab?: PurchaseTab; reportOnly?: b
 
   // Statement State
   const [statementSupplierId, setStatementSupplierId] = useState<string>('');
-  const [reportStartDate, setReportStartDate] = useState(new Date(new Date().getFullYear(), new Date().getMonth(), 1).toLocaleDateString('en-CA'));
-  const [reportEndDate, setReportEndDate] = useState(new Date().toLocaleDateString('en-CA'));
+  const [reportStartDate, setReportStartDate] = useState(riyadhDateString().slice(0, 8) + '01');
+  const [reportEndDate, setReportEndDate] = useState(riyadhDateString());
 
   // --- PERSISTENCE ---
   useEffect(() => {
@@ -100,19 +118,20 @@ export const PurchaseModule: React.FC<{ initialTab?: PurchaseTab; reportOnly?: b
 
   // Suppliers
   const handleSaveSupplier = async () => {
+    if (deny(canEditPurchases)) return;
     if (!currentSupplier.name) return alert('اسم المورد مطلوب');
 
-    if (currentSupplier.id) {
-      await saveRecord('jilco_suppliers', currentSupplier.id, currentSupplier);
-    } else {
-      const newSupplier: Supplier = { ...currentSupplier as Supplier, id: Date.now().toString() };
-      await saveRecord('jilco_suppliers', newSupplier.id, newSupplier);
-    }
+    const supplierToSave: Supplier = {
+      ...currentSupplier as Supplier, id: currentSupplier.id || Date.now().toString(),
+    };
+    const savedSupplier = await saveRecord('jilco_suppliers', supplierToSave.id, supplierToSave);
+    if (!savedSupplier) return alert('تعذر حفظ المورد. تحقق من الاتصال ثم أعد المحاولة.');
     setShowSupplierModal(false);
     setCurrentSupplier({});
   };
 
   const handleDeleteSupplier = async (id: string) => {
+    if (deny(canDeletePurchases)) return;
     if (window.confirm('حذف المورد سيؤثر على الفواتير المرتبطة. هل أنت متأكد؟')) {
       await deleteRecordLocallyAndCloud('jilco_suppliers', id);
     }
@@ -120,6 +139,7 @@ export const PurchaseModule: React.FC<{ initialTab?: PurchaseTab; reportOnly?: b
 
   // Products
   const handleSaveProduct = async () => {
+    if (deny(canEditPurchases)) return;
     if (!currentProduct.name) return;
     if (currentProduct.id) {
       await saveRecord('jilco_supplier_products', currentProduct.id, currentProduct);
@@ -141,53 +161,121 @@ export const PurchaseModule: React.FC<{ initialTab?: PurchaseTab; reportOnly?: b
     setInvoiceDirty(true);
   };
 
+  // Apply a stock delta (positive = receipt, negative = reversal) with a
+  // per-product sync key so a retry after a partial failure is detected
+  // and never double-counts. Returns false when any write fails.
+  const applyStockDelta = async (
+    invoice: PurchaseInvoice,
+    deltaByProduct: Map<string, number>,
+    syncKey: string,
+  ) => {
+    for (const [productId, delta] of deltaByProduct) {
+      if (!delta) continue;
+      const product = products.find(pr => pr.id === productId);
+      if (!product) return false;
+      const key = `${syncKey}:${productId}:${delta}`;
+      const appliedKeys: string[] = (product as any).stockSyncKeys || [];
+      if (!appliedKeys.includes(key)) {
+        const updatedProduct = {
+          ...product,
+          currentQuantity: (product.currentQuantity || 0) + delta,
+          stockSyncKeys: [...appliedKeys, key].slice(-50),
+        };
+        if (!await saveInventoryRecord('jilco_supplier_products', product.id, updatedProduct)) return false;
+      }
+      const trxId = `INV-TRX-${key}`.replace(/[^A-Za-z0-9:_-]/g, '-');
+      if (!inventoryTransactions.some(trx => trx.id === trxId)) {
+        const trx = {
+          id: trxId,
+          productId: product.id, productName: product.name,
+          date: riyadhDateString(), type: delta > 0 ? 'in' as const : 'out' as const,
+          quantity: Math.abs(delta), referenceSource: 'purchase' as const,
+          referenceId: invoice.id, referenceName: getSupplierName(invoice.supplierId),
+          notes: delta > 0
+            ? `شراء آلي فاتورة ${invoice.number}`
+            : `عكس مخزون فاتورة شراء ${invoice.number} (تعديل/حذف)`,
+        };
+        if (!await saveInventoryRecord('jilco_inventory_transactions', trx.id, trx)) return false;
+      }
+    }
+    return true;
+  };
+
+  const stockSnapshotOf = (invoice?: PurchaseInvoice) => {
+    if (!invoice) return new Map<string, number>();
+    const stored = (invoice as any).stockAppliedItems as Array<{ productId: string; quantity: number }> | undefined;
+    if (Array.isArray(stored)) {
+      return new Map(stored.map(entry => [entry.productId, Number(entry.quantity) || 0]));
+    }
+    // Legacy approved invoices had stock applied from their items.
+    if (invoice.stockApplied ?? invoice.status !== 'draft') {
+      return new Map(purchaseStockPlan(invoice.items || [], products, invoice.supplierId)
+        .matched.map(entry => [entry.product.id, entry.quantity]));
+    }
+    return new Map<string, number>();
+  };
+
   const handleSaveInvoice = async () => {
+    if (deny(canEditPurchases)) return;
     if (!currentInvoice.supplierId || !currentInvoice.items?.length) return alert('اختر المورد وأضف منتجات');
     if (invoiceSaving) return;
+    const requestedStatus = currentInvoice.status || 'draft';
+    if (requestedStatus !== 'draft' && deny(canApprovePurchases)) return;
+    const plan = purchaseStockPlan(currentInvoice.items, products, currentInvoice.supplierId);
+    if (requestedStatus !== 'draft' && plan.unmatched.length) {
+      return alert(`لا يمكن اعتماد الفاتورة: بنود غير مطابقة لمنتجات المورد (بالهوية/رقم القطعة) ولن تدخل المخزون: ${plan.unmatched.map(i => i.description).join('، ')}. أضف المنتج أو صحّح رقم القطعة، أو احفظها مسودة.`);
+    }
     setInvoiceSaving(true);
     try {
       const subtotal = currentInvoice.items.reduce((sum, i) => sum + i.total, 0);
       const tax = subtotal * 0.15;
       const grandTotal = subtotal + tax;
       const proj = projects.find(pr => pr.id === currentInvoice.projectId);
-      const status = currentInvoice.status || 'approved';
       const existing = currentInvoice.id ? invoices.find(i => i.id === currentInvoice.id) : undefined;
-      // Legacy invoices (no flag) already had stock applied when created.
-      const alreadyStocked = existing ? (existing.stockApplied ?? existing.status !== 'draft') : false;
-      const shouldStock = status !== 'draft' && !alreadyStocked;
+      const paidActual = existing ? purchasePaidAmount(existing, payments) : 0;
+      if (grandTotal + 0.005 < paidActual) {
+        alert(`إجمالي الفاتورة الجديد (${grandTotal.toFixed(2)}) أقل من المدفوع فعليًا للمورد (${paidActual.toFixed(2)}). عالج الدفعة أولًا.`);
+        return;
+      }
+      const invoiceId = currentInvoice.id || `PINV-${Date.now()}`;
+      const targetSnapshot = requestedStatus === 'draft'
+        ? new Map<string, number>()
+        : new Map(plan.matched.map(entry => [entry.product.id, entry.quantity]));
+      const previousSnapshot = stockSnapshotOf(existing);
+      const deltaByProduct = new Map<string, number>();
+      new Set([...previousSnapshot.keys(), ...targetSnapshot.keys()]).forEach(productId => {
+        deltaByProduct.set(productId,
+          (targetSnapshot.get(productId) || 0) - (previousSnapshot.get(productId) || 0));
+      });
+      const stockAppliedItems = [...targetSnapshot].map(([productId, quantity]) => ({ productId, quantity }));
       const invoiceData: PurchaseInvoice = {
         ...currentInvoice as PurchaseInvoice,
-        id: currentInvoice.id || `PINV-${Date.now()}`,
+        id: invoiceId,
         number: currentInvoice.number || `PINV-${Date.now().toString().slice(-6)}`,
-        date: currentInvoice.date || new Date().toISOString().split('T')[0],
+        date: currentInvoice.date || riyadhDateString(),
         totalAmount: subtotal,
         taxAmount: tax,
         grandTotal,
-        paidAmount: currentInvoice.paidAmount || 0,
-        status,
+        paidAmount: paidActual,
+        // Paid/partial are derived from actual supplier payments, never
+        // set manually.
+        status: requestedStatus === 'draft' ? 'draft'
+          : derivedPurchaseStatus({ id: invoiceId, grandTotal, status: 'approved' }, payments),
         paymentType: currentInvoice.paymentType || 'credit',
         attachments: currentInvoice.attachments || [],
         projectName: proj ? proj.name : undefined,
-        stockApplied: alreadyStocked || shouldStock,
+        stockApplied: requestedStatus !== 'draft',
+        ...({ stockAppliedItems } as any),
       };
-      if (!await saveRecord('jilco_purchase_invoices', invoiceData.id, invoiceData)) throw new Error('purchase save failed');
-      if (shouldStock) {
-        for (const item of invoiceData.items) {
-          const product = products.find(pr => pr.name === item.description);
-          if (product) {
-            const updatedProduct = { ...product, currentQuantity: (product.currentQuantity || 0) + item.quantity };
-            const trx = {
-              id: `INV-TRX-${invoiceData.id}-${Date.now()}-${Math.random()}`,
-              productId: product.id, productName: product.name,
-              date: new Date().toISOString().split('T')[0], type: 'in' as const,
-              quantity: item.quantity, referenceSource: 'purchase' as const,
-              referenceId: invoiceData.number, referenceName: getSupplierName(invoiceData.supplierId),
-              notes: `شراء آلي فاتورة ${invoiceData.number}`,
-            };
-            await saveInventoryRecord('jilco_supplier_products', updatedProduct.id, updatedProduct);
-            await saveInventoryRecord('jilco_inventory_transactions', trx.id, trx);
-          }
-        }
+      if (!await saveRecord('jilco_purchase_invoices', invoiceData.id, invoiceData)) {
+        throw new Error('purchase save failed');
+      }
+      const syncKey = `${invoiceId}:${JSON.stringify(stockAppliedItems)}:${requestedStatus}`;
+      if (!await applyStockDelta(invoiceData, deltaByProduct, syncKey)) {
+        setCurrentInvoice(invoiceData);
+        setInvoiceDirty(true);
+        alert('حُفظت فاتورة الشراء لكن إدخال/عكس المخزون لم يكتمل. أعد الضغط على «حفظ فاتورة الشراء» لإكماله؛ لن تتكرر الكميات المحفوظة.');
+        return;
       }
       setCurrentInvoice(invoiceData);
       setInvoiceDirty(false);
@@ -199,19 +287,39 @@ export const PurchaseModule: React.FC<{ initialTab?: PurchaseTab; reportOnly?: b
     }
   };
 
+  const handleDeleteInvoice = async (inv: PurchaseInvoice) => {
+    if (deny(canDeletePurchases)) return;
+    const linkedPayments = payments.filter(pay => pay.invoiceId === inv.id);
+    if (linkedPayments.length) {
+      return alert(`لا يمكن حذف فاتورة لها ${linkedPayments.length} دفعة مورد مرتبطة؛ احذف/عالج الدفعات أولًا حتى لا تبقى يتيمة.`);
+    }
+    if (!window.confirm('حذف فاتورة الشراء؟ سيُعكس مخزونها إن كانت معتمدة.')) return;
+    const snapshot = stockSnapshotOf(inv);
+    const reversal = new Map([...snapshot].map(([productId, quantity]) => [productId, -quantity]));
+    if (!await applyStockDelta(inv, reversal, `${inv.id}:delete:${JSON.stringify([...snapshot])}`)) {
+      return alert('تعذر عكس مخزون الفاتورة؛ لم تُحذف. تحقق من الاتصال ثم أعد المحاولة.');
+    }
+    if (!await deleteRecordLocallyAndCloud('jilco_purchase_invoices', inv.id)) {
+      alert('عُكس المخزون لكن تعذر حذف الفاتورة؛ أعد المحاولة ولن يتكرر العكس.');
+    }
+  };
+
   // Payments
   const handleSavePayment = async () => {
+    if (deny(canApprovePurchases)) return;
     if (!currentPayment.supplierId || !currentPayment.amount) return alert('بيانات ناقصة');
     if (!(Number(currentPayment.amount) > 0)) return alert('مبلغ الدفعة يجب أن يكون أكبر من صفر');
     if (currentPayment.invoiceId) { const inv = invoices.find(i => i.id === currentPayment.invoiceId);
-      if (inv && Number(currentPayment.amount) > (inv.grandTotal || 0) - (inv.paidAmount || 0) + 0.01 && !window.confirm('الدفعة أكبر من متبقي الفاتورة. متابعة؟')) return; }
+      if (inv && Number(currentPayment.amount) > purchaseDueAmount(inv, payments) + 0.01 && !window.confirm('الدفعة أكبر من متبقي الفاتورة. متابعة؟')) return; }
 
     const paymentData: SupplierPayment = {
       ...currentPayment as SupplierPayment,
       id: currentPayment.id || Date.now().toString(),
     };
 
-    await saveRecord('jilco_supplier_payments', paymentData.id, paymentData);
+    if (!await saveRecord('jilco_supplier_payments', paymentData.id, paymentData)) {
+      return alert('تعذر حفظ دفعة المورد. تحقق من الاتصال ثم أعد المحاولة.');
+    }
 
     // ======= ربط الدفعة بالفاتورة وتحديث حالتها =======
     if (paymentData.invoiceId) {
@@ -223,22 +331,19 @@ export const PurchaseModule: React.FC<{ initialTab?: PurchaseTab; reportOnly?: b
           paymentData
         ];
         const totalPaidForInvoice = allPaymentsForInvoice.reduce((s, p) => s + (p.amount || 0), 0);
-        let newStatus: PurchaseInvoice['status'];
-        if (totalPaidForInvoice >= invoice.grandTotal) {
-          newStatus = 'paid';
-        } else if (totalPaidForInvoice > 0) {
-          newStatus = 'partial';
-        } else {
-          newStatus = invoice.status === 'approved' ? 'approved' : 'pending';
+        const updatedInvoice = {
+          ...invoice, paidAmount: totalPaidForInvoice,
+          status: derivedPurchaseStatus(invoice, allPaymentsForInvoice),
+        };
+        if (!await saveRecord('jilco_purchase_invoices', invoice.id, updatedInvoice)) {
+          alert('حُفظت الدفعة لكن تعذر تحديث حالة الفاتورة؛ حدّث البيانات للتحقق.');
         }
-        const updatedInvoice = { ...invoice, paidAmount: totalPaidForInvoice, status: newStatus };
-        await saveRecord('jilco_purchase_invoices', invoice.id, updatedInvoice);
       }
     }
     // ====================================================
 
     setShowPaymentModal(false);
-    setCurrentPayment({ method: 'transfer', date: new Date().toISOString().split('T')[0] });
+    setCurrentPayment({ method: 'transfer', date: riyadhDateString() });
   };
 
   // --- FILE HANDLING ---
@@ -255,7 +360,7 @@ export const PurchaseModule: React.FC<{ initialTab?: PurchaseTab; reportOnly?: b
             name: file.name,
             url: ev.target.result as string,
             type: file.type.includes('image') ? 'image' : 'pdf',
-            date: new Date().toISOString().split('T')[0]
+            date: riyadhDateString()
           };
           setCurrentInvoice(prev => ({ ...prev, attachments: [...(prev.attachments || []), newAttachment] })); setInvoiceDirty(true);
         }
@@ -273,7 +378,7 @@ setCurrentInvoice(prev => ({ ...prev, attachments: (prev.attachments || []).filt
   const getSupplierName = (id: string) => suppliers.find(s => s.id === id)?.name || 'غير معروف';
 
   const money = (n?: number) => `${(Number(n) || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ر.س`;
-  const paidOf = (inv: PurchaseInvoice) => payments.filter(pay => pay.invoiceId === inv.id).reduce((sum, pay) => sum + (pay.amount || 0), 0) || inv.paidAmount || 0;
+  const paidOf = (inv: PurchaseInvoice) => purchasePaidAmount(inv, payments);
   const statusMeta = (status: PurchaseInvoice['status']) => ({
     draft: { label: 'مسودة', tone: 'neutral' as const },
     approved: { label: 'معتمدة / مستحقة', tone: 'draft' as const },
@@ -283,7 +388,7 @@ setCurrentInvoice(prev => ({ ...prev, attachments: (prev.attachments || []).filt
   }[status]);
   const openNewInvoice = () => {
     setDetailsInvoice(null);
-    setCurrentInvoice({ date: new Date().toISOString().split('T')[0], items: [], status: 'draft', paymentType: 'credit', attachments: [], paidAmount: 0, stockApplied: false });
+    setCurrentInvoice({ date: riyadhDateString(), items: [], status: 'draft', paymentType: 'credit', attachments: [], paidAmount: 0, stockApplied: false });
     setInvoiceDirty(true); setShowInvoiceEditor(true);
   };
   const openInvoice = (inv: PurchaseInvoice) => { setDetailsInvoice(null); setCurrentInvoice(inv); setInvoiceDirty(false); setShowInvoiceEditor(true); };
@@ -297,7 +402,7 @@ setCurrentInvoice(prev => ({ ...prev, attachments: (prev.attachments || []).filt
     const paid = inv.id ? paidOf(inv as PurchaseInvoice) : (inv.paidAmount || 0);
     const linked = inv.id ? payments.filter(pay => pay.invoiceId === inv.id) : [];
     return (
-      <div id={isPrintTarget ? 'printable-area' : undefined} lang="ar" dir="rtl" style={voucherFontStyle} className={`${isPrintTarget ? 'jf-print-doc' : 'print:hidden'} mx-auto w-full min-w-0 max-w-[900px] overflow-hidden rounded-md border border-slate-400 bg-white p-3 sm:p-3.5 text-[#14202e] print:max-w-none print:border-0 print:p-0 print:[&_td]:py-1 print:[&_th]:py-1 print:[&_dt]:py-1 print:[&_dd]:py-1`}>
+      <div id={isPrintTarget ? 'printable-area' : undefined} lang="ar" dir="rtl" style={voucherFontStyle} className={`${isPrintTarget ? 'jf-print-doc' : 'print:hidden'} mx-auto w-full min-w-0 max-w-[900px] overflow-hidden rounded-md border border-slate-400 bg-white p-3 sm:p-3.5 text-[#14202e] print:max-w-none print:border-0 print:p-0 print:[&_td]:py-1 print:[&_th]:py-1 print:[&_dt]:py-1 print:[&_dd]:py-1 print:[&_th]:whitespace-normal print:[&_td]:whitespace-normal print:[&_td]:break-words print:[&_table]:table-fixed`}>
         {(draftUnsaved || inv.status === 'draft') && <div className="jf-draft-banner mb-3 border border-amber-200 bg-amber-50 p-2 text-center text-sm font-bold text-amber-900">مسودة غير محفوظة — لا تُعتمد للصرف أو القبض</div>}
         <header className="flex flex-wrap items-center justify-between gap-4 rounded border-b-[3px] border-[#087474] bg-[#1b2b5b] px-3.5 py-2.5 text-white print:py-1.5">
           <div className="flex min-w-0 items-center gap-3">
@@ -439,7 +544,7 @@ setCurrentInvoice(prev => ({ ...prev, attachments: (prev.attachments || []).filt
             <Search className="absolute right-3 top-2.5 text-slate-400" size={16} />
             <input title="بحث الموردين" type="text" placeholder="بحث بالاسم أو المسؤول أو الهاتف أو الرقم الضريبي…" value={supplierSearch} onChange={e => setSupplierSearch(e.target.value)} className={voucherInputClass + " pr-9"} />
           </div>
-          <button onClick={() => { setCurrentSupplier({}); setShowSupplierModal(true); }} className={voucherBtnPrimaryClass}><Plus size={15} /> إضافة مورد</button>
+          <button disabled={!canEditPurchases} onClick={() => { setCurrentSupplier({}); setShowSupplierModal(true); }} className={`${voucherBtnPrimaryClass} disabled:opacity-40`}><Plus size={15} /> إضافة مورد</button>
         </div>
         <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
           {filtered.map(supplier => (
@@ -494,7 +599,7 @@ setCurrentInvoice(prev => ({ ...prev, attachments: (prev.attachments || []).filt
                 <option value="">كل الموردين</option>{suppliers.map(sup => <option key={sup.id} value={sup.id}>{sup.name}</option>)}
               </select></div>
             <button onClick={() => { setProductSearch(''); setProductSupplierFilter(''); }} className={voucherBtnClass}>تصفية</button>
-            <button onClick={() => { setCurrentProduct({}); setShowProductModal(true); }} className={voucherBtnPrimaryClass}><Plus size={15} /> إضافة منتج</button>
+            <button disabled={!canEditPurchases} onClick={() => { setCurrentProduct({}); setShowProductModal(true); }} className={`${voucherBtnPrimaryClass} disabled:opacity-40`}><Plus size={15} /> إضافة منتج</button>
           </div>
         </div>
         <div className="overflow-hidden rounded-md border border-slate-300 bg-white">
@@ -511,7 +616,7 @@ setCurrentInvoice(prev => ({ ...prev, attachments: (prev.attachments || []).filt
                   <td dir="ltr" className={`${voucherTdClass} text-right tabular-nums`}>{product.currentQuantity || 0}</td>
                   <td className={voucherTdClass}><div className="flex gap-1">
                     <button title="تعديل المنتج" onClick={() => { setCurrentProduct(product); setShowProductModal(true); }} className={voucherIconBtnClass}><Edit size={15} /></button>
-                    <button title="حذف المنتج" onClick={async () => { if (window.confirm('حذف المنتج؟')) await deleteRecordLocallyAndCloud('jilco_supplier_products', product.id); }} className={`${voucherIconBtnClass} text-red-600`}><Trash2 size={15} /></button>
+                    <button title="حذف المنتج" disabled={!canDeletePurchases} onClick={async () => { if (deny(canDeletePurchases)) return; if (window.confirm('حذف المنتج؟')) await deleteRecordLocallyAndCloud('jilco_supplier_products', product.id); }} className={`${voucherIconBtnClass} text-red-600 disabled:opacity-40`}><Trash2 size={15} /></button>
                   </div></td>
                 </tr>
               ))}
@@ -524,11 +629,10 @@ setCurrentInvoice(prev => ({ ...prev, attachments: (prev.attachments || []).filt
   };
 
   const renderInvoices = () => {
-    const now = new Date();
-    const monthPrefix = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+    const monthPrefix = riyadhDateString().slice(0, 7);
     const active = invoices.filter(inv => inv.status !== 'draft');
     const monthInvoices = active.filter(inv => (inv.date || '').startsWith(monthPrefix));
-    const due = active.filter(inv => inv.status !== 'paid');
+    const due = active.filter(inv => purchaseDueAmount(inv, payments) > 0);
     const filtered = invoices.filter(inv => {
       const q = invoiceSearch.trim().toLowerCase();
       const hay = `${inv.number} ${getSupplierName(inv.supplierId)} ${inv.items?.map(i => i.description).join(' ')}`.toLowerCase();
@@ -541,12 +645,12 @@ setCurrentInvoice(prev => ({ ...prev, attachments: (prev.attachments || []).filt
       <div className="grid min-w-0 gap-3 [&>*]:min-w-0">
         <div className="flex flex-wrap items-center gap-2">
           <span className="flex-1" />
-          <button onClick={() => { setCurrentSupplier({}); setShowSupplierModal(true); }} className={voucherBtnClass}><Plus size={15} /> مورد جديد</button>
-          <button onClick={openNewInvoice} className={voucherBtnPrimaryClass}><Plus size={15} /> فاتورة شراء جديدة</button>
+          <button disabled={!canEditPurchases} onClick={() => { setCurrentSupplier({}); setShowSupplierModal(true); }} className={`${voucherBtnClass} disabled:opacity-40`}><Plus size={15} /> مورد جديد</button>
+          <button disabled={!canEditPurchases} onClick={openNewInvoice} className={`${voucherBtnPrimaryClass} disabled:opacity-40`}><Plus size={15} /> فاتورة شراء جديدة</button>
         </div>
         <VoucherStats items={[
           { label: 'مشتريات هذا الشهر شامل الضريبة', value: money(monthInvoices.reduce((sum, i) => sum + i.grandTotal, 0)), tone: 'teal' },
-          { label: 'مستحق للموردين', value: money(due.reduce((sum, i) => sum + Math.max(0, i.grandTotal - paidOf(i)), 0)), tone: 'red' },
+          { label: 'مستحق للموردين', value: money(due.reduce((sum, i) => sum + purchaseDueAmount(i, payments), 0)), tone: 'red' },
           { label: 'فواتير مستحقة / جزئيًا', value: String(due.length) },
           { label: 'ضريبة مشتريات الشهر 15%', value: money(monthInvoices.reduce((sum, i) => sum + (i.taxAmount || 0), 0)) },
         ]} />
@@ -590,7 +694,7 @@ setCurrentInvoice(prev => ({ ...prev, attachments: (prev.attachments || []).filt
                     <button title="تفاصيل فاتورة الشراء" onClick={() => setDetailsInvoice(inv)} className={voucherIconBtnClass}><Eye size={15} /></button>
                     <button title="تعديل فاتورة الشراء" onClick={() => openInvoice(inv)} className={voucherIconBtnClass}><Edit size={15} /></button>
                     <button title="طباعة فاتورة الشراء" onClick={() => setPrintingInvoice(inv)} className={voucherIconBtnClass}><Printer size={15} /></button>
-                    <button title="حذف فاتورة الشراء" onClick={async () => { if (window.confirm('حذف فاتورة الشراء؟')) await deleteRecordLocallyAndCloud('jilco_purchase_invoices', inv.id); }} className={`${voucherIconBtnClass} text-red-600`}><Trash2 size={15} /></button>
+                    <button title="حذف فاتورة الشراء" disabled={!canDeletePurchases} onClick={() => void handleDeleteInvoice(inv)} className={`${voucherIconBtnClass} text-red-600 disabled:opacity-40`}><Trash2 size={15} /></button>
                   </div></td>
                 </tr>;
               })}
@@ -613,8 +717,10 @@ setCurrentInvoice(prev => ({ ...prev, attachments: (prev.attachments || []).filt
     const addItem = (fromProduct = false) => {
       const qty = parseFloat(newItem.quantity); const price = parseFloat(newItem.unitPrice);
       if (!newItem.description.trim() || !(qty > 0) || !(price >= 0)) return alert('أدخل الصنف والكمية والسعر');
-      const product = products.find(pr => pr.name === newItem.description.trim());
-      updateInvoice({ items: [...items, { id: Date.now().toString(), description: newItem.description.trim(), details: newItem.partNumber || product?.partNumber || '', quantity: qty, unit: newItem.unit || product?.unit || 'حبة', unitPrice: price, total: qty * price }] });
+      const product = matchPurchaseProduct(
+        { description: newItem.description.trim(), partNumber: newItem.partNumber },
+        products, currentInvoice.supplierId);
+      updateInvoice({ items: [...items, { id: Date.now().toString(), description: newItem.description.trim(), details: newItem.partNumber || product?.partNumber || '', quantity: qty, unit: newItem.unit || product?.unit || 'حبة', unitPrice: price, total: qty * price, ...({ productId: product?.id } as any) }] });
       setNewItem({ description: '', partNumber: '', quantity: '', unit: 'حبة', unitPrice: '' });
       void fromProduct;
     };
@@ -624,7 +730,7 @@ setCurrentInvoice(prev => ({ ...prev, attachments: (prev.attachments || []).filt
           <button onClick={() => setShowInvoiceEditor(false)} className={voucherBtnClass}>→ رجوع للمشتريات</button>
           <VoucherBadge tone={invoiceDirty ? 'neutral' : 'ok'}>{invoiceDirty ? 'مسودة غير محفوظة' : 'محفوظة'}</VoucherBadge>
           <span className="hidden flex-1 sm:block" />
-          <button disabled={invoiceSaving} onClick={handleSaveInvoice} className={`${voucherBtnPrimaryClass} order-first w-full sm:order-none sm:w-auto`}><Save size={15} /> {invoiceSaving ? 'جارٍ الحفظ…' : 'حفظ فاتورة الشراء'}</button>
+          <button disabled={invoiceSaving || !canEditPurchases} onClick={handleSaveInvoice} className={`${voucherBtnPrimaryClass} order-first w-full sm:order-none sm:w-auto`}><Save size={15} /> {invoiceSaving ? 'جارٍ الحفظ…' : 'حفظ فاتورة الشراء'}</button>
           <button disabled={invoiceDirty || invoiceSaving} title={invoiceDirty ? 'احفظ فاتورة الشراء أولًا' : 'طباعة'} onClick={() => setPrintingInvoice(preview as PurchaseInvoice)} className={`${voucherBtnClass} flex-1 sm:flex-none`}><Printer size={15} /> طباعة</button>
           <ShareButton disabled={invoiceDirty || invoiceSaving} disabledTitle="احفظ فاتورة الشراء أولًا" elementId="printable-area" fileName={`فاتورة-شراء-${currentInvoice.number || 'جديدة'}`} documentTitle={`فاتورة شراء ${currentInvoice.number || ''}`} recipientPhone={supplier?.phone} recipientName={supplier?.name} documentType="invoice" className={`${voucherBtnClass} flex-1 sm:flex-none`} />
         </div>
@@ -667,7 +773,7 @@ setCurrentInvoice(prev => ({ ...prev, attachments: (prev.attachments || []).filt
                 <td className="p-1"><button title="حذف البند" onClick={() => updateInvoice({ items: items.filter((_, i) => i !== idx) })} className={`${voucherIconBtnClass} text-red-600`}><X size={15} /></button></td>
               </tr>)}
               <tr>
-                <td className="p-1"><input title="صنف جديد" list="purchaseProdList" className={voucherInputClass} placeholder="اسم الصنف" value={newItem.description} onChange={e => { const product = products.find(pr => pr.name === e.target.value); setNewItem({ ...newItem, description: e.target.value, partNumber: product?.partNumber || newItem.partNumber, unit: product?.unit || newItem.unit, unitPrice: product ? String(product.purchasePrice) : newItem.unitPrice }); }} />
+                <td className="p-1"><input title="صنف جديد" list="purchaseProdList" className={voucherInputClass} placeholder="اسم الصنف" value={newItem.description} onChange={e => { const product = matchPurchaseProduct({ description: e.target.value, partNumber: newItem.partNumber }, products, currentInvoice.supplierId); setNewItem({ ...newItem, description: e.target.value, partNumber: product?.partNumber || newItem.partNumber, unit: product?.unit || newItem.unit, unitPrice: product ? String(product.purchasePrice) : newItem.unitPrice }); }} />
                   <datalist id="purchaseProdList">{products.filter(pr => !currentInvoice.supplierId || !pr.supplierId || pr.supplierId === currentInvoice.supplierId).map(pr => <option key={pr.id} value={pr.name} />)}</datalist></td>
                 <td className="p-1"><input title="رقم قطعة الصنف الجديد" className={voucherInputClass} value={newItem.partNumber} onChange={e => setNewItem({ ...newItem, partNumber: e.target.value })} /></td>
                 <td className="p-1"><input title="كمية الصنف الجديد" type="number" min="0" className={voucherInputClass} value={newItem.quantity} onChange={e => setNewItem({ ...newItem, quantity: e.target.value })} /></td>
@@ -690,7 +796,9 @@ setCurrentInvoice(prev => ({ ...prev, attachments: (prev.attachments || []).filt
             <label className={voucherLabelClass}>حالة الفاتورة</label>
             <select title="حالة فاتورة الشراء" className={voucherInputClass} value={currentInvoice.status || 'draft'} onChange={e => updateInvoice({ status: e.target.value as PurchaseInvoice['status'] })}>
               <option value="draft">مسودة</option><option value="approved">معتمدة / مستحقة</option>
-              <option value="partial">مدفوعة جزئيًا</option><option value="paid">مدفوعة</option>
+              {(currentInvoice.status === 'partial' || currentInvoice.status === 'paid') && (
+                <option value={currentInvoice.status}>{currentInvoice.status === 'paid' ? 'مدفوعة (من الدفعات)' : 'مدفوعة جزئيًا (من الدفعات)'}</option>
+              )}
             </select>
             <label className={`${voucherLabelClass} mt-2.5`}>المرفقات</label>
             <div className="flex flex-wrap gap-2">
@@ -734,7 +842,7 @@ setCurrentInvoice(prev => ({ ...prev, attachments: (prev.attachments || []).filt
           <button onClick={() => setDetailsInvoice(null)} className={voucherBtnClass}>→ رجوع للمشتريات</button>
           <VoucherBadge tone={statusMeta(inv.status).tone}>{statusMeta(inv.status).label}</VoucherBadge>
           <span className="flex-1" />
-          <button disabled={inv.status === 'draft' || inv.status === 'paid'} title={inv.status === 'draft' ? 'اعتمد الفاتورة أولًا' : 'تسجيل دفعة'} onClick={() => { setCurrentPayment({ supplierId: inv.supplierId, invoiceId: inv.id, amount: remain, method: 'transfer', date: new Date().toISOString().split('T')[0] }); setShowPaymentModal(true); }} className={`${voucherBtnNavyClass} w-full sm:w-auto`}><Plus size={15} /> تسجيل دفعة / سند صرف</button>
+          <button disabled={!canApprovePurchases || inv.status === 'draft' || remain <= 0} title={inv.status === 'draft' ? 'اعتمد الفاتورة أولًا' : remain <= 0 ? 'لا متبقي مستحق' : 'تسجيل دفعة'} onClick={() => { setCurrentPayment({ supplierId: inv.supplierId, invoiceId: inv.id, amount: remain, method: 'transfer', date: riyadhDateString() }); setShowPaymentModal(true); }} className={`${voucherBtnNavyClass} w-full sm:w-auto`}><Plus size={15} /> تسجيل دفعة / سند صرف</button>
           <ShareButton elementId="printable-area" fileName={`فاتورة-شراء-${inv.number}`} documentTitle={`فاتورة شراء ${inv.number}`} recipientPhone={supplier?.phone} recipientName={supplier?.name} documentType="invoice" className={voucherBtnClass} />
           <button onClick={() => setPrintingInvoice(inv)} className={voucherBtnPrimaryClass}><Printer size={15} /> طباعة / PDF</button>
         </div>
@@ -751,8 +859,7 @@ setCurrentInvoice(prev => ({ ...prev, attachments: (prev.attachments || []).filt
   };
 
   const renderPayments = () => {
-    const now = new Date();
-    const monthPrefix = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+    const monthPrefix = riyadhDateString().slice(0, 7);
     const methodLabel = (method: SupplierPayment['method']) => method === 'cash' ? 'نقدًا' : method === 'check' ? 'شيك' : 'تحويل بنكي';
     const filtered = payments.filter(pay => {
       const q = paymentSearch.trim().toLowerCase();
@@ -767,7 +874,7 @@ setCurrentInvoice(prev => ({ ...prev, attachments: (prev.attachments || []).filt
       <div className="grid min-w-0 gap-3 [&>*]:min-w-0">
         <div className="flex flex-wrap items-center gap-2">
           <span className="flex-1" />
-          <button onClick={() => { setCurrentPayment({ method: 'transfer', date: new Date().toISOString().split('T')[0] }); setShowPaymentModal(true); }} className={voucherBtnNavyClass}><Plus size={15} /> تسجيل دفعة جديدة</button>
+          <button disabled={!canApprovePurchases} onClick={() => { setCurrentPayment({ method: 'transfer', date: riyadhDateString() }); setShowPaymentModal(true); }} className={`${voucherBtnNavyClass} disabled:opacity-40`}><Plus size={15} /> تسجيل دفعة جديدة</button>
         </div>
         <VoucherStats items={[
           { label: 'مدفوعات هذا الشهر', value: money(payments.filter(pay => (pay.date || '').startsWith(monthPrefix)).reduce((sum, pay) => sum + (pay.amount || 0), 0)), tone: 'teal' },
@@ -949,7 +1056,7 @@ setCurrentInvoice(prev => ({ ...prev, attachments: (prev.attachments || []).filt
                   <div><b className="text-[17px] font-black">{config.headerTitle || 'جيلكو للمصاعد'}</b>
                   <div className="text-[11px] font-bold text-[#b9c6e4]">JEELCO Elevators — جيلكو المالية | JEELCO Finance</div></div>
                 </div>
-                <div className="text-left text-[11px] font-bold text-[#b9c6e4]">تاريخ الطباعة<br /><b dir="ltr" className="text-[13px] tabular-nums text-white">{new Date().toLocaleDateString('en-GB')}</b></div>
+                <div className="text-left text-[11px] font-bold text-[#b9c6e4]">تاريخ الطباعة<br /><b dir="ltr" className="text-[13px] tabular-nums text-white">{new Date().toLocaleDateString('en-GB', { timeZone: 'Asia/Riyadh' })}</b></div>
               </header>
               <div className="p-3.5 print:p-0 print:pt-3">
                 <h2 className="m-0 text-center text-[22px] font-black text-[#1b2b5b] print:text-[19px]">كشف حساب مورد</h2>
@@ -1029,10 +1136,11 @@ setCurrentInvoice(prev => ({ ...prev, attachments: (prev.attachments || []).filt
           <input title="بحث المشتريات" type="text" placeholder="بحث برقم الفاتورة أو المورد أو الصنف…" value={invoiceSearch} onChange={e => setInvoiceSearch(e.target.value)} className={voucherInputClass} />
         </div>
         <div className="ms-auto flex items-center gap-2 font-extrabold text-slate-700">
-          <span className="grid h-[30px] w-[30px] place-items-center rounded-full bg-[#087474] font-black text-white">م</span>
-          <span className="hidden sm:inline">Mohammed</span>
+          <span className="grid h-[30px] w-[30px] place-items-center rounded-full bg-[#087474] font-black text-white">{currentUser?.name?.trim().charAt(0) || 'م'}</span>
+          <span className="hidden sm:inline">{currentUser?.name || 'المستخدم'}</span>
         </div>
       </header>
+      {!canEditPurchases && <p role="status" className="mx-3 mt-3 rounded border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-900">صلاحيتك في المشتريات للعرض فقط؛ الإنشاء والاعتماد والدفع والحذف تتطلب صلاحيات إجراءات.</p>}
       <div className={`mx-auto grid w-full min-w-0 max-w-[1400px] gap-3 p-3 pb-20 [&>*]:min-w-0 sm:pb-3 print:max-w-none print:p-0 ${(printingInvoice || printingPayment) ? 'print:hidden' : ''}`}>
         {!reportOnly && !showInvoiceEditor && !detailsInvoice && (
           <div className="no-print hidden flex-wrap gap-1.5 sm:flex">
@@ -1136,10 +1244,9 @@ setCurrentInvoice(prev => ({ ...prev, attachments: (prev.attachments || []).filt
                   >
                     <option value="">-- دفعة عامة (غير مرتبطة) --</option>
                     {invoices
-                      .filter(inv => inv.supplierId === currentPayment.supplierId && inv.status !== 'paid' && inv.status !== 'draft')
+                      .filter(inv => inv.supplierId === currentPayment.supplierId && purchaseDueAmount(inv, payments) > 0)
                       .map(inv => {
-                        const paid = inv.paidAmount || 0;
-                        const remaining = inv.grandTotal - paid;
+                        const remaining = purchaseDueAmount(inv, payments);
                         return (
                           <option key={inv.id} value={inv.id}>
                             {inv.number} — متبقي {remaining.toLocaleString()} ريال

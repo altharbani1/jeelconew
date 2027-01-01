@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight, CheckCircle2, Download, Eye, FileSignature, Import, Pencil,
   Plus, Printer, Save, Search, Trash2, X,
@@ -100,7 +100,10 @@ const DEFAULT_CONFIG: CompanyConfig = {
 const LEGAL_NAME = 'شركة الجيل الحديث للأمن والسلامة';
 
 const money = (value: number) => `${(Number(value) || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ر.س`;
-const today = () => new Date().toISOString().split('T')[0];
+// Business dates follow Asia/Riyadh regardless of the device timezone.
+const today = () => new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Asia/Riyadh', year: 'numeric', month: '2-digit', day: '2-digit',
+}).format(new Date());
 
 const STATUS_BADGE: Record<ContractStatus, string> = {
   draft: 'bg-amber-100 text-amber-800',
@@ -357,6 +360,8 @@ export const ContractModule: React.FC = () => {
   const [migrated, setMigrated] = useState(() => localStorage.getItem('jilco_contracts_migrated') === '1');
   const [saving, setSaving] = useState(false);
   const [claimForm, setClaimForm] = useState({ amount: '', description: '', date: today() });
+  const [creatingClaim, setCreatingClaim] = useState(false);
+  const creatingClaimRef = useRef(false);
 
   const [recordId, setRecordId] = useState('');
   const [contract, setContract] = useState<ContractData>(() => blankContract(LEGAL_NAME));
@@ -457,7 +462,29 @@ export const ContractModule: React.FC = () => {
     return null;
   };
 
+  // Ctrl+P must not print a dirty or draft contract preview.
+  useEffect(() => {
+    const blockDraftPrint = (event: KeyboardEvent) => {
+      if ((dirty || contract.status === 'draft')
+        && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'p') {
+        event.preventDefault();
+        alert('احفظ العقد واعتمده أولًا؛ لا تُطبع المسودة.');
+      }
+    };
+    window.addEventListener('keydown', blockDraftPrint);
+    return () => window.removeEventListener('keydown', blockDraftPrint);
+  });
+
   const save = async (patch: Partial<ContractData> = {}, message = 'تم حفظ العقد.') => {
+    // Refuse stale-session saves: the stored status/amendment state wins.
+    if (recordId) {
+      const fresh = records.find(record => record.id === recordId);
+      if (fresh && (fresh.data.status !== contract.status
+        || hasOpenAmendment(fresh.data) !== hasOpenAmendment(contract))) {
+        alert('تغيّر العقد في جلسة أخرى؛ حدّث الصفحة قبل المتابعة حتى لا تُتجاوز حالته.');
+        return null;
+      }
+    }
     const candidate = normalizeContractData({ ...contract, ...patch }) as ContractData;
     const error = validate(candidate);
     if (error) { alert(error); return null; }
@@ -491,7 +518,21 @@ export const ContractModule: React.FC = () => {
   const startAmendment = async () => {
     const reason = window.prompt('سبب ملحق التعديل (إلزامي):');
     if (!reason?.trim()) return;
-    const amendment = { ...createAmendment(contract, reason, today(), crypto.randomUUID()), specsSnapshot: { ...specs } };
+    const base = createAmendment(contract, reason, today(), crypto.randomUUID());
+    const amendment = {
+      ...base,
+      // The shared snapshot omits identity/link fields; carry them here so
+      // approving records the change and cancelling restores them.
+      snapshot: {
+        ...base.snapshot,
+        customerId: contract.customerId, secondPartyId: contract.secondPartyId,
+        quoteNumber: contract.quoteNumber, quoteId: contract.quoteId,
+        date: contract.date, contractType: contract.contractType,
+        elevatorType: contract.elevatorType, stops: contract.stops,
+        internalNotes: contract.internalNotes,
+      },
+      specsSnapshot: { ...specs },
+    };
     const saved = await save({ amendments: [...(contract.amendments || []), amendment] },
       'فُتح ملحق تعديل مسودة. عدّل ثم اعتمد الملحق.');
     if (saved) setViewMode('editor');
@@ -501,6 +542,18 @@ export const ContractModule: React.FC = () => {
     if (!openAmendment) return;
     if (!window.confirm(`اعتماد ${openAmendment.number} نهائيًا؟`)) return;
     const changes = amendmentChangeSummary(openAmendment.snapshot || {}, contract);
+    const snapshot: any = openAmendment.snapshot || {};
+    const identityLabels: Array<[string, string]> = [
+      ['customerId', 'العميل المرتبط'], ['secondPartyId', 'هوية الطرف الثاني'],
+      ['quoteNumber', 'مرجع عرض السعر'], ['quoteId', 'ربط عرض السعر'],
+      ['date', 'تاريخ العقد'], ['contractType', 'نوع العقد'],
+      ['elevatorType', 'نوع المصعد'], ['stops', 'عدد الوقفات'],
+      ['internalNotes', 'الملاحظات الداخلية'],
+    ];
+    for (const [field, label] of identityLabels) {
+      if (JSON.stringify(snapshot[field] ?? null) !== JSON.stringify((contract as any)[field] ?? null)
+        && !changes.includes(label)) changes.push(label);
+    }
     if (JSON.stringify(openAmendment.specsSnapshot || {}) !== JSON.stringify(specs)) changes.push('المواصفات الفنية');
     const amendments = (contract.amendments || []).map(a => a.id === openAmendment.id
       ? { ...a, status: 'approved' as const, newTotalValue: contract.totalValue, changes, approvedAt: new Date().toISOString() }
@@ -525,14 +578,25 @@ export const ContractModule: React.FC = () => {
   };
 
   const deleteDraft = async (record: { id: string; data: ContractData }) => {
-    if (record.data.status !== 'draft') { alert('لا يُحذف إلا عقد مسودة؛ المعتمد يُلغى بسبب.'); return; }
+    const fresh = records.find(item => item.id === record.id);
+    if ((fresh?.data.status || record.data.status) !== 'draft') { alert('لا يُحذف إلا عقد مسودة؛ المعتمد يُلغى بسبب.'); return; }
     if (!window.confirm(`حذف مسودة العقد ${record.data.number} نهائيًا؟`)) return;
     const deleted = await deleteProjectRecord('jilco_contracts_archive', record.id);
     if (!deleted) alert('تعذر حذف المسودة.');
   };
 
   const importQuote = (quote: any) => {
-    if (!quote || !window.confirm(`استيراد بيانات عرض السعر رقم ${quote.details?.number || quote.id}؟`)) return;
+    if (!quote) return;
+    if (quote.details?.status !== 'accepted'
+      || (quote.details?.expiryDate && quote.details.expiryDate < today())) {
+      alert('لا يُستورد إلى عقد إلا عرض مقبول ساري الصلاحية.');
+      return;
+    }
+    if (!quote.details?.customerId) {
+      alert('العرض بلا عميل مسجل؛ اربطه بعميل قبل الاستيراد حتى لا يفقد العقد عميله.');
+      return;
+    }
+    if (!window.confirm(`استيراد بيانات عرض السعر رقم ${quote.details?.number || quote.id}؟`)) return;
     const items = quote.items || [];
     const details = quote.details || {};
     const beforeTax = items.reduce((sum: number, item: any) => sum + (Number(item.total) || 0), 0);
@@ -540,7 +604,9 @@ export const ContractModule: React.FC = () => {
     setContract(prev => normalizeContractData({
       ...prev,
       quoteNumber: details.number || quote.id, quoteId: quote.id,
+      customerId: details.customerId, secondPartyId: details.customerId,
       secondPartyName: details.customerName || quote.customerName || prev.secondPartyName,
+      secondPartyNationalId: details.customerVatNumber || prev.secondPartyNationalId,
       location: details.projectName || quote.projectName || prev.location,
       ...contractAmountsFromBeforeTax(beforeTax),
       paymentTerms: details.paymentTerms?.length ? details.paymentTerms : prev.paymentTerms,
@@ -566,17 +632,28 @@ export const ContractModule: React.FC = () => {
   };
 
   const createClaim = async () => {
-    const amount = Number(claimForm.amount) || 0;
+    if (creatingClaimRef.current) return;
+    const amount = Math.round((Number(claimForm.amount) || 0) * 100) / 100;
     if (!(amount > 0)) { alert('مبلغ المطالبة يجب أن يكون أكبر من صفر'); return; }
     if (!claimForm.description.trim()) { alert('وصف المطالبة مطلوب'); return; }
+    if (contract.status === 'draft' || contract.status === 'cancelled') {
+      alert('لا تُنشأ مطالبة على عقد مسودة أو ملغي؛ اعتمد العقد أولًا.');
+      return;
+    }
     const totals = totalsFor(contract);
-    if (amount > totals.remainingAmount
-      && !window.confirm(`المبلغ أكبر من المتبقي للمطالبة (${money(totals.remainingAmount)}). متابعة؟`)) return;
-    const year = new Date().getFullYear();
-    const highest = (claims || []).reduce((max: number, claim: any) => {
+    if (amount > totals.remainingAmount + 0.005) {
+      alert(`المبلغ أكبر من المتبقي للمطالبة (${money(totals.remainingAmount)})؛ خفّض المبلغ.`);
+      return;
+    }
+    const year = Number(today().slice(0, 4));
+    let highest = (claims || []).reduce((max: number, claim: any) => {
       const match = String(claim.number || '').match(new RegExp(`^FC-${year}-(\\d+)$`));
       return match ? Math.max(max, Number(match[1])) : max;
     }, 0);
+    while ((claims || []).some((claim: any) =>
+      String(claim.number || '').toLowerCase() === `fc-${year}-${String(highest + 1).padStart(3, '0')}`)) {
+      highest += 1;
+    }
     const claim: FinancialClaim = {
       id: crypto.randomUUID(),
       number: `FC-${year}-${String(highest + 1).padStart(3, '0')}`,
@@ -591,10 +668,17 @@ export const ContractModule: React.FC = () => {
       notes: `مطالبة مرتبطة بعقد ${contract.number}`,
       status: 'pending',
     };
-    const saved = await saveProjectRecord('jilco_claims_archive', claim.id, claim);
-    if (!saved) { alert('تعذر حفظ المطالبة.'); return; }
-    setClaimForm({ amount: '', description: '', date: today() });
-    alert(`أُنشئت المطالبة ${claim.number} وربطت بالعقد.`);
+    creatingClaimRef.current = true;
+    setCreatingClaim(true);
+    try {
+      const saved = await saveProjectRecord('jilco_claims_archive', claim.id, claim);
+      if (!saved) { alert('تعذر حفظ المطالبة.'); return; }
+      setClaimForm({ amount: '', description: '', date: today() });
+      alert(`أُنشئت المطالبة ${claim.number} وربطت بالعقد.`);
+    } finally {
+      creatingClaimRef.current = false;
+      setCreatingClaim(false);
+    }
   };
 
   const exportCsv = () => {
@@ -735,11 +819,11 @@ export const ContractModule: React.FC = () => {
                     <td className={voucherTdClass}><StatusBadge status={record.data.status || 'approved'} /></td>
                     <td className={voucherTdClass}>
                       <div className="flex gap-1.5">
-                        <button title="تفاصيل" onClick={() => openRecord(record, 'details')} className={voucherIconBtnClass}><Eye size={14} /></button>
-                        <button title={canEditContract(record.data) ? 'تعديل' : 'عرض / ملحق'} onClick={() => openRecord(record, 'editor')} className={voucherIconBtnClass}><Pencil size={14} /></button>
-                        <button title="طباعة" onClick={() => { openRecord(record, 'details'); setTimeout(() => window.print(), 450); }} className={voucherIconBtnClass}><Printer size={14} /></button>
+                        <button title="تفاصيل" aria-label={`تفاصيل العقد ${record.data.number}`} onClick={() => openRecord(record, 'details')} className={voucherIconBtnClass}><Eye size={14} /></button>
+                        <button title={canEditContract(record.data) ? 'تعديل' : 'عرض / ملحق'} aria-label={`${canEditContract(record.data) ? 'تعديل' : 'عرض'} العقد ${record.data.number}`} onClick={() => openRecord(record, 'editor')} className={voucherIconBtnClass}><Pencil size={14} /></button>
+                        <button title="طباعة" aria-label={`طباعة العقد ${record.data.number}`} onClick={() => { openRecord(record, 'details'); setTimeout(() => window.print(), 450); }} className={voucherIconBtnClass}><Printer size={14} /></button>
                         {record.data.status === 'draft' && (
-                          <button title="حذف المسودة" onClick={() => deleteDraft(record)} className={voucherIconBtnClass + ' text-red-600'}><Trash2 size={14} /></button>
+                          <button title="حذف المسودة" aria-label={`حذف مسودة العقد ${record.data.number}`} onClick={() => deleteDraft(record)} className={voucherIconBtnClass + ' text-red-600'}><Trash2 size={14} /></button>
                         )}
                       </div>
                     </td>
@@ -827,8 +911,11 @@ export const ContractModule: React.FC = () => {
                 <select title="استيراد من عرض سعر" defaultValue="" className={voucherInputClass}
                   onChange={e => importQuote(savedQuotes.find((q: any) => q.id === e.target.value))}>
                   <option value="" disabled>-- اختر عرض سعر لاستيراد بياناته --</option>
-                  {savedQuotes.map((q: any) => (
-                    <option key={q.id} value={q.id}>{q.details?.number || q.id} - {q.details?.customerName || 'عميل'}</option>
+                  {savedQuotes
+                    .filter((q: any) => q.details?.status === 'accepted'
+                      && (!q.details?.expiryDate || q.details.expiryDate >= today()))
+                    .map((q: any) => (
+                    <option key={q.id} value={q.id}>{q.details?.number || q.id} - {q.details?.customerName || 'عميل'} (مقبول)</option>
                   ))}
                 </select>
                 <label className={voucherLabelClass + ' mt-3'}>ربط العقد بعميل مسجل</label>
@@ -1019,7 +1106,7 @@ export const ContractModule: React.FC = () => {
                           </select>
                         </td>
                         <td className={voucherTdClass}>
-                          <button title="حذف الدفعة" className={voucherIconBtnClass + ' text-red-600'}
+                          <button title="حذف الدفعة" aria-label="حذف الدفعة" className={voucherIconBtnClass + ' text-red-600'}
                             onClick={() => update({ paymentTerms: (contract.paymentTerms || []).filter((_, i) => i !== index) })}>
                             <Trash2 size={14} />
                           </button>
@@ -1152,8 +1239,8 @@ export const ContractModule: React.FC = () => {
                 onChange={e => setClaimForm({ ...claimForm, date: e.target.value })} className={voucherInputClass} />
             </div>
             <div className="flex items-end">
-              <button onClick={createClaim} className={voucherBtnPrimaryClass + ' w-full'}>
-                <Plus size={14} /> مطالبة مالية
+              <button onClick={createClaim} disabled={creatingClaim} className={voucherBtnPrimaryClass + ' w-full'}>
+                <Plus size={14} /> {creatingClaim ? 'جارٍ الإنشاء…' : 'مطالبة مالية'}
               </button>
             </div>
           </div>

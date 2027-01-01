@@ -42,7 +42,7 @@ const MaintenanceModule = React.lazy(() => import('./components/MaintenanceModul
 const SubcontractModule = React.lazy(() => import('./components/SubcontractModule.tsx').then(module => ({ default: module.SubcontractModule })));
 
 const MainApp: React.FC = () => {
-  const { currentUser, hasPermission } = useAuth();
+  const { currentUser, authError, hasPermission } = useAuth();
   const { syncStatus: dataSync } = useData();
   const { syncStatus: salesSync } = useSales();
   const { syncStatus: hrSync } = useHR();
@@ -77,7 +77,7 @@ const MainApp: React.FC = () => {
     // SupabaseAuthProvider already authenticated the user. The legacy local
     // login screen is intentionally not rendered: cloud login is the only
     // user-facing authentication flow.
-    return <div className="min-h-screen flex items-center justify-center bg-gray-900 text-white">جاري تجهيز حسابك...</div>;
+    return <div className="min-h-screen flex items-center justify-center bg-gray-900 text-white p-6 text-center">{authError || 'جاري تجهيز حسابك...'}</div>;
   }
 
   return (

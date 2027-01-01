@@ -69,6 +69,15 @@ for (const migration of ['20261012180000_subcontract_documents_and_ledger.sql','
 }
 await db.query("update app_users set role='admin' where id=$1",[uid]);
 await db.query("insert into accounting_periods(id,company_id,period_start,period_end) values('period',$1,'2026-01-01','2026-12-31')",[tenant]);
+// Year boundary: voucher payment posts on the current (Riyadh) date, which
+// may be in 2027+ while certificates are dated 2026. Open both years (and
+// the current year) so the test does not break every January.
+await db.query("insert into accounting_periods(id,company_id,period_start,period_end) values('period-2027',$1,'2027-01-01','2027-12-31')",[tenant]);
+const currentYear = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Riyadh', year: 'numeric' }).format(new Date());
+if (!['2026', '2027'].includes(currentYear)) {
+  await db.query("insert into accounting_periods(id,company_id,period_start,period_end) values($1,$2,$3,$4)",
+    [`period-${currentYear}`, tenant, `${currentYear}-01-01`, `${currentYear}-12-31`]);
+}
 for (const code of ['5100','1400','2100','2120','1300','1100','1110']) {
   await db.query("insert into chart_of_accounts(id,company_id,code,name,account_type) values($1,$2,$1,$1,'asset')",[code,tenant]);
 }

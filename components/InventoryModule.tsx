@@ -5,24 +5,30 @@ import { useAuth } from '../contexts/AuthContext.tsx';
 import { Package, Search, Plus, Minus, History, Printer, ArrowLeft, X, Save } from 'lucide-react';
 import { InventoryTransaction, SupplierProduct } from '../types.ts';
 import { ShareButton } from './ShareButton';
+import { inventoryStockState, riyadhDateString } from '../lib/projectFinance.mjs';
 import {
     voucherFontStyle, voucherInputClass, voucherLabelClass, voucherSectionClass,
     voucherSectionTitleClass, voucherBtnClass, voucherBtnPrimaryClass, voucherBtnNavyClass,
     voucherIconBtnClass, voucherThClass, voucherTdClass, VoucherStats, VoucherBadge,
 } from './VoucherPrint.tsx';
 
-const LOW_STOCK_LIMIT = 5;
-const reorderLevelOf = (p: SupplierProduct) => p.reorderLevel ?? LOW_STOCK_LIMIT;
+// One reorder rule with the manager dashboard: only an explicit
+// reorderLevel alerts (no hidden default), negative stock is separate.
+const reorderLevelOf = (p: SupplierProduct) =>
+    p.reorderLevel != null && (p.reorderLevel as any) !== '' ? Number(p.reorderLevel) : null;
 const money = (value: number) => `${value.toLocaleString(undefined, { maximumFractionDigits: 2 })} ر.س`;
 const sourceLabel = (source: InventoryTransaction['referenceSource']) =>
     source === 'purchase' ? 'فاتورة مشتريات' : source === 'project' ? 'صرف لمشروع' : 'تعديل يدوي';
 
 export const InventoryModule: React.FC = () => {
     const { supplierProducts, inventoryTransactions, saveInventoryRecord } = useInventory();
-    const { currentUser } = useAuth();
+    const { currentUser, hasPermission } = useAuth();
+    const canAdjustStock = hasPermission('view_inventory')
+        && (['admin', 'manager', 'accountant'].includes(currentUser?.role || '')
+            || hasPermission('approve_payments') || hasPermission('manage_maintenance_parts'));
     const [searchTerm, setSearchTerm] = useState('');
     const [activeTab, setActiveTab] = useState<'stock' | 'transactions'>('stock');
-    const [stockFilter, setStockFilter] = useState<'all' | 'ok' | 'low' | 'out'>('all');
+    const [stockFilter, setStockFilter] = useState<'all' | 'ok' | 'low' | 'out' | 'negative'>('all');
     const [typeFilter, setTypeFilter] = useState<'all' | 'in' | 'out'>('all');
     const [sourceFilter, setSourceFilter] = useState<'all' | InventoryTransaction['referenceSource']>('all');
     const [printView, setPrintView] = useState(false);
@@ -30,10 +36,7 @@ export const InventoryModule: React.FC = () => {
     const qty = (p: SupplierProduct) => p.currentQuantity || 0;
     const filteredProducts = useMemo(() => supplierProducts.filter(p =>
         (p.name.includes(searchTerm) || (p.partNumber || '').includes(searchTerm))
-        && (stockFilter === 'all'
-            || (stockFilter === 'out' && qty(p) === 0)
-            || (stockFilter === 'low' && qty(p) > 0 && qty(p) <= reorderLevelOf(p))
-            || (stockFilter === 'ok' && qty(p) > reorderLevelOf(p)))
+        && (stockFilter === 'all' || inventoryStockState(p) === stockFilter)
     ), [supplierProducts, searchTerm, stockFilter]);
 
     const filteredTransactions = useMemo(() => [...(inventoryTransactions || [])]
@@ -43,10 +46,12 @@ export const InventoryModule: React.FC = () => {
             && (sourceFilter === 'all' || t.referenceSource === sourceFilter)),
     [inventoryTransactions, searchTerm, typeFilter, sourceFilter]);
 
-    const lowStockItems = supplierProducts.filter(p => qty(p) > 0 && qty(p) <= reorderLevelOf(p));
+    const lowStockItems = supplierProducts.filter(p => inventoryStockState(p) === 'low');
+    const negativeStockItems = supplierProducts.filter(p => inventoryStockState(p) === 'negative');
+    const noReorderLimitItems = supplierProducts.filter(p => reorderLevelOf(p) == null);
     const outOfStockItems = supplierProducts.filter(p => qty(p) === 0);
     const stockValue = supplierProducts.reduce((sum, p) => sum + qty(p) * (p.purchasePrice || 0), 0);
-    const monthPrefix = new Date().toISOString().slice(0, 7);
+    const monthPrefix = riyadhDateString().slice(0, 7);
     const monthMoves = inventoryTransactions.filter(t => (t.date || '').startsWith(monthPrefix)).length;
 
     // Manual stock adjustment
@@ -57,11 +62,12 @@ export const InventoryModule: React.FC = () => {
     const [adjustNotes, setAdjustNotes] = useState('');
     const [adjustSaving, setAdjustSaving] = useState(false);
     const [adjustError, setAdjustError] = useState('');
-    const [reorderLevel, setReorderLevel] = useState<number>(LOW_STOCK_LIMIT);
+    const [reorderLevel, setReorderLevel] = useState<number>(0);
     const [reorderQuantity, setReorderQuantity] = useState<number>(0);
 
     const openAdjust = (product: SupplierProduct, type: 'in' | 'out') => {
-        setAdjustProduct(product); setAdjustType(type); setAdjustQuantity(0); setAdjustNotes(''); setAdjustError(''); setReorderLevel(product.reorderLevel ?? LOW_STOCK_LIMIT); setReorderQuantity(product.reorderQuantity ?? 0); setIsAdjusting(true);
+        if (!canAdjustStock) return;
+        setAdjustProduct(product); setAdjustType(type); setAdjustQuantity(0); setAdjustNotes(''); setAdjustError(''); setReorderLevel(reorderLevelOf(product) ?? 0); setReorderQuantity(product.reorderQuantity ?? 0); setIsAdjusting(true);
     };
     const closeAdjust = () => { if (!adjustSaving) { setIsAdjusting(false); setAdjustProduct(null); } };
 
@@ -69,7 +75,7 @@ export const InventoryModule: React.FC = () => {
         || (adjustType === 'out' && adjustQuantity > qty(adjustProduct));
 
     const handleAdjustStock = async () => {
-        if (!adjustProduct || adjustSaving) return;
+        if (!canAdjustStock || !adjustProduct || adjustSaving) return;
         if (adjustQuantity < 0) return setAdjustError('أدخل كمية صحيحة.');
         if (adjustType === 'out' && adjustQuantity > qty(adjustProduct)) {
             return setAdjustError(`لا يمكن صرف ${adjustQuantity} والرصيد الحالي ${qty(adjustProduct)} فقط.`);
@@ -78,7 +84,7 @@ export const InventoryModule: React.FC = () => {
             id: `INV-TRX-${Date.now()}`,
             productId: adjustProduct.id,
             productName: adjustProduct.name,
-            date: new Date().toISOString().split('T')[0],
+            date: riyadhDateString(),
             type: adjustType,
             quantity: adjustQuantity,
             referenceSource: 'manual',
@@ -100,15 +106,17 @@ export const InventoryModule: React.FC = () => {
         }
     };
 
-    const stockBadge = (p: SupplierProduct) => qty(p) === 0
-        ? <VoucherBadge tone="out">نافد</VoucherBadge>
-        : qty(p) <= reorderLevelOf(p)
-            ? <VoucherBadge tone="draft">تحت حد الطلب ({reorderLevelOf(p)})</VoucherBadge>
-            : <VoucherBadge tone="ok">متوفر</VoucherBadge>;
+    const stockBadge = (p: SupplierProduct) => inventoryStockState(p) === 'negative'
+        ? <VoucherBadge tone="out">رصيد سالب</VoucherBadge>
+        : inventoryStockState(p) === 'out'
+            ? <VoucherBadge tone="out">نافد</VoucherBadge>
+            : inventoryStockState(p) === 'low'
+                ? <VoucherBadge tone="draft">تحت حد الطلب ({reorderLevelOf(p)})</VoucherBadge>
+                : <VoucherBadge tone="ok">متوفر</VoucherBadge>;
 
     const stockTable = (rows: SupplierProduct[], withActions: boolean) => (
-        <div className="overflow-x-auto">
-            <table className="w-full min-w-[820px] border-collapse text-right print:min-w-0 print:table-fixed">
+        <div className="overflow-x-auto print:overflow-visible">
+            <table className="w-full min-w-[820px] border-collapse text-right print:min-w-0 print:table-fixed print:[&_th]:whitespace-normal print:[&_td]:whitespace-normal print:[&_td]:break-words">
                 <colgroup>{(withActions ? ['26%','16%','8%','12%','10%','13%','9%','6%'] : ['40%','13%','6%','12%','8%','13%','8%']).map((w, i) => <col key={i} style={{ width: w }} />)}</colgroup>
                 <thead>
                     <tr>
@@ -129,14 +137,14 @@ export const InventoryModule: React.FC = () => {
                             <td className={`${voucherTdClass} tabular-nums text-slate-500 print:whitespace-normal print:break-all`} dir="ltr">{product.partNumber || '—'}</td>
                             <td className={`${voucherTdClass} print:whitespace-normal`}>{product.unit || 'حبة'}</td>
                             <td className={`${voucherTdClass} tabular-nums print:whitespace-normal`} dir="ltr">{money(product.purchasePrice || 0)}</td>
-                            <td className={`${voucherTdClass} font-black tabular-nums ${qty(product) <= LOW_STOCK_LIMIT ? 'text-red-700' : 'text-[#065f5b]'}`} dir="ltr">{qty(product)}</td>
+                            <td className={`${voucherTdClass} font-black tabular-nums ${inventoryStockState(product) !== 'ok' ? 'text-red-700' : 'text-[#065f5b]'}`} dir="ltr">{qty(product)}</td>
                             <td className={`${voucherTdClass} font-black tabular-nums text-[#1b2b5b] print:whitespace-normal`} dir="ltr">{money(qty(product) * (product.purchasePrice || 0))}</td>
                             <td className={`${voucherTdClass} print:whitespace-normal`}>{stockBadge(product)}</td>
                             {withActions && (
                                 <td className={voucherTdClass}>
                                     <div className="flex gap-1">
-                                        <button title="إضافة رصيد (تسوية)" onClick={() => openAdjust(product, 'in')} className={`${voucherIconBtnClass} text-[#065f5b]`}><Plus size={15} /></button>
-                                        <button title="سحب رصيد (تسوية)" onClick={() => openAdjust(product, 'out')} disabled={qty(product) === 0} className={`${voucherIconBtnClass} text-red-700 disabled:cursor-not-allowed disabled:opacity-45`}><Minus size={15} /></button>
+                                        <button title="إضافة رصيد (تسوية)" disabled={!canAdjustStock} onClick={() => openAdjust(product, 'in')} className={`${voucherIconBtnClass} text-[#065f5b] disabled:opacity-40`}><Plus size={15} /></button>
+                                        <button title="سحب رصيد (تسوية)" onClick={() => openAdjust(product, 'out')} disabled={!canAdjustStock || qty(product) <= 0} className={`${voucherIconBtnClass} text-red-700 disabled:cursor-not-allowed disabled:opacity-45`}><Minus size={15} /></button>
                                     </div>
                                 </td>
                             )}
@@ -196,11 +204,11 @@ export const InventoryModule: React.FC = () => {
                             <b className="text-[17px] font-black">جيلكو للمصاعد</b>
                             <div className="text-[11px] font-bold text-[#b9c6e4]">JEELCO Elevators — جيلكو المالية | JEELCO Finance</div>
                         </div>
-                        <div className="text-left text-[11px] font-bold text-[#b9c6e4]">التاريخ<br /><b dir="ltr" className="text-[13px] text-white">{new Date().toISOString().slice(0, 10)}</b></div>
+                        <div className="text-left text-[11px] font-bold text-[#b9c6e4]">التاريخ<br /><b dir="ltr" className="text-[13px] text-white">{riyadhDateString()}</b></div>
                     </header>
                     <div className="mt-4 text-center"><h2 className="m-0 text-[22px] font-black text-[#1b2b5b]">تقرير المخزون</h2></div>
                     <p className="mb-3 text-center font-extrabold text-slate-600">
-                        الأصناف المعروضة: {filteredProducts.length} · منخفضة الرصيد (حتى {LOW_STOCK_LIMIT}): {lowStockItems.length} · نافدة: {outOfStockItems.length}
+                        الأصناف المعروضة: {filteredProducts.length} · تحت حد الطلب المضبوط: {lowStockItems.length} · نافدة: {outOfStockItems.length} · سالبة: {negativeStockItems.length} · بلا حد طلب: {noReorderLimitItems.length}
                     </p>
                     {stockTable(filteredProducts, false)}
                     <div className="jf-keep mt-9 grid grid-cols-3 gap-4 text-center font-extrabold text-slate-600">
@@ -230,12 +238,13 @@ export const InventoryModule: React.FC = () => {
                     <Printer size={15} /> طباعة / PDF
                 </button>
             </div>
-            <p className="m-0 font-bold text-slate-600">تتبع مستويات المخزون وصرف المواد وتنظيم المستودع. الرصيد المنخفض: من 1 إلى {LOW_STOCK_LIMIT}.</p>
+            {!canAdjustStock && <p role="status" className="m-0 rounded border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-900">صلاحيتك في المخزون للعرض فقط؛ التسوية تتطلب صلاحية إجراء.</p>}
+            <p className="m-0 font-bold text-slate-600">تتبع مستويات المخزون وصرف المواد وتنظيم المستودع. التنبيه عند النزول إلى حد الطلب المضبوط لكل صنف؛ الصنف بلا حد لا ينبّه.</p>
 
             <VoucherStats items={[
                 { label: 'إجمالي الأصناف', value: String(supplierProducts.length) },
                 { label: 'قيمة المخزون بسعر الشراء', value: money(stockValue), tone: 'teal' },
-                { label: `أصناف منخفضة (1–${LOW_STOCK_LIMIT})`, value: String(lowStockItems.length), tone: 'red' },
+                { label: 'أصناف تحت حد الطلب', value: String(lowStockItems.length), tone: 'red' },
                 { label: 'أصناف نافدة / حركات هذا الشهر', value: `${outOfStockItems.length} / ${monthMoves}` },
             ]} />
 
@@ -254,9 +263,10 @@ export const InventoryModule: React.FC = () => {
                             <label className={voucherLabelClass} htmlFor="inventory-stock-filter">حالة الرصيد</label>
                             <select id="inventory-stock-filter" title="تصفية بحالة الرصيد" value={stockFilter} onChange={e => setStockFilter(e.target.value as typeof stockFilter)} className={voucherInputClass}>
                                 <option value="all">الكل</option>
-                                <option value="ok">متوفر (أكثر من {LOW_STOCK_LIMIT})</option>
-                                <option value="low">منخفض (1–{LOW_STOCK_LIMIT})</option>
+                                <option value="ok">متوفر (فوق حد الطلب)</option>
+                                <option value="low">تحت حد الطلب المضبوط</option>
                                 <option value="out">نافد (0)</option>
+                                <option value="negative">رصيد سالب</option>
                             </select>
                         </div>
                     ) : (

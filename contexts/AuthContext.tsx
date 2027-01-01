@@ -4,13 +4,12 @@ import { supabase } from '../services/supabaseClient';
 import { loggerService } from '../services/loggerService';
 
 interface CloudIdentity { id: string; email: string; company_id?: string; role?: string; status?: string; full_name?: string; custom_permissions?: Permission[] | null; }
-interface AuthContextType { currentUser: User | null; users: User[]; login: (username: string, pass: string) => Promise<boolean>; logout: () => Promise<void>; addUser: (user: User, password?: string, employee?: string) => Promise<string>; updateUser: (user: User, password?: string) => Promise<void>; deleteUser: (id: string) => Promise<void>; isAdmin: boolean; hasPermission: (permission: Permission) => boolean; }
+interface AuthContextType { currentUser: User | null; authError: string | null; users: User[]; login: (username: string, pass: string) => Promise<boolean>; logout: () => Promise<void>; addUser: (user: User, password?: string, employee?: string) => Promise<string>; updateUser: (user: User, password?: string) => Promise<void>; deleteUser: (id: string) => Promise<void>; isAdmin: boolean; hasPermission: (permission: Permission) => boolean; }
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 const USERS_KEY = 'jilco_system_users';
 const withoutPassword = (user: User): User => { const { password: _password, ...safe } = user; return safe; };
-const roleOf = (role?: string): UserRole => ['admin', 'manager', 'sales', 'accountant', 'technician'].includes(role || '')
-  ? role as UserRole
-  : 'technician';
+const KNOWN_ROLES = ['admin', 'manager', 'sales', 'accountant', 'technician'];
+const roleOf = (role?: string): UserRole | null => KNOWN_ROLES.includes(role || '') ? role as UserRole : null;
 
 // This is the only client entry point for privileged user administration. The Edge Function
 // performs auth.admin operations server-side; passwords never enter localStorage or backups.
@@ -40,10 +39,14 @@ const invokeAdminUsers = async (action: string, payload: Record<string, unknown>
 export const AuthProvider: React.FC<{ children: ReactNode; cloudUser?: CloudIdentity | null }> = ({ children, cloudUser }) => {
   const [users, setUsers] = useState<User[]>([]);
   const [currentUser, setCurrentUser] = useState<User | null>(null);
+  const [authError, setAuthError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!cloudUser || cloudUser.status === 'inactive') { setCurrentUser(null); setUsers([]); localStorage.removeItem(USERS_KEY); localStorage.removeItem('jilco_current_session'); return; }
-    const sessionUser = withoutPassword({ id: cloudUser.id, username: cloudUser.email, name: cloudUser.full_name || cloudUser.email, customPermissions: cloudUser.custom_permissions ?? undefined, role: roleOf(cloudUser.role), status: 'active', lastLogin: new Date().toISOString() });
+    if (!cloudUser || cloudUser.status === 'inactive') { setCurrentUser(null); setUsers([]); setAuthError(null); localStorage.removeItem(USERS_KEY); localStorage.removeItem('jilco_current_session'); return; }
+    const role = roleOf(cloudUser.role);
+    if (!role) { setCurrentUser(null); setUsers([]); setAuthError('دور حسابك غير معروف في النظام. تواصل مع مدير النظام لتعيين دور صحيح لحسابك.'); localStorage.removeItem(USERS_KEY); localStorage.removeItem('jilco_current_session'); return; }
+    setAuthError(null);
+    const sessionUser = withoutPassword({ id: cloudUser.id, username: cloudUser.email, name: cloudUser.full_name || cloudUser.email, customPermissions: cloudUser.custom_permissions ?? undefined, role, status: 'active', lastLogin: new Date().toISOString() });
     setCurrentUser(sessionUser);
     setUsers(prev => prev.some(u => u.id === sessionUser.id) ? prev.map(u => u.id === sessionUser.id ? { ...u, ...sessionUser } : u) : [...prev, sessionUser]);
     localStorage.setItem('jilco_current_session', JSON.stringify(sessionUser));
@@ -58,7 +61,7 @@ export const AuthProvider: React.FC<{ children: ReactNode; cloudUser?: CloudIden
       const { data, error } = await supabase.from('app_users').select('id, email, full_name, role, status, custom_permissions, created_at');
       if (disposed || version !== request || error || !data) return;
       setUsers(data.filter((row: any) => ['admin','manager','sales','accountant','technician'].includes(row.role))
-        .map((row: any) => withoutPassword({ id: row.id, username: row.email || row.id, name: row.full_name || row.email || 'مستخدم', role: roleOf(row.role), status: row.status, customPermissions: row.custom_permissions ?? undefined })));
+        .map((row: any) => withoutPassword({ id: row.id, username: row.email || row.id, name: row.full_name || row.email || 'مستخدم', role: roleOf(row.role)!, status: row.status, customPermissions: row.custom_permissions ?? undefined })));
     };
     void refresh();
     const timer = window.setInterval(() => void refresh(), 30000);
@@ -84,7 +87,7 @@ export const AuthProvider: React.FC<{ children: ReactNode; cloudUser?: CloudIden
         return false;
       }
       matched = { id: profile.id, username: profile.email || email, name: profile.full_name || email,
-        role: roleOf(profile.role), status: 'active', customPermissions: profile.custom_permissions ?? undefined };
+        role: roleOf(profile.role)!, status: 'active', customPermissions: profile.custom_permissions ?? undefined };
     }
     const sessionUser = withoutPassword({ ...matched, lastLogin: new Date().toISOString() }); setCurrentUser(sessionUser); localStorage.setItem('jilco_current_session', JSON.stringify(sessionUser));
     loggerService.addLog(sessionUser, 'تسجيل دخول', 'تم تسجيل الدخول بنجاح للنظام', 'الأمان'); return true;
@@ -112,6 +115,6 @@ export const AuthProvider: React.FC<{ children: ReactNode; cloudUser?: CloudIden
   };
   const deleteUser = async (id: string) => { const target = users.find(u => u.id === id); await invokeAdminUsers('delete', { user_id: id }); setUsers(prev => prev.filter(u => u.id !== id)); if (currentUser) loggerService.addLog(currentUser, 'حذف مستخدم', `تم حذف المستخدم: ${target?.name || id}`, 'المستخدمين'); };
   const hasPermission = (permission: Permission) => { if (!currentUser || currentUser.status !== 'active') return false; if (currentUser.role === 'admin') return true; if (Array.isArray(currentUser.customPermissions)) return currentUser.customPermissions.includes(permission); return (ROLE_PERMISSIONS[currentUser.role] || []).includes(permission); };
-  return <AuthContext.Provider value={{ currentUser, users, login, logout, addUser, updateUser, deleteUser, isAdmin: currentUser?.role === 'admin', hasPermission }}>{children}</AuthContext.Provider>;
+  return <AuthContext.Provider value={{ currentUser, authError, users, login, logout, addUser, updateUser, deleteUser, isAdmin: currentUser?.role === 'admin', hasPermission }}>{children}</AuthContext.Provider>;
 };
 export const useAuth = () => { const context = useContext(AuthContext); if (!context) throw new Error('useAuth must be used within an AuthProvider'); return context; };

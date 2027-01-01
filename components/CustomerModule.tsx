@@ -113,12 +113,17 @@ function quoteTotal(quote: any) {
   return subtotal * (1 + (Number(quote?.details?.taxRate) || 0) / 100);
 }
 
+// Business dates follow Asia/Riyadh regardless of the device timezone.
+const riyadhToday = () => new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Asia/Riyadh', year: 'numeric', month: '2-digit', day: '2-digit',
+}).format(new Date());
+
 function blankCustomer(): Customer {
   return {
     id: `C-${crypto.randomUUID()}`, fullName: '', phone: '', email: '', address: '',
     type: 'individual', status: 'new', companyName: '', vatNumber: '', nationalId: '',
     nationalAddressShort: '', primaryContactName: '', contacts: [],
-    createdAt: new Date().toISOString().split('T')[0], lastContactDate: '', notes: [],
+    createdAt: riyadhToday(), lastContactDate: '', notes: [],
     followUpOwner: '', followUpDate: '',
   };
 }
@@ -131,9 +136,9 @@ function withDefaults(customer: Customer): Customer {
 }
 
 export const CustomerModule: React.FC<{ statementOnly?: boolean }> = ({ statementOnly = false }) => {
-  const { customers, quotes, invoices: allInvoices, receipts: allReceipts, taxNotes: allTaxNotes, saveSalesRecord, deleteSalesRecord } = useSales();
+  const { customers: rawCustomers, quotes, invoices: allInvoices, receipts: allReceipts, taxNotes: allTaxNotes, saveSalesRecord, deleteSalesRecord } = useSales();
   const { contracts: maintenanceContracts, tickets, assets } = useMaintenance();
-  const { contracts: projectContracts, claims, warranties } = useProject();
+  const { contracts: projectContracts, claims, warranties, projects } = useProject();
   const { currentUser } = useAuth();
 
   const [viewMode, setViewMode] = useState<ViewMode>('list');
@@ -145,6 +150,33 @@ export const CustomerModule: React.FC<{ statementOnly?: boolean }> = ({ statemen
   const [typeFilter, setTypeFilter] = useState<Customer['type'] | 'all'>('all');
   const [balanceFilter, setBalanceFilter] = useState<'all' | 'due' | 'settled' | 'credit'>('all');
   const [config, setConfig] = useState<CompanyConfig | null>(null);
+  // Realtime customer payloads drop contacts/company fields (they ride in
+  // notes.__customerMeta and dedicated columns). Merge them back from the
+  // payload meta and from the last complete copy instead of losing them
+  // until the next reload.
+  const completeCustomers = useRef(new Map<string, Customer>());
+  const customers = useMemo(() => (rawCustomers as Customer[]).map(raw => {
+    const meta: any = ((Array.isArray(raw.notes) ? raw.notes : []) as any[])
+      .find((n: any) => n?.__customerMeta)?.__customerMeta || {};
+    const cached = completeCustomers.current.get(raw.id);
+    const merged: Customer = {
+      ...raw,
+      companyName: raw.companyName || meta.companyName || cached?.companyName || '',
+      nationalAddressShort: raw.nationalAddressShort || meta.nationalAddressShort
+        || cached?.nationalAddressShort || '',
+      primaryContactName: raw.primaryContactName || meta.primaryContactName
+        || cached?.primaryContactName || '',
+      contacts: (Array.isArray(raw.contacts) && raw.contacts.length)
+        ? raw.contacts
+        : (Array.isArray(meta.contacts) && meta.contacts.length)
+          ? meta.contacts
+          : (cached?.contacts || []),
+      notes: (Array.isArray(raw.notes) ? raw.notes : []).filter((n: any) => !n?.__customerMeta),
+    };
+    completeCustomers.current.set(raw.id, merged);
+    return merged;
+  }), [rawCustomers]);
+
   const [formData, setFormData] = useState<Customer>(blankCustomer);
   const [formSnapshot, setFormSnapshot] = useState('');
   const [formSaved, setFormSaved] = useState(false);
@@ -168,7 +200,22 @@ export const CustomerModule: React.FC<{ statementOnly?: boolean }> = ({ statemen
     customerSaving.current = true;
     setSaving(true);
     try {
-      const saved = await saveSalesRecord('jilco_customers', customer.id, customer, previous || undefined);
+      // The stored notes end with a __customerMeta envelope; reconstruct it
+      // from the previous customer so the concurrency guard can match after
+      // a reload (the UI notes alone never matched the database copy).
+      const previousGuard = previous ? {
+        status: previous.status,
+        notes: [
+          ...(Array.isArray(previous.notes) ? previous.notes.filter((n: any) => !n?.__customerMeta) : []),
+          { __customerMeta: {
+            companyName: previous.companyName || '',
+            nationalAddressShort: previous.nationalAddressShort || '',
+            primaryContactName: previous.primaryContactName || '',
+            contacts: Array.isArray(previous.contacts) ? previous.contacts : [],
+          } },
+        ],
+      } : undefined;
+      const saved = await saveSalesRecord('jilco_customers', customer.id, customer, previousGuard);
       if (!saved) alert('تعذر تأكيد الحفظ. تحقق من الاتصال والتحديثات الأخيرة على ملف العميل ثم أعد المحاولة.');
       return saved;
     } finally {
@@ -199,15 +246,19 @@ export const CustomerModule: React.FC<{ statementOnly?: boolean }> = ({ statemen
         });
         return rows;
       });
+    const cancelledInvoiceNumbers = new Set(allInvoices
+      .filter((i: InvoiceData) => i.status === 'cancelled').map((i: InvoiceData) => i.number));
     const receiptTransactions = allReceipts
-      .filter((r: ReceiptData) => belongsToCustomer(r, customer, customers, 'receivedFrom'))
+      .filter((r: ReceiptData) => belongsToCustomer(r, customer, customers, 'receivedFrom')
+        && !(r.invoiceId && cancelledInvoiceNumbers.has(r.invoiceId)))
       .map((r: ReceiptData) => ({
         date: r.date, type: 'receipt' as const, number: r.number,
         description: `${r.invoiceId ? `دفعة على الفاتورة ${r.invoiceId}` : (r.forReason || 'دفعة غير مخصصة')} — ${r.paymentMethod === 'cash' ? 'نقدًا' : r.paymentMethod === 'check' ? 'شيك' : 'تحويل بنكي'}`,
         debit: 0, credit: Number(r.amount) || 0,
       }));
     const taxNoteTransactions = (allTaxNotes as TaxNoteData[])
-      .filter(note => note.status === 'issued' && belongsToCustomer(note, customer, customers, 'customerName'))
+      .filter(note => note.status === 'issued' && belongsToCustomer(note, customer, customers, 'customerName')
+        && !cancelledInvoiceNumbers.has(note.originalInvoiceNumber))
       .map(note => ({
         date: note.date, type: 'tax-note' as const, number: note.number || note.id,
         description: `${note.kind === 'credit' ? 'إشعار دائن ضريبي' : 'إشعار مدين ضريبي'} على الفاتورة ${note.originalInvoiceNumber} — ${note.reason}`,
@@ -259,6 +310,10 @@ export const CustomerModule: React.FC<{ statementOnly?: boolean }> = ({ statemen
       ['بلاغ صيانة', tickets.filter(t => t.customerId === customer.id).length],
       ['مصعد مسجل', assets.filter(a => a.customerId === customer.id).length],
       ['مطالبة مالية', claims.filter((c: any) => c.customerId === customer.id).length],
+      ['مشروع', (projects || []).filter((record: any) => {
+        const project = record?.data && typeof record.data === 'object' ? record.data : record;
+        return project?.customerId === customer.id;
+      }).length],
       ['عقد مشروع', projectContracts.filter((c: any) => c.customerId === customer.id
         || (uniqueName && c.secondPartyName?.trim() === customer.fullName.trim())).length],
       ['شهادة ضمان', warranties.filter((w: any) => uniqueName && w.customerName?.trim() === customer.fullName.trim()).length],
@@ -266,7 +321,7 @@ export const CustomerModule: React.FC<{ statementOnly?: boolean }> = ({ statemen
     return counts.filter(([, count]) => count > 0);
   };
 
-  const today = new Date().toLocaleDateString('sv-SE');
+  const today = riyadhToday();
   const dueFollowUps = (customers as Customer[]).filter(c => c.followUpDate && c.followUpDate <= today);
   const dueCustomers = (customers as Customer[]).filter(c => (balances.get(c.id) || 0) > 0.005);
   const totalDue = dueCustomers.reduce((s, c) => s + (balances.get(c.id) || 0), 0);
@@ -300,6 +355,19 @@ export const CustomerModule: React.FC<{ statementOnly?: boolean }> = ({ statemen
     setViewMode('profile');
   };
   const formDirty = JSON.stringify(formData) !== formSnapshot;
+
+  // Ctrl+P must not print an unsaved customer form/statement draft.
+  useEffect(() => {
+    const blockDraftPrint = (event: KeyboardEvent) => {
+      if (viewMode === 'form' && formDirty
+        && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'p') {
+        event.preventDefault();
+        alert('احفظ العميل أولًا؛ لا تُطبع المسودة.');
+      }
+    };
+    window.addEventListener('keydown', blockDraftPrint);
+    return () => window.removeEventListener('keydown', blockDraftPrint);
+  });
 
   const handleSaveCustomer = async () => {
     if (!formData.fullName.trim() || !formData.phone.trim()) return alert('الاسم ورقم الجوال حقول إلزامية');
@@ -760,10 +828,10 @@ export const CustomerModule: React.FC<{ statementOnly?: boolean }> = ({ statemen
                   <td className={voucherTdClass} dir="ltr">{customer.lastContactDate || '—'}</td>
                   <td className={voucherTdClass}>
                     <div className="flex gap-1.5">
-                      <button title="فتح ملف العميل" onClick={() => openProfile(customer)} className={voucherIconBtnClass}><Eye size={15} /></button>
-                      <button title="كشف الحساب" onClick={() => openProfile(customer, 'statement')} className={voucherIconBtnClass}><FileText size={15} /></button>
-                      <button title="تعديل" onClick={() => openForm(customer)} className={voucherIconBtnClass}><Edit size={15} /></button>
-                      <button title="حذف" onClick={() => handleDeleteCustomer(customer)} className={`${voucherIconBtnClass} text-red-600`}><Trash2 size={15} /></button>
+                      <button title="فتح ملف العميل" aria-label={`فتح ملف ${customer.fullName}`} onClick={() => openProfile(customer)} className={voucherIconBtnClass}><Eye size={15} /></button>
+                      <button title="كشف الحساب" aria-label={`كشف حساب ${customer.fullName}`} onClick={() => openProfile(customer, 'statement')} className={voucherIconBtnClass}><FileText size={15} /></button>
+                      <button title="تعديل" aria-label={`تعديل ${customer.fullName}`} onClick={() => openForm(customer)} className={voucherIconBtnClass}><Edit size={15} /></button>
+                      <button title="حذف" aria-label={`حذف ${customer.fullName}`} onClick={() => handleDeleteCustomer(customer)} className={`${voucherIconBtnClass} text-red-600`}><Trash2 size={15} /></button>
                     </div>
                   </td>
                 </tr>
@@ -849,7 +917,7 @@ export const CustomerModule: React.FC<{ statementOnly?: boolean }> = ({ statemen
                 <input title="دور جهة الاتصال" placeholder="الدور: مدير مشروع، محاسب…" value={contact.role || ''} onChange={e => setContact(index, { role: e.target.value })} className={voucherInputClass} />
                 <input title="جوال جهة الاتصال" placeholder="الجوال" dir="ltr" value={contact.phone || ''} onChange={e => setContact(index, { phone: e.target.value })} className={`${voucherInputClass} text-right`} />
                 <input title="بريد جهة الاتصال" placeholder="البريد" type="email" dir="ltr" value={contact.email || ''} onChange={e => setContact(index, { email: e.target.value })} className={`${voucherInputClass} text-right`} />
-                <button title="حذف جهة الاتصال" onClick={() => set({ contacts: contacts.filter((_, i) => i !== index) })} className={`${voucherIconBtnClass} self-center text-red-600`}><Trash2 size={15} /></button>
+                <button title="حذف جهة الاتصال" aria-label="حذف جهة الاتصال" onClick={() => set({ contacts: contacts.filter((_, i) => i !== index) })} className={`${voucherIconBtnClass} self-center text-red-600`}><Trash2 size={15} /></button>
               </div>
             ))}
             {contacts.length === 0 && <p className="text-xs font-bold text-slate-400">لا جهات اتصال إضافية. الجوال والبريد الرئيسيان أعلاه هما الأساس.</p>}
@@ -928,11 +996,13 @@ export const CustomerModule: React.FC<{ statementOnly?: boolean }> = ({ statemen
           </tr></thead>
           <tbody>
             {rows.map(invoice => {
-              const adjusted = adjustedInvoiceAmounts(invoice, allTaxNotes);
+              // paidAmount already includes the historical opening amount.
+              const adjusted = adjustedInvoiceAmounts({ ...invoice, openingPaidAmount: 0 }, allTaxNotes);
               const total = adjusted.grandTotal;
               const paid = invoicePaid(invoice);
-              const remaining = adjusted.remaining;
-              const status = INVOICE_STATUS[derivedInvoiceStatus(invoice, allTaxNotes)] || INVOICE_STATUS.pending;
+              const remaining = Math.round((total - paid) * 100) / 100;
+              const status = INVOICE_STATUS[derivedInvoiceStatus(
+                { ...invoice, openingPaidAmount: 0 }, allTaxNotes, today)] || INVOICE_STATUS.pending;
               return (
                 <tr key={invoice.number} className="hover:bg-slate-50">
                   <td className={`${voucherTdClass} font-extrabold text-[#1b2b5b]`} dir="ltr">{invoice.number}</td>
@@ -1040,8 +1110,8 @@ export const CustomerModule: React.FC<{ statementOnly?: boolean }> = ({ statemen
                 {contact.email && <div dir="ltr" className="break-all text-right text-xs font-bold text-slate-500">{contact.email}</div>}
               </div>
               <div className="flex gap-1.5">
-                {contact.phone && <a title="اتصال" href={`tel:${contact.phone}`} className={voucherIconBtnClass}><Phone size={15} /></a>}
-                {contact.email && <a title="بريد" href={`mailto:${contact.email}`} className={voucherIconBtnClass}><Mail size={15} /></a>}
+                {contact.phone && <a title="اتصال" aria-label={`اتصال ${contact.name}`} href={`tel:${contact.phone}`} className={voucherIconBtnClass}><Phone size={15} /></a>}
+                {contact.email && <a title="بريد" aria-label={`بريد ${contact.name}`} href={`mailto:${contact.email}`} className={voucherIconBtnClass}><Mail size={15} /></a>}
               </div>
             </div>
           ))}

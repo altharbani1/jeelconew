@@ -100,7 +100,7 @@ export const ShareButton: React.FC<ShareButtonProps> = ({
     const autoMessage = `السلام عليكم ${recipientName || 'عميلنا الكريم'}، مرفق لكم ${label} رقم ${number} من جيلكو للمصاعد. شكرًا لتعاملكم معنا.`;
 
     useEffect(() => { setMessage(autoMessage); }, [autoMessage]);
-    useEffect(() => { setPhone(defaultPhone); }, [defaultPhone]);
+    useEffect(() => { setPhone(defaultPhone); setConfirming(false); }, [defaultPhone]);
 
     useEffect(() => {
         if (!isOpen || typeof navigator.share !== 'function' || typeof navigator.canShare !== 'function') return;
@@ -175,6 +175,7 @@ export const ShareButton: React.FC<ShareButtonProps> = ({
                 headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
                 body: JSON.stringify({
                     phone: normalizeWhatsAppPhone(phone),
+                    documentType,
                     customerName: recipientName || '',
                     documentLabel: documentLabel || label,
                     documentNumber: number,
@@ -302,7 +303,12 @@ export const ShareButton: React.FC<ShareButtonProps> = ({
                                 title={copy("رقم واتساب مع كود الدولة", "WhatsApp number with country code")}
                                 placeholder="966501234567"
                                 value={phone}
-                                onChange={e => setPhone(e.target.value)}
+                                onChange={e => {
+                                    setPhone(e.target.value
+                                        .replace(/[٠-٩]/g, d => String(d.charCodeAt(0) - 0x660))
+                                        .replace(/[۰-۹]/g, d => String(d.charCodeAt(0) - 0x6f0)));
+                                    setConfirming(false);
+                                }}
                                 className="w-full p-2.5 border border-gray-300 rounded-xl text-sm text-gray-900 bg-white font-mono font-bold outline-none focus:border-[#25D366] focus:ring-2 focus:ring-[#25D366] text-left placeholder-gray-400"
                                 dir="ltr"
                             />

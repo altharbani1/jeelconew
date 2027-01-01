@@ -80,14 +80,48 @@ const normalizeReceiptRecord = (recordId: string, record: any) => {
 
 async function saveReceiptWithInvoiceRecalculation(recordId: string, record: any) {
   try {
+    const normalized = normalizeReceiptRecord(recordId, record);
+    const bankAccountId = record?.bankAccountId || record?.data?.bankAccountId || null;
+    // Payment method must fit the linked account: cash into a cash box,
+    // transfer/check/card into a bank account. Checked before saving so a
+    // mismatch never leaves a saved-but-unlinked receipt behind.
+    if (bankAccountId) {
+      const { data: accountRows, error: accountError } = await supabase
+        .from('jilco_realtime_data').select('data')
+        .eq('collection', 'jilco_bank_accounts').eq('record_id', bankAccountId).limit(1);
+      if (!accountError) {
+        const account = accountRows?.[0]?.data;
+        if (!account) throw new Error('حساب الإيداع غير موجود. اختر حسابًا آخر.');
+        const method = normalized.payment_method;
+        const accountType = account.type || 'bank';
+        if ((method === 'cash' && accountType !== 'cash')
+          || (method !== 'cash' && accountType === 'cash')) {
+          throw new Error(method === 'cash'
+            ? 'سند نقدي يجب ربطه بصندوق نقدي لا بحساب بنكي.'
+            : 'طريقة الدفع غير النقدية يجب ربطها بحساب بنكي لا بصندوق نقدي.');
+        }
+      }
+    }
+    // Atomic path: receipt save + invoice recalculation + bank link in one
+    // database transaction (migration 20270102110000). Until that migration
+    // is applied the RPC is missing and we fall back to the two-step save.
+    const atomic = await supabase.rpc('save_receipt_with_bank_account', {
+      p_receipt: normalized,
+      p_bank_account_id: bankAccountId
+    });
+    if (!atomic.error) {
+      return { success: true, invoices: Array.isArray(atomic.data) ? atomic.data : [] };
+    }
+    const missingRpc = atomic.error.code === 'PGRST202' || atomic.error.code === '42883'
+      || /save_receipt_with_bank_account/.test(atomic.error.message || '');
+    if (!missingRpc) throw atomic.error;
     const { data, error } = await supabase.rpc('save_receipt_with_invoice_recalculation', {
-      p_receipt: normalizeReceiptRecord(recordId, record)
+      p_receipt: normalized
     });
     if (error) throw error;
-    const bankAccountId = record?.bankAccountId || record?.data?.bankAccountId || null;
     const { error: linkError } = await supabase.from('receipts')
       .update({ bank_account_id: bankAccountId })
-      .eq('legacy_id', normalizeReceiptRecord(recordId, record).legacy_id);
+      .eq('legacy_id', normalized.legacy_id);
     if (linkError) throw linkError;
     return { success: true, invoices: Array.isArray(data) ? data : [] };
   } catch (error) {
@@ -479,11 +513,13 @@ export const cloudService = {
             if (payload.eventType === 'DELETE' && payload.old) {
                 onUpdate({ eventType: 'DELETE', old: { record_id: payload.old.legacy_id || payload.old.id } });
             } else if (payload.new && payload.new.legacy_id) {
-                const quoteAll = await cloudService.loadCollection('jilco_quotes_archive', payload.new.legacy_id);
-                const fullQuoteData = quoteAll?.find((q:any) => q.record_id === payload.new.legacy_id);
-                if (fullQuoteData) {
-                    onUpdate({ eventType: payload.eventType, new: fullQuoteData });
-                }
+                try {
+                    const quoteAll = await cloudService.loadCollection('jilco_quotes_archive', payload.new.legacy_id);
+                    const fullQuoteData = quoteAll?.find((q:any) => q.record_id === payload.new.legacy_id);
+                    if (fullQuoteData) {
+                        onUpdate({ eventType: payload.eventType, new: fullQuoteData });
+                    }
+                } catch { /* keep current state; load failure is not an empty archive */ }
             }
         }).subscribe();
       return () => { supabase.removeChannel(channel); };
@@ -501,9 +537,11 @@ export const cloudService = {
                 if (payload.eventType === 'DELETE' && payload.old) {
                     onUpdate({ eventType: 'DELETE', old: { record_id: payload.old.legacy_id || payload.old.id } });
                 } else if (payload.new && payload.new.legacy_id) {
-                    const allData = await cloudService.loadCollection(collection);
-                    const record = allData?.find((q:any) => q.record_id === payload.new.legacy_id);
-                    if (record) onUpdate({ eventType: payload.eventType, new: record });
+                    try {
+                        const allData = await cloudService.loadCollection(collection);
+                        const record = allData?.find((q:any) => q.record_id === payload.new.legacy_id);
+                        if (record) onUpdate({ eventType: payload.eventType, new: record });
+                    } catch { /* keep current state on reload failure */ }
                 }
             }).subscribe();
         return () => { supabase.removeChannel(channel); };
@@ -598,7 +636,9 @@ export const cloudService = {
                      convertedContractNumber: row.converted_contract_number || meta.convertedContractNumber,
                      customerVatNumber: row.customer_vat_number || meta.customerVatNumber,
                      customerPhone: row.customer_phone || meta.customerPhone,
-                     sentAt: meta.sentAt, acceptedAt: meta.acceptedAt, rejectedAt: meta.rejectedAt
+                     sentAt: meta.sentAt, acceptedAt: meta.acceptedAt, rejectedAt: meta.rejectedAt,
+                     discountApproved: meta.discountApproved === true,
+                     discountApprovedAt: meta.discountApprovedAt, discountApprovedBy: meta.discountApprovedBy
                  },
                  items: (row.quote_items || []).map((item: any) => {
                      const quantity = Number(item.quantity) || 0;
@@ -754,11 +794,11 @@ export const cloudService = {
       return data || [];
     } catch (e) {
       console.error(`Failed to load collection ${collection}:`, e);
-      // The quote cache may be retained offline only when the fetch itself
-      // failed. Returning [] here would make a network/RLS error look like an
-      // authoritative empty archive and could hide a genuine sync problem.
-      if (collection === 'jilco_quotes_archive' || collection.startsWith('jilco_maintenance_')) throw e;
-      return [];
+      // A network/RLS failure must surface as an error for every
+      // collection. Returning [] made it look like an authoritative empty
+      // archive: lists and caches were wiped, sync claimed "synced", and
+      // document numbers could be derived from zero.
+      throw e;
     }
   },
 
@@ -866,7 +906,9 @@ export const cloudService = {
                 convertedInvoiceNumber: d.convertedInvoiceNumber,
                 convertedContractNumber: d.convertedContractNumber,
                 customerVatNumber: d.customerVatNumber, customerPhone: d.customerPhone,
-                sentAt: d.sentAt, acceptedAt: d.acceptedAt, rejectedAt: d.rejectedAt
+                sentAt: d.sentAt, acceptedAt: d.acceptedAt, rejectedAt: d.rejectedAt,
+                discountApproved: d.discountApproved === true,
+                discountApprovedAt: d.discountApprovedAt, discountApprovedBy: d.discountApprovedBy
               }
             },
             customer_legacy_id: d.customerId || null,

@@ -18,6 +18,7 @@ import { useProject } from '../contexts/ProjectContext.tsx';
 import { useLanguage } from '../contexts/LanguageContext';
 import { useData } from '../contexts/DataContext.tsx';
 import { useSupabaseAuth } from '../contexts/SupabaseAuthContext';
+import { supabase } from '../services/supabaseClient';
 import { invoiceDraftKey, readInvoiceDraft, writeInvoiceDraft } from '../lib/invoiceDrafts.mjs';
 import {
   amountInArabicWords, calculateInvoiceAmounts, calculateInvoiceLine,
@@ -30,16 +31,15 @@ import {
 } from '../lib/taxNotes.mjs';
 import qrcode from 'qrcode-generator';
 
-const localDateString = (date = new Date()) => {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, '0');
-  const day = String(date.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
-};
+// Business dates follow Asia/Riyadh regardless of the device timezone, so
+// 00:00-03:00 in Riyadh never dates a document with yesterday (UTC).
+const localDateString = (date = new Date()) => new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Asia/Riyadh', year: 'numeric', month: '2-digit', day: '2-digit',
+}).format(date);
 const dateAfterDays = (days: number) => {
-  const date = new Date();
-  date.setDate(date.getDate() + days);
-  return localDateString(date);
+  const date = new Date(`${localDateString()}T12:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
 };
 const emptyItem = (): QuoteItem => ({
   id: `item-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
@@ -98,7 +98,7 @@ export const InvoiceModule: React.FC = () => {
   const editorPanel = useRef<HTMLDivElement>(null);
   const { currentUser } = useAuth();
   const {
-    invoices, customers, quotes: savedQuotes, taxNotes,
+    invoices, customers, quotes: savedQuotes, taxNotes, setInvoices,
     saveSalesRecord, deleteSalesRecord, voidInvoiceRecord, reserveInvoiceNumber,
   } = useSales();
   const { contracts, tickets } = useMaintenance();
@@ -146,7 +146,7 @@ export const InvoiceModule: React.FC = () => {
       };
     }
     return {
-      number: `INV-${new Date().getFullYear()}-001`,
+      number: `INV-${localDateString().slice(0, 4)}-001`,
       date: localDateString(),
       supplyDate: localDateString(),
       dueDate: dateAfterDays(15),
@@ -168,8 +168,60 @@ export const InvoiceModule: React.FC = () => {
   const currentInvoice = (archivedInvoice && invoices.find((invoice: InvoiceData) => invoice.number === archivedInvoice.number))
     || archivedInvoice || draftInvoice;
   const today = localDateString();
-  const statusOf = (invoice: InvoiceData) => derivedInvoiceStatus(invoice, allTaxNotes, today);
-  const adjustedOf = (invoice: InvoiceData) => adjustedInvoiceAmounts(invoice, allTaxNotes);
+  // The database paid_amount already includes opening_paid_amount, so the
+  // historical part must not be added a second time here.
+  const adjustedOf = (invoice: InvoiceData, notes: TaxNoteData[] = allTaxNotes) =>
+    adjustedInvoiceAmounts({ ...invoice, openingPaidAmount: 0 }, notes);
+  const statusOf = (invoice: InvoiceData) =>
+    derivedInvoiceStatus({ ...invoice, openingPaidAmount: 0 }, allTaxNotes, today);
+
+  // Document fields (type/supply date/PO/notes/address/phone/QR) live in
+  // invoice columns; merge them back after a cloud reload dropped them.
+  const mergedFieldNumbers = useRef('');
+  useEffect(() => {
+    const missing = invoices.filter((invoice: InvoiceData) => !invoice.type)
+      .map((invoice: InvoiceData) => invoice.number).join('|');
+    if (!missing || missing === mergedFieldNumbers.current) return;
+    mergedFieldNumbers.current = missing;
+    let cancelled = false;
+    void supabase.from('invoices')
+      .select('legacy_id,number,invoice_type,supply_date,po_ref,notes,customer_address,customer_phone,issued_at,qr_text')
+      .then(({ data, error }) => {
+        if (cancelled || error || !data?.length) return;
+        const byNumber = new Map(data.map((row: any) => [row.number, row]));
+        setInvoices((prev: InvoiceData[]) => prev.map(invoice => {
+          const row: any = byNumber.get(invoice.number);
+          if (!row) return invoice;
+          return {
+            ...invoice,
+            type: row.invoice_type || invoice.type || 'standard',
+            supplyDate: row.supply_date || invoice.supplyDate,
+            poRef: row.po_ref || invoice.poRef || '',
+            notes: row.notes ?? invoice.notes ?? '',
+            customerAddress: row.customer_address || invoice.customerAddress || '',
+            customerPhone: row.customer_phone || invoice.customerPhone || '',
+            issuedAt: row.issued_at || invoice.issuedAt,
+            qrText: row.qr_text || invoice.qrText,
+          };
+        }));
+      });
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [invoices]);
+
+  // Ctrl+P must not print an unissued draft preview.
+  useEffect(() => {
+    const blockDraftPrint = (event: KeyboardEvent) => {
+      const draftOpen = viewMode === 'editor'
+        || (viewMode === 'note-editor' && currentNote?.status !== 'issued');
+      if (draftOpen && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'p') {
+        event.preventDefault();
+        alert(copy('أصدر المستند أولًا؛ لا تُطبع المسودة.', 'Issue the document first; drafts do not print.'));
+      }
+    };
+    window.addEventListener('keydown', blockDraftPrint);
+    return () => window.removeEventListener('keydown', blockDraftPrint);
+  });
 
   const showEditorError = (field: string, message: string) => {
     setEditorError({ field, message });
@@ -211,7 +263,7 @@ export const InvoiceModule: React.FC = () => {
     creatingInvoiceRef.current = true;
     setCreatingInvoice(true);
     try {
-      const number = await reserveInvoiceNumber(new Date().getFullYear());
+      const number = await reserveInvoiceNumber(Number(localDateString().slice(0, 4)));
       setCurrentInvoice({
         number,
         date: localDateString(),
@@ -225,11 +277,11 @@ export const InvoiceModule: React.FC = () => {
         items: source?.items?.length ? source.items.map(item => ({ ...item })) : [emptyItem()],
         status: 'pending',
         discountAmount: source?.discountAmount || 0,
-        isTaxInclusive: source?.isTaxInclusive ?? true,
+        isTaxInclusive: source?.isTaxInclusive ?? false,
         type: source?.type || 'standard',
         poRef: source?.poRef || '',
         quoteRef: source?.quoteRef || '',
-        quoteId: source?.quoteId,
+        quoteId: source?.status === 'cancelled' ? undefined : source?.quoteId,
         projectId: source?.projectId,
         projectName: source?.projectName || '',
         notes: source?.notes || '',
@@ -253,6 +305,17 @@ export const InvoiceModule: React.FC = () => {
       return showEditorError('save', copy('هذا الرقم يعود لفاتورة محفوظة. ابدأ فاتورة جديدة للتصحيح.', 'This number belongs to a saved invoice. Start a new invoice to make a correction.'));
     }
     if (!currentInvoice.customerName) return showEditorError('customer', copy('يرجى اختيار العميل', 'Select a customer.'));
+    if (!currentInvoice.customerId || !customers.some((c: any) => c.id === currentInvoice.customerId)) {
+      return showEditorError('customer', copy('اختر عميلًا مسجلًا قبل الإصدار.', 'Select a registered customer before issuing.'));
+    }
+    if ((currentInvoice.type || 'standard') === 'standard'
+      && !String(currentInvoice.customerVatNumber || '').trim()) {
+      return showEditorError('customer', copy('الفاتورة الضريبية للمنشآت تتطلب الرقم الضريبي للعميل.', 'A standard tax invoice requires the customer VAT number.'));
+    }
+    if (currentInvoice.quoteId && invoices.some((invoice: InvoiceData) =>
+      invoice.quoteId === currentInvoice.quoteId && invoice.number !== currentInvoice.number)) {
+      return showEditorError('save', copy('هذا العرض حُوّل مسبقًا إلى فاتورة؛ لا تُصدر فاتورة ثانية منه.', 'This quote was already invoiced; do not issue a second invoice from it.'));
+    }
     const enteredItems = (currentInvoice.items || []).filter(item => item.description.trim() || Number(item.unitPrice) > 0 || Number(item.discount) > 0);
     if (!enteredItems.length) return showEditorError('description', copy('يرجى إضافة بند واحد على الأقل', 'Add at least one item.'));
     if (enteredItems.some(item => !item.description.trim())) return showEditorError('description', copy('اكتب وصف كل بند قبل إصدار الفاتورة.', 'Enter a description for every item.'));
@@ -294,7 +357,39 @@ export const InvoiceModule: React.FC = () => {
           taxAmount: amounts.taxAmount,
         }),
       };
-      const saved = await saveSalesRecord('jilco_invoices_archive', currentInvoice.number, invoiceToSave);
+      if (amounts.grandTotal <= 0.005) {
+        return showEditorError('save', copy('لا يمكن إصدار فاتورة بإجمالي صفر.', 'An invoice with a zero total cannot be issued.'));
+      }
+      // One atomic RPC writes the invoice with its quote/project links and
+      // document fields; no follow-up update for the issued guard to reject.
+      const { data: savedRow, error: saveError } = await supabase.rpc('save_invoice_record', {
+        p_invoice: {
+          legacy_id: currentInvoice.number,
+          number: currentInvoice.number,
+          date: invoiceToSave.date,
+          due_date: invoiceToSave.dueDate,
+          customer_name: invoiceToSave.customerName,
+          customer_vat_number: invoiceToSave.customerVatNumber || null,
+          customer_legacy_id: invoiceToSave.customerId || null,
+          quote_legacy_id: invoiceToSave.quoteId || null,
+          quote_ref: invoiceToSave.quoteRef || null,
+          project_legacy_id: invoiceToSave.projectId || null,
+          project_name: invoiceToSave.projectName || null,
+          items: normalizedItems,
+          total: amounts.grandTotal,
+          discount_amount: amounts.discount,
+          is_tax_inclusive: currentInvoice.isTaxInclusive === true,
+          invoice_type: invoiceToSave.type || 'standard',
+          supply_date: invoiceToSave.supplyDate || null,
+          po_ref: invoiceToSave.poRef || null,
+          notes: invoiceToSave.notes || null,
+          customer_address: invoiceToSave.customerAddress || null,
+          customer_phone: invoiceToSave.customerPhone || null,
+          issued_at: issuedAt,
+          qr_text: invoiceToSave.qrText,
+        },
+      });
+      const saved = !saveError && Boolean(savedRow);
       if (!saved) {
         showEditorError('save', copy('تعذر حفظ الفاتورة في السحابة. تحقق من الاتصال أو رقم الفاتورة ثم أعد المحاولة.', 'The invoice could not be saved. Check your connection or invoice number and try again.'));
         return;
@@ -302,6 +397,10 @@ export const InvoiceModule: React.FC = () => {
       try { loggerService.addLog(currentUser, 'إصدار فاتورة', `رقم الفاتورة: ${currentInvoice.number}`, 'المحاسبة'); } catch (error) { console.error('Could not log invoice issuance:', error); }
       try { if (draftKey) localStorage.removeItem(draftKey); } catch (error) { console.error('Could not clear invoice draft:', error); }
       setHasDraft(false);
+      setInvoices((prev: InvoiceData[]) => [
+        invoiceToSave as InvoiceData,
+        ...prev.filter(invoice => invoice.number !== currentInvoice.number),
+      ]);
       setArchivedInvoice(invoiceToSave as InvoiceData);
       setViewMode('archive');
     } catch {
@@ -345,17 +444,44 @@ export const InvoiceModule: React.FC = () => {
       customerAddress: customer.address || '',
       customerPhone: customer.phone || '',
     }));
-    const customerQuotes = savedQuotes.filter((q: any) => q.details.customerId
-      ? q.details.customerId === customer.id
-      : q.customerId ? q.customerId === customer.id
-        : q.details.customerName === customer.fullName
-          && customers.filter((c: any) => c.fullName === customer.fullName).length === 1);
+    const customerQuotes = savedQuotes.filter((q: any) => {
+      const belongs = q.details.customerId
+        ? q.details.customerId === customer.id
+        : q.customerId ? q.customerId === customer.id
+          : q.details.customerName === customer.fullName
+            && customers.filter((c: any) => c.fullName === customer.fullName).length === 1;
+      // Only an accepted, unexpired quote that was not invoiced yet imports.
+      return belongs && q.details.status === 'accepted'
+        && (!q.details.expiryDate || q.details.expiryDate >= today)
+        && !invoices.some((invoice: InvoiceData) => invoice.quoteId === q.id);
+    });
     setAvailableQuotes(customerQuotes);
   };
 
   const handleImportQuote = (quote: SavedQuote) => {
-    if (window.confirm(copy('استيراد بنود عرض السعر؟', 'Import quotation items?') + ' ' + quote.details.number)) {
-      setCurrentInvoice(prev => ({ ...prev, items: quote.items, quoteRef: quote.details.number, quoteId: quote.id }));
+    if (quote.details.status !== 'accepted'
+      || (quote.details.expiryDate && quote.details.expiryDate < today)) {
+      alert(copy('لا يُستورد إلا عرض مقبول ساري الصلاحية.', 'Only an accepted, unexpired quote can be imported.'));
+      return;
+    }
+    if (invoices.some((invoice: InvoiceData) => invoice.quoteId === quote.id)) {
+      alert(copy('هذا العرض حُوّل مسبقًا إلى فاتورة.', 'This quote was already invoiced.'));
+      return;
+    }
+    if (window.confirm(copy('استيراد بنود عرض السعر؟ أسعار العرض قبل الضريبة وستُضاف 15%.', 'Import quotation items? Quote prices are before VAT; 15% will be added.') + ' ' + quote.details.number)) {
+      setCurrentInvoice(prev => ({
+        ...prev,
+        items: quote.items.map(item => ({ ...item })),
+        quoteRef: quote.details.number,
+        quoteId: quote.id,
+        // Quote prices are before VAT; importing must switch the invoice to
+        // before-tax pricing instead of silently treating them as inclusive.
+        isTaxInclusive: false,
+        discountAmount: 0,
+        customerVatNumber: quote.details.customerVatNumber || prev.customerVatNumber,
+        customerAddress: quote.details.customerAddress || prev.customerAddress,
+        customerPhone: quote.details.customerPhone || prev.customerPhone,
+      }));
     }
   };
 
@@ -423,7 +549,7 @@ export const InvoiceModule: React.FC = () => {
       setNoteError('أضف بندًا واحدًا على الأقل بوصف واضح.'); return;
     }
     if (issue) {
-      const validation = validateTaxNoteAgainstInvoice({ note: candidate, invoice: original, notes: allTaxNotes });
+      const validation = validateTaxNoteAgainstInvoice({ note: candidate, invoice: { ...original, openingPaidAmount: 0 }, notes: allTaxNotes });
       if (validation) { setNoteError(validation); return; }
     }
     const amounts = calculateTaxNoteAmounts(items, candidate.discountAmount, candidate.isTaxInclusive);
@@ -744,7 +870,7 @@ export const InvoiceModule: React.FC = () => {
   const notePaper = (note: TaxNoteData) => {
     const original = (invoices as InvoiceData[]).find(invoice => invoice.number === note.originalInvoiceNumber);
     const amounts = calculateTaxNoteAmounts(note.items || [], note.discountAmount, note.isTaxInclusive);
-    const before = original ? adjustedInvoiceAmounts(original, allTaxNotes.filter(n => n.id !== note.id)) : null;
+    const before = original ? adjustedOf(original, allTaxNotes.filter(n => n.id !== note.id)) : null;
     const afterRemaining = before
       ? before.remaining + (note.kind === 'debit' ? amounts.grandTotal : -amounts.grandTotal)
       : 0;
@@ -949,7 +1075,7 @@ export const InvoiceModule: React.FC = () => {
                       <td className={voucherTdClass} dir="ltr">{money(note.taxAmount || 0)}</td>
                       <td className={`${voucherTdClass} font-black`} dir="ltr">{money(note.grandTotal || 0)} ر.س</td>
                       <td className={voucherTdClass}><VoucherBadge tone={note.status === 'issued' ? 'ok' : 'draft'}>{note.status === 'issued' ? 'صادر' : 'مسودة'}</VoucherBadge></td>
-                      <td className={voucherTdClass}><button title="عرض الإشعار" onClick={() => openNote(note)} className={voucherIconBtnClass}><Eye size={15} /></button></td>
+                      <td className={voucherTdClass}><button title="عرض الإشعار" aria-label="عرض الإشعار" onClick={() => openNote(note)} className={voucherIconBtnClass}><Eye size={15} /></button></td>
                     </tr>
                   ))}
                   {filteredNotes.length === 0 && <tr><td colSpan={11} className="px-2 py-10 text-center font-bold text-slate-400">لا إشعارات دائنة أو مدينة بعد</td></tr>}
@@ -989,17 +1115,17 @@ export const InvoiceModule: React.FC = () => {
                         <td className={voucherTdClass}><VoucherBadge tone={status.tone}>{status.label}</VoucherBadge></td>
                         <td className={voucherTdClass}>
                           <div className="flex gap-1.5">
-                            <button title="عرض الفاتورة" onClick={() => openArchivedInvoice(invoice)} className={voucherIconBtnClass}><Eye size={15} /></button>
-                            <button title="طباعة الفاتورة" onClick={() => openArchivedInvoice(invoice)} className={voucherIconBtnClass}><Printer size={15} /></button>
+                            <button title="عرض الفاتورة" aria-label="عرض الفاتورة" onClick={() => openArchivedInvoice(invoice)} className={voucherIconBtnClass}><Eye size={15} /></button>
+                            <button title="طباعة الفاتورة" aria-label="طباعة الفاتورة" onClick={() => openArchivedInvoice(invoice)} className={voucherIconBtnClass}><Printer size={15} /></button>
                             {invoice.status !== 'cancelled' && (
-                              <button title="إنشاء إشعار دائن أو مدين" onClick={() => openNewNote('credit', invoice)} className={voucherIconBtnClass}><FileText size={15} /></button>
+                              <button title="إنشاء إشعار دائن أو مدين" aria-label="إنشاء إشعار دائن أو مدين" onClick={() => openNewNote('credit', invoice)} className={voucherIconBtnClass}><FileText size={15} /></button>
                             )}
                             {Number(invoice.paidAmount || 0) === 0 && invoice.status !== 'cancelled' && linkedNotes.length === 0 && (
-                              <button title="إلغاء الفاتورة بسبب" disabled={voiding} onClick={() => { void handleVoidInvoice(invoice); }}
+                              <button title="إلغاء الفاتورة بسبب" aria-label="إلغاء الفاتورة بسبب" disabled={voiding} onClick={() => { void handleVoidInvoice(invoice); }}
                                 className={`${voucherIconBtnClass} text-red-600`}><X size={15} /></button>
                             )}
                             {invoice.status === 'cancelled' && (
-                              <button title="إنشاء فاتورة بديلة" disabled={creatingInvoice} onClick={() => { void handleCreateNew(invoice); }} className={voucherIconBtnClass}><Plus size={15} /></button>
+                              <button title="إنشاء فاتورة بديلة" aria-label="إنشاء فاتورة بديلة" disabled={creatingInvoice} onClick={() => { void handleCreateNew(invoice); }} className={voucherIconBtnClass}><Plus size={15} /></button>
                             )}
                           </div>
                         </td>
@@ -1109,8 +1235,16 @@ export const InvoiceModule: React.FC = () => {
                         projectId: project.id,
                         projectName: project.name || '',
                         customerId: project.customerId || prev.customerId,
-                        customerName: project.clientName || prev.customerName,
-                        customerPhone: project.customerPhone || prev.customerPhone,
+                        customerName: project.clientName
+                          || customers.find((c: any) => c.id === project.customerId)?.fullName
+                          || prev.customerName,
+                        customerVatNumber: customers.find((c: any) => c.id === project.customerId)?.vatNumber
+                          || prev.customerVatNumber,
+                        customerAddress: customers.find((c: any) => c.id === project.customerId)?.address
+                          || prev.customerAddress,
+                        customerPhone: project.customerPhone
+                          || customers.find((c: any) => c.id === project.customerId)?.phone
+                          || prev.customerPhone,
                       } : { ...prev, projectId: undefined, projectName: '' });
                     }}>
                     <option value="">— بلا مشروع مرتبط —</option>
@@ -1336,7 +1470,7 @@ export const InvoiceModule: React.FC = () => {
                     <td className={voucherTdClass} dir="ltr">{money(note.taxAmount || 0)}</td>
                     <td className={`${voucherTdClass} font-black`} dir="ltr">{money(note.grandTotal || 0)} ر.س</td>
                     <td className={voucherTdClass}><VoucherBadge tone={note.status === 'issued' ? 'ok' : 'draft'}>{note.status === 'issued' ? 'صادر' : 'مسودة'}</VoucherBadge></td>
-                    <td className={voucherTdClass}><button title="عرض الإشعار" onClick={() => openNote(note)} className={voucherIconBtnClass}><Eye size={15} /></button></td>
+                    <td className={voucherTdClass}><button title="عرض الإشعار" aria-label="عرض الإشعار" onClick={() => openNote(note)} className={voucherIconBtnClass}><Eye size={15} /></button></td>
                   </tr>
                 ))}
                 {linkedNotes.length === 0 && <tr><td colSpan={8} className="px-2 py-8 text-center font-bold text-slate-400">لا إشعارات مرتبطة بهذه الفاتورة</td></tr>}
@@ -1353,13 +1487,13 @@ export const InvoiceModule: React.FC = () => {
     const note = currentNote;
     const issued = note.status === 'issued';
     const before = noteOriginal
-      ? adjustedInvoiceAmounts(noteOriginal, allTaxNotes.filter(n => n.id !== note.id))
+      ? adjustedOf(noteOriginal, allTaxNotes.filter(n => n.id !== note.id))
       : null;
     const afterRemaining = before
       ? before.remaining + (note.kind === 'debit' ? noteAmounts.grandTotal : -noteAmounts.grandTotal)
       : 0;
     const liveValidation = !issued && noteOriginal
-      ? validateTaxNoteAgainstInvoice({ note, invoice: noteOriginal, notes: allTaxNotes })
+      ? validateTaxNoteAgainstInvoice({ note, invoice: { ...noteOriginal, openingPaidAmount: 0 }, notes: allTaxNotes })
       : '';
     const setNote = (patch: Partial<TaxNoteData>) => setCurrentNote(prev => prev ? { ...prev, ...patch } : prev);
 

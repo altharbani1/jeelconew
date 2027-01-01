@@ -32,11 +32,19 @@ export const ManagerProvider: React.FC<{ children: ReactNode }> = ({ children })
   ];
   const { syncStatus, saveRecord, deleteRecord } = useCloudSync(modules, cloudUser?.id);
 
+  // Approval limits are admin-only: a manager/accountant must not raise
+  // their own limit. Enforced here, in the dashboard UI, and in SQL
+  // (migration 20270102110000).
+  const saveManagerRecord = async (collection: string, id: string, data: any) => {
+    if (collection === APPROVAL_SETTINGS_COLLECTION && cloudUser?.role !== 'admin') return false;
+    return saveRecord(collection, id, data);
+  };
+
   return (
     <ManagerContext.Provider value={{
       bankAccounts, approvals, approvalSettings,
       setBankAccounts, setApprovals, setApprovalSettings,
-      saveManagerRecord: saveRecord, deleteManagerRecord: deleteRecord, syncStatus,
+      saveManagerRecord, deleteManagerRecord: deleteRecord, syncStatus,
     }}>
       {children}
     </ManagerContext.Provider>

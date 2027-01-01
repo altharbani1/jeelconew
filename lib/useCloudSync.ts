@@ -33,6 +33,9 @@ export const useCloudSync = (modules: SyncModule[], cacheScope?: string) => {
     // Keep realtime changes that arrive while a paged snapshot is in flight.
     const snapshots = useRef(new Map<string, Map<string, any>>());
     const loadVersion = useRef(0);
+    // A failed cloud load must never be reported as "synced" afterwards,
+    // not even when a realtime event arrives.
+    const loadFailed = useRef(false);
 
     // ✅ useRef لتجنب stale closure — يضمن وصول saveRecord/deleteRecord لأحدث stateSetters
     const modulesRef = useRef(modules);
@@ -81,7 +84,7 @@ export const useCloudSync = (modules: SyncModule[], cacheScope?: string) => {
                     stateSetter((prev: any[]) => prev.filter(q => (q.id || q.number) !== deletedId));
                 }
 
-                setSyncStatus('synced');
+                if (!loadFailed.current) setSyncStatus('synced');
             })
         );
 
@@ -104,7 +107,7 @@ export const useCloudSync = (modules: SyncModule[], cacheScope?: string) => {
         try {
             const maintenanceCompany = mods.some(m => m.collection.startsWith('jilco_maintenance_'))
                 ? cloudService.getCurrentCompanyId() : undefined;
-            await Promise.all(mods.map(async ({ collection, stateSetter }) => {
+            const results = await Promise.allSettled(mods.map(async ({ collection, stateSetter }) => {
                 // 1. محلي أولاً للسرعة
                 const localKey = getLocalCacheKey(collection, cacheScope);
                 const requiresFreshData = collection.startsWith('jilco_maintenance_') || collection === 'jilco_projects' || collection === 'jilco_phases';
@@ -175,12 +178,24 @@ export const useCloudSync = (modules: SyncModule[], cacheScope?: string) => {
                     stateSetter([]);
                     localStorage.setItem(localKey, '[]');
                 }
-                // Failed cloud reads retain only this account's cached records.
+                // Failed cloud reads retain only this account's cached records:
+                // loadCollection now throws, so the empty branch above is a
+                // genuinely empty cloud collection, never a masked failure.
             }));
-            if (isCurrent()) setSyncStatus('synced');
+            if (!isCurrent()) return;
+            const failures = results.filter(r => r.status === 'rejected');
+            if (failures.length) {
+                failures.forEach(r => console.error('useCloudSync collection load failed:', (r as PromiseRejectedResult).reason));
+                loadFailed.current = true;
+                setSyncStatus('error');
+            } else {
+                loadFailed.current = false;
+                setSyncStatus('synced');
+            }
         } catch (e) {
             if (!isCurrent()) return;
             console.error('useCloudSync loadAll error:', e);
+            loadFailed.current = true;
             setSyncStatus('error');
         }
     };
@@ -224,6 +239,7 @@ export const useCloudSync = (modules: SyncModule[], cacheScope?: string) => {
     const saveRecord = async (collection: string, id: string, data: any, previousCustomer?: { status: string; notes: unknown[] }): Promise<boolean> => {
         if (!cacheScope || currentScope.current !== cacheScope) return false;
         setSyncStatus('syncing');
+        let rollbackOnThrow: (() => void) | null = null;
         try {
             const mod = modulesRef.current.find(m => m.collection === collection);
             if (collection === 'jilco_projects' || collection === 'jilco_phases' || collection === 'jilco_customers' || collection === 'jilco_tax_notes' || collection.startsWith('jilco_hr_') || collection.startsWith('jilco_maintenance_') || collection === 'jilco_warranties_archive' || collection.startsWith('jilco_bank_') || collection.startsWith('jilco_approval')) {
@@ -283,15 +299,47 @@ export const useCloudSync = (modules: SyncModule[], cacheScope?: string) => {
                 setSyncStatus('synced');
                 return true;
             }
+            // Optimistic update with rollback: capture the previous record
+            // and cache so a failed cloud save does not leave the document
+            // looking saved (in the list or after a reload).
+            const localKeyEarly = getLocalCacheKey(collection, cacheScope);
+            const previousCacheRaw = localKeyEarly ? localStorage.getItem(localKeyEarly) : null;
+            let previousRecord: any = undefined;
+            let hadPreviousRecord = false;
             if (mod) {
                 mod.stateSetter(prev => {
-                    const exists = prev.find((q: any) => matchesRecordId(q, collection, id));
-                    const newArr = exists ? prev.map((q: any) => matchesRecordId(q, collection, id) ? data : q) : [data, ...prev];
+                    const existing = prev.find((q: any) => matchesRecordId(q, collection, id));
+                    hadPreviousRecord = Boolean(existing);
+                    previousRecord = existing;
+                    const newArr = existing ? prev.map((q: any) => matchesRecordId(q, collection, id) ? data : q) : [data, ...prev];
                     return sortNewestFirst(newArr);
                 });
             }
+            const rollbackOptimistic = () => {
+                if (mod) {
+                    mod.stateSetter(prev => {
+                        const current = prev.find((q: any) => matchesRecordId(q, collection, id));
+                        // Only roll back our own optimistic value; a newer
+                        // realtime value for the same record wins.
+                        if (current !== data) return prev;
+                        const restored = hadPreviousRecord
+                            ? prev.map((q: any) => matchesRecordId(q, collection, id) ? previousRecord : q)
+                            : prev.filter((q: any) => !matchesRecordId(q, collection, id));
+                        return sortNewestFirst(restored);
+                    });
+                }
+                try {
+                    if (localKeyEarly) {
+                        if (previousCacheRaw == null) localStorage.removeItem(localKeyEarly);
+                        else localStorage.setItem(localKeyEarly, previousCacheRaw);
+                    }
+                } catch (error) {
+                    console.error('Failed to roll back cached record after save failure:', error);
+                }
+            };
 
-            const localKey = getLocalCacheKey(collection, cacheScope);
+            rollbackOnThrow = rollbackOptimistic;
+            const localKey = localKeyEarly;
             // Keep existing quote cache unchanged until cloud confirms a save.
             // The editor remains open on failure, but an unsaved record should
             // not reappear as a saved quote after a reload.
@@ -309,6 +357,7 @@ export const useCloudSync = (modules: SyncModule[], cacheScope?: string) => {
                 : { success: await cloudService.saveRecord(collection, id, data), invoices: [] };
 
             if (currentScope.current !== cacheScope) return result.success;
+            if (!result.success) rollbackOptimistic();
             if (result.success && localKey && (collection === 'jilco_quotes_archive' || collection === 'jilco_warranties_archive')) {
                 const localArr = JSON.parse(localStorage.getItem(localKey) || '[]');
                 const exists = localArr.find((q: any) => matchesRecordId(q, collection, id));
@@ -323,6 +372,7 @@ export const useCloudSync = (modules: SyncModule[], cacheScope?: string) => {
             setSyncStatus(result.success ? 'synced' : 'error');
             return result.success;
         } catch (e) {
+            rollbackOnThrow?.();
             setSyncStatus('error');
             if (collection.startsWith('jilco_maintenance_')) {
                 void loadAllInternal(modulesRef.current);

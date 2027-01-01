@@ -26,8 +26,8 @@ test('purchase print and share stay disabled until saved; drafts do not stock', 
   assert.match(purchase, /disabled=\{invoiceDirty \|\| invoiceSaving\}/);
   assert.match(purchase, /<ShareButton disabled=\{invoiceDirty \|\| invoiceSaving\}/);
   assert.match(purchase, /احفظ فاتورة الشراء أولًا/);
-  assert.match(purchase, /status !== 'draft' && !alreadyStocked/);
-  assert.match(purchase, /stockApplied: alreadyStocked \|\| shouldStock/);
+  assert.match(purchase, /applyStockDelta/);
+  assert.match(purchase, /stockAppliedItems/);
   assert.match(purchase, /المسودة لا تدخل المخزون أو المستحقات/);
 });
 

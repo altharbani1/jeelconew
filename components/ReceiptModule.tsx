@@ -1,5 +1,5 @@
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { Printer, Banknote, Building, AlertCircle, Search, Plus, Edit, Trash2, ArrowLeft, Save, Send, Download, User, Phone, Mail, MapPin, Globe, Upload, ImageIcon, FileText, X, Paperclip, PieChart, Filter, Users, Wrench } from 'lucide-react';
 import { ReceiptData, CompanyConfig, Customer, Attachment } from '../types';
 import { ShareButton } from './ShareButton';
@@ -9,7 +9,7 @@ import { useData } from '../contexts/DataContext.tsx';
 import { useSales } from '../contexts/SalesContext.tsx';
 import { useMaintenance } from '../contexts/MaintenanceContext.tsx';
 import { useManager } from '../contexts/ManagerContext.tsx';
-import { adjustedInvoiceAmounts } from '../lib/taxNotes.mjs';
+import { adjustedInvoiceAmounts as adjustedInvoiceAmountsRaw } from '../lib/taxNotes.mjs';
 import { amountInArabicWords } from '../lib/invoiceCalculations.mjs';
 import { VoucherPrint, VoucherSaveNotice, VoucherPage, VoucherTabs, VoucherStats, VoucherBadge, paymentMethodLabels, voucherFontStyle, voucherInputClass, voucherLabelClass, voucherSectionClass, voucherSectionTitleClass, voucherBtnClass, voucherBtnPrimaryClass, voucherBtnNavyClass, voucherIconBtnClass, voucherThClass, voucherTdClass } from './VoucherPrint.tsx';
 
@@ -25,6 +25,14 @@ const INITIAL_CONFIG: CompanyConfig = {
     bankAccounts: []
 };
 
+// Business dates follow Asia/Riyadh regardless of the device timezone.
+const riyadhToday = () => new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Riyadh', year: 'numeric', month: '2-digit', day: '2-digit',
+}).format(new Date());
+// paidAmount already includes openingPaidAmount in the database.
+const adjustedInvoiceAmounts = (invoice: any, notes: any[]) =>
+    adjustedInvoiceAmountsRaw({ ...invoice, openingPaidAmount: 0 }, notes);
+
 export const ReceiptModule: React.FC<{ initialView?: 'list' | 'editor' | 'statement'; onSwitchVoucher?: (kind: 'receipt' | 'payment') => void }> = ({ initialView = 'list', onSwitchVoucher }) => {
     const { config: companyConfig } = useData();
     const { currentUser } = useAuth();
@@ -37,14 +45,14 @@ export const ReceiptModule: React.FC<{ initialView?: 'list' | 'editor' | 'statem
 
     const [viewMode, setViewMode] = useState<'list' | 'editor' | 'statement'>(initialView);
     const [searchTerm, setSearchTerm] = useState('');
-    const [startDate, setStartDate] = useState(new Date(new Date().getFullYear(), new Date().getMonth(), 1).toISOString().split('T')[0]);
-    const [endDate, setEndDate] = useState(new Date().toISOString().split('T')[0]);
+    const [startDate, setStartDate] = useState(`${riyadhToday().slice(0, 7)}-01`);
+    const [endDate, setEndDate] = useState(riyadhToday());
     const [statementCustomer, setStatementCustomer] = useState<string>('');
     const [methodFilter, setMethodFilter] = useState('all');
 
     const [currentReceipt, setCurrentReceipt] = useState<ReceiptData>({
-        number: `RV-${new Date().getFullYear()}-001`,
-        date: new Date().toISOString().split('T')[0],
+        number: `RV-${riyadhToday().slice(0, 4)}-001`,
+        date: riyadhToday(),
         receivedFrom: '',
         amount: 0,
         amountInWords: '',
@@ -58,6 +66,10 @@ export const ReceiptModule: React.FC<{ initialView?: 'list' | 'editor' | 'statem
     const [config, setConfig] = useState<CompanyConfig>(INITIAL_CONFIG);
     const [savedSnapshot, setSavedSnapshot] = useState<string | null>(null);
     const [saving, setSaving] = useState(false);
+    const savingRef = useRef(false);
+    // Stable identity of the saved receipt being edited: renaming its number
+    // updates the same record instead of creating a second receipt.
+    const [originalReceiptId, setOriginalReceiptId] = useState<string | null>(null);
     const linkedInvoice = invoices.find(invoice => invoice.number === currentReceipt.invoiceId);
     const isDirty = savedSnapshot === null || JSON.stringify(currentReceipt) !== savedSnapshot;
     useEffect(() => {
@@ -84,14 +96,14 @@ export const ReceiptModule: React.FC<{ initialView?: 'list' | 'editor' | 'statem
     }, [currentReceipt.amount]);
 
     const handleCreateNew = () => {
-        const currentYear = new Date().getFullYear();
+        const currentYear = Number(riyadhToday().slice(0, 4));
         const nextSequence = receipts.reduce((max, receipt) => {
             const match = new RegExp(`^RV-${currentYear}-(\\d+)$`).exec(receipt.number);
             return match ? Math.max(max, Number(match[1]) || 0) : max;
         }, 0) + 1;
         setCurrentReceipt({
             number: `RV-${currentYear}-${String(nextSequence).padStart(3, '0')}`,
-            date: new Date().toISOString().split('T')[0],
+            date: riyadhToday(),
             receivedFrom: '',
             amount: 0,
             amountInWords: '',
@@ -102,8 +114,30 @@ export const ReceiptModule: React.FC<{ initialView?: 'list' | 'editor' | 'statem
             attachments: []
         });
         setSavedSnapshot(null);
+        setOriginalReceiptId(null);
         setViewMode('editor');
     };
+
+    const openReceipt = (receipt: any, print = false) => {
+        setCurrentReceipt(receipt);
+        setOriginalReceiptId(receipt.id || receipt.number);
+        setSavedSnapshot(JSON.stringify(receipt));
+        setViewMode('editor');
+        if (print) setTimeout(window.print, 500);
+    };
+
+    // Ctrl+P must not print an unsaved draft voucher.
+    useEffect(() => {
+        const blockDraftPrint = (event: KeyboardEvent) => {
+            if (viewMode === 'editor' && isDirty
+                && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'p') {
+                event.preventDefault();
+                alert('احفظ السند أولًا؛ لا تُطبع المسودة.');
+            }
+        };
+        window.addEventListener('keydown', blockDraftPrint);
+        return () => window.removeEventListener('keydown', blockDraftPrint);
+    });
 
     useEffect(() => {
         if (sessionStorage.getItem('jeelco-voucher-create') === 'receipt') {
@@ -114,9 +148,15 @@ export const ReceiptModule: React.FC<{ initialView?: 'list' | 'editor' | 'statem
     }, []);
 
     const handleSaveReceipt = async () => {
+        if (savingRef.current) return;
         if (!(linkedInvoice?.customerName ?? currentReceipt.receivedFrom).trim() || !Number.isFinite(currentReceipt.amount) || currentReceipt.amount < 0.01) return alert('الرجاء تعبئة بيانات العميل والمبلغ');
+        if (!currentReceipt.number.trim()) return alert('رقم السند مطلوب.');
+        const duplicate = receipts.find(r =>
+            String(r.number || '').trim().toLowerCase() === currentReceipt.number.trim().toLowerCase()
+            && (r.id || r.number) !== originalReceiptId);
+        if (duplicate) return alert(`رقم السند ${currentReceipt.number} مستخدم في سند آخر؛ اختر رقمًا مختلفًا.`);
 
-        const previousReceipt = receipts.find(r => r.number === currentReceipt.number);
+        const previousReceipt = receipts.find(r => (r.id || r.number) === originalReceiptId);
         if (currentReceipt.invoiceId && !linkedInvoice) return alert('الفاتورة المرتبطة غير متاحة. اختر فاتورة أخرى أو أزل الربط.');
         if (linkedInvoice?.status === 'cancelled') return alert('لا يمكن تسجيل قبض على فاتورة ملغاة.');
         if (linkedInvoice) {
@@ -127,20 +167,27 @@ export const ReceiptModule: React.FC<{ initialView?: 'list' | 'editor' | 'statem
             if (toHalalas(currentReceipt.amount) > remaining) return alert(`مبلغ السداد يتجاوز المتبقي على الفاتورة (${(remaining / 100).toLocaleString()} ريال)`);
         }
 
-        const receipt = linkedInvoice ? {
-            ...currentReceipt,
-            customerId: linkedInvoice.customerId,
-            receivedFrom: linkedInvoice.customerName,
-        } : currentReceipt;
+        const receiptId = originalReceiptId || currentReceipt.number.trim();
+        const receipt = {
+            ...(linkedInvoice ? {
+                ...currentReceipt,
+                customerId: linkedInvoice.customerId,
+                receivedFrom: linkedInvoice.customerName,
+            } : currentReceipt),
+            number: currentReceipt.number.trim(),
+            id: receiptId,
+        } as ReceiptData & { id: string };
+        savingRef.current = true;
         setSaving(true);
-        const receiptSaved = await saveSalesRecord('jilco_receipts_archive', receipt.number, receipt);
+        const receiptSaved = await saveSalesRecord('jilco_receipts_archive', receiptId, receipt);
+        savingRef.current = false;
         setSaving(false);
         if (!receiptSaved) {
             // useCloudSync writes optimistically before contacting the cloud. Roll back that
             // local change so a failed cloud save is not presented as a saved receipt.
             const restoredReceipts = previousReceipt
-                ? receipts.map(r => r.number === currentReceipt.number ? previousReceipt : r)
-                : receipts.filter(r => r.number !== currentReceipt.number);
+                ? receipts.map(r => (r.id || r.number) === receiptId ? previousReceipt : r)
+                : receipts.filter(r => (r.id || r.number) !== receiptId);
             setReceipts(restoredReceipts);
             try {
                 localStorage.setItem('jilco_receipts_archive', JSON.stringify(restoredReceipts));
@@ -151,19 +198,21 @@ export const ReceiptModule: React.FC<{ initialView?: 'list' | 'editor' | 'statem
             return;
         }
 
-        const exists = receipts.find(r => r.number === currentReceipt.number);
+        const exists = previousReceipt;
         if (exists) {
             loggerService.addLog(currentUser, 'تعديل سند قبض', `سند رقم: ${currentReceipt.number} - العميل: ${currentReceipt.receivedFrom}`, 'المحاسبة');
         } else {
             loggerService.addLog(currentUser, 'إنشاء سند قبض', `سند رقم: ${currentReceipt.number} - المبلغ: ${currentReceipt.amount}`, 'المحاسبة');
         }
         setCurrentReceipt(receipt);
+        setOriginalReceiptId(receiptId);
         setSavedSnapshot(JSON.stringify(receipt));
     };
 
-    const handleDelete = async (number: string) => {
+    const handleDelete = async (receipt: any) => {
+        const number = receipt.number;
         if (window.confirm("هل أنت متأكد من حذف هذا السند؟")) {
-            const deleted = await deleteSalesRecord('jilco_receipts_archive', number);
+            const deleted = await deleteSalesRecord('jilco_receipts_archive', receipt.id || receipt.number);
             if (!deleted) {
                 alert('تعذر حذف سند القبض أو تحديث رصيد الفاتورة في السحابة. لم تُعتمد العملية؛ يرجى المحاولة مرة أخرى.');
                 return;
@@ -211,7 +260,7 @@ export const ReceiptModule: React.FC<{ initialView?: 'list' | 'editor' | 'statem
                             <div className="min-w-0"><b className="break-words text-[17px] font-black">{config.headerTitle || 'جيلكو للمصاعد'}</b>
                             <div className="text-[11px] font-bold text-[#b9c6e4]">JEELCO Elevators — جيلكو المالية | JEELCO Finance</div></div>
                         </div>
-                        <div className="shrink-0 text-left text-[11px] font-bold text-[#b9c6e4]">تاريخ الطباعة<br /><b dir="ltr" className="text-[13px] tabular-nums text-white">{new Date().toLocaleDateString('en-GB')}</b></div>
+                        <div className="shrink-0 text-left text-[11px] font-bold text-[#b9c6e4]">تاريخ الطباعة<br /><b dir="ltr" className="text-[13px] tabular-nums text-white">{new Date().toLocaleDateString('en-GB', { timeZone: 'Asia/Riyadh' })}</b></div>
                     </header>
                     <div className="p-3.5 print:p-0 print:pt-3">
                         <h2 className="m-0 text-center text-[22px] font-black text-[#1b2b5b] print:text-[19px]">كشف حساب مقبوضات</h2>
@@ -273,7 +322,7 @@ export const ReceiptModule: React.FC<{ initialView?: 'list' | 'editor' | 'statem
             (r.number.includes(searchTerm) || r.receivedFrom.includes(searchTerm) || (r.forReason || '').includes(searchTerm) || (r.checkNumber || '').includes(searchTerm))
             && (methodFilter === 'all' || r.paymentMethod === methodFilter)
             && r.date >= startDate && r.date <= endDate);
-        const monthPrefix = new Date().toISOString().slice(0, 7);
+        const monthPrefix = riyadhToday().slice(0, 7);
         const monthTotal = receipts.filter(r => r.date.startsWith(monthPrefix)).reduce((sum, r) => sum + r.amount, 0);
         const periodTotal = filteredReceipts.reduce((sum, r) => sum + r.amount, 0);
         const money = (value: number) => `${value.toLocaleString(undefined, { maximumFractionDigits: 2 })} ر.س`;
@@ -318,10 +367,10 @@ export const ReceiptModule: React.FC<{ initialView?: 'list' | 'editor' | 'statem
                                         <td className={voucherTdClass}><VoucherBadge tone="ok">محفوظ</VoucherBadge></td>
                                         <td className={voucherTdClass}>
                                             <div className="flex gap-1">
-                                                <button title="طباعة السند" onClick={() => { setCurrentReceipt(receipt); setSavedSnapshot(JSON.stringify(receipt)); setViewMode('editor'); setTimeout(window.print, 500); }} className={voucherIconBtnClass}><Printer size={15} /></button>
-                                                <button title="تعديل السند" onClick={() => { setCurrentReceipt(receipt); setSavedSnapshot(JSON.stringify(receipt)); setViewMode('editor'); }} className={voucherIconBtnClass}><Edit size={15} /></button>
-                                                <button title="مشاركة المستند عبر الواتساب" onClick={() => { setCurrentReceipt(receipt); setSavedSnapshot(JSON.stringify(receipt)); setViewMode('editor'); setTimeout(() => { const shareBtn = document.querySelector('[title="مشاركة المستند"]') as HTMLButtonElement | null; if (shareBtn) shareBtn.click(); }, 300); }} className={voucherIconBtnClass}><Send size={15} /></button>
-                                                <button title="حذف السند" onClick={() => handleDelete(receipt.number)} className={`${voucherIconBtnClass} text-red-700`}><Trash2 size={15} /></button>
+                                                <button title="طباعة السند" aria-label={`طباعة السند ${receipt.number}`} onClick={() => openReceipt(receipt, true)} className={voucherIconBtnClass}><Printer size={15} /></button>
+                                                <button title="تعديل السند" aria-label={`تعديل السند ${receipt.number}`} onClick={() => openReceipt(receipt)} className={voucherIconBtnClass}><Edit size={15} /></button>
+                                                <button title="مشاركة المستند عبر الواتساب" aria-label={`مشاركة السند ${receipt.number} عبر الواتساب`} onClick={() => { openReceipt(receipt); setTimeout(() => { const shareBtn = document.querySelector('[title="مشاركة المستند"]') as HTMLButtonElement | null; if (shareBtn) shareBtn.click(); }, 300); }} className={voucherIconBtnClass}><Send size={15} /></button>
+                                                <button title="حذف السند" aria-label={`حذف السند ${receipt.number}`} onClick={() => handleDelete(receipt)} className={`${voucherIconBtnClass} text-red-700`}><Trash2 size={15} /></button>
                                             </div>
                                         </td>
                                     </tr>

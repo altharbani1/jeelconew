@@ -8,6 +8,9 @@ import {
     voucherIconBtnClass, voucherThClass, voucherTdClass, VoucherStats,
 } from './VoucherPrint.tsx';
 import { getPaidPayrollAmount } from '../lib/hrIntegration';
+import {
+    endOfServiceAmount, normalizeEmployeeStatus, payrollProration, riyadhDateString,
+} from '../lib/projectFinance.mjs';
 import { Employee, Commission, EmployeeRole, EmployeeStatus, PayrollRecord, EmployeePayment, EmployeeLoan, AttendanceRecord, LeaveRequest } from '../types';
 import { useData } from '../contexts/DataContext.tsx';
 import { useHR } from '../contexts/HRContext.tsx';
@@ -57,22 +60,20 @@ const makePayrollId = (prefix: string) => prefix + Array.from(
 
 const calculateLoanInstallment = (amount: number, installments: number) => Math.ceil(Math.round(amount * 100) / installments) / 100;
 
-const calculateEOS = (joinDate: string, totalSalary: number) => {
-    if (!joinDate) return 0;
-    const start = new Date(joinDate);
-    const end = new Date();
-    const diffTime = end.getTime() - start.getTime();
-    const diffYears = diffTime / (1000 * 60 * 60 * 24 * 365.25);
-    if (diffYears <= 0) return 0;
-
-    if (diffYears <= 5) {
-        return (totalSalary / 2) * diffYears;
-    } else {
-        const first5 = (totalSalary / 2) * 5;
-        const rest = totalSalary * (diffYears - 5);
-        return first5 + rest;
-    }
+const TERMINATION_REASONS: Record<string, string> = {
+    employer: 'إنهاء من صاحب العمل / انتهاء العقد',
+    resignation: 'استقالة',
+    article80: 'فصل بموجب المادة 80',
+    retirement: 'تقاعد / وفاة / عجز',
 };
+const calculateEOS = (employee: Employee, totalSalary: number) => endOfServiceAmount({
+    joinDate: employee.joinDate,
+    // Terminated employees stop accruing at termination, not today.
+    endDate: normalizeEmployeeStatus(employee.status) === 'terminated'
+        ? ((employee as any).terminationDate || riyadhDateString()) : riyadhDateString(),
+    salary: totalSalary,
+    reason: (employee as any).terminationReason || 'employer',
+});
 
 /* Print anchor: when a payroll/payslip/statement/commission sheet is open,
    hide everything that is not its ancestor so the sheet starts on page 1
@@ -125,7 +126,7 @@ export const HRModule: React.FC = () => {
     const searchQuery = normalizeEmployeeSearch(searchTerm);
     const visibleEmployees = employees.filter(employee =>
         (roleFilter === 'all' || employee.role === roleFilter) &&
-        (statusFilter === 'all' || employee.status === statusFilter) &&
+        (statusFilter === 'all' || normalizeEmployeeStatus(employee.status) === statusFilter) &&
         [employee.name, employee.phone, employee.nationalId].some(value =>
             normalizeEmployeeSearch(value ?? '').includes(searchQuery)
         )
@@ -150,19 +151,19 @@ export const HRModule: React.FC = () => {
     const [currentEmployee, setCurrentEmployee] = useState<Partial<Employee>>({ role: 'technician', custodyItems: [], status: 'active' });
 
     const [showCommissionForm, setShowCommissionForm] = useState(false);
-    const [currentCommission, setCurrentCommission] = useState<Partial<Commission>>({ status: 'pending', date: new Date().toISOString().split('T')[0] });
+    const [currentCommission, setCurrentCommission] = useState<Partial<Commission>>({ status: 'pending', date: riyadhDateString() });
 
     const [showLoanForm, setShowLoanForm] = useState(false);
-    const [currentLoan, setCurrentLoan] = useState<Partial<EmployeeLoan>>({ status: 'active', startDate: new Date().toISOString().slice(0, 7) });
+    const [currentLoan, setCurrentLoan] = useState<Partial<EmployeeLoan>>({ status: 'active', startDate: riyadhDateString().slice(0, 7) });
 
     const [showAttendanceForm, setShowAttendanceForm] = useState(false);
-    const [currentAttendance, setCurrentAttendance] = useState<Partial<AttendanceRecord>>({ month: new Date().toISOString().slice(0, 7), absenceDays: 0, delayHours: 0 });
+    const [currentAttendance, setCurrentAttendance] = useState<Partial<AttendanceRecord>>({ month: riyadhDateString().slice(0, 7), absenceDays: 0, delayHours: 0 });
 
     const [showLeaveForm, setShowLeaveForm] = useState(false);
     const [currentLeave, setCurrentLeave] = useState<Partial<LeaveRequest>>({ status: 'pending', type: 'annual' });
 
     // Payroll State
-    const [payrollMonth, setPayrollMonth] = useState(new Date().toISOString().slice(0, 7)); // YYYY-MM
+    const [payrollMonth, setPayrollMonth] = useState(riyadhDateString().slice(0, 7)); // YYYY-MM
     const [generatedPayrolls, setGeneratedPayrolls] = useState<PayrollRecord[]>([]);
     const [selectedEmployeeForPayroll, setSelectedEmployeeForPayroll] = useState<string>('all');
     const [applyGosiDeduction, setApplyGosiDeduction] = useState(true);
@@ -232,8 +233,8 @@ export const HRModule: React.FC = () => {
 
     // --- STATS ---
     const stats = useMemo(() => {
-        const activeCount = employees.filter(e => e.status === 'active').length;
-        const totalSalaries = employees.filter(e => e.status === 'active').reduce((sum, e) => sum + (e.basicSalary || 0), 0);
+        const activeCount = employees.filter(e => ['active', 'vacation'].includes(normalizeEmployeeStatus(e.status))).length;
+        const totalSalaries = employees.filter(e => ['active', 'vacation'].includes(normalizeEmployeeStatus(e.status))).reduce((sum, e) => sum + (e.basicSalary || 0), 0);
         const paidCommissions = commissions.filter(c => c.status === 'paid').reduce((sum, c) => sum + c.commissionAmount, 0);
         const pendingCommissions = commissions.filter(c => c.status === 'pending' || c.status === 'approved').reduce((sum, c) => sum + c.commissionAmount, 0);
 
@@ -261,12 +262,21 @@ export const HRModule: React.FC = () => {
         const invalidAmount = employeeAmounts.findIndex(value => value != null && (!Number.isFinite(value) || value < 0));
         if (invalidAmount !== -1) return reportFormError('أدخل قيمة صالحة غير سالبة.', 'hr-employee-' + (7 + invalidAmount));
 
+        const normalizedStatus = normalizeEmployeeStatus(currentEmployee.status || 'active');
+        if (normalizedStatus === 'terminated'
+            && (!(currentEmployee as any).terminationDate || !(currentEmployee as any).terminationReason)) {
+            return reportFormError('أدخل تاريخ إنهاء الخدمة وسببه؛ تُحسب نهاية الخدمة حتى تاريخ الإنهاء وبسببه.');
+        }
         const empData: Employee = {
             ...currentEmployee as Employee,
+            ...({
+                terminationDate: normalizedStatus === 'terminated' ? (currentEmployee as any).terminationDate : undefined,
+                terminationReason: normalizedStatus === 'terminated' ? (currentEmployee as any).terminationReason : undefined,
+            } as any),
             name: currentEmployee.name.trim(),
             id: currentEmployee.id || `E-${Date.now()}`,
             role: currentEmployee.role || 'technician',
-            status: currentEmployee.status || 'active',
+            status: normalizedStatus as EmployeeStatus,
             basicSalary: currentEmployee.basicSalary || 0,
             housingAllowance: currentEmployee.housingAllowance || 0,
             transportAllowance: currentEmployee.transportAllowance || 0,
@@ -274,7 +284,7 @@ export const HRModule: React.FC = () => {
             annualLeaveBalance: currentEmployee.annualLeaveBalance ?? 21,
             nationalIdType: currentEmployee.nationalIdType || 'saudi',
             phone: currentEmployee.phone || '',
-            joinDate: currentEmployee.joinDate || new Date().toISOString().split('T')[0],
+            joinDate: currentEmployee.joinDate || riyadhDateString(),
             custodyItems: currentEmployee.custodyItems || []
         };
 
@@ -312,7 +322,7 @@ export const HRModule: React.FC = () => {
         if (!saved) return reportFormError('تعذر حفظ البيانات. تحقق من الاتصال ثم أعد المحاولة.');
 
         setShowCommissionForm(false);
-        setCurrentCommission({ status: 'pending', date: new Date().toISOString().split('T')[0] });
+        setCurrentCommission({ status: 'pending', date: riyadhDateString() });
     };
 
     const handleSaveLoan = async () => {
@@ -335,7 +345,7 @@ export const HRModule: React.FC = () => {
         const saved = await saveHRRecord('jilco_hr_loans', loanData.id, loanData);
         if (!saved) return reportFormError('تعذر حفظ البيانات. تحقق من الاتصال ثم أعد المحاولة.');
         setShowLoanForm(false);
-        setCurrentLoan({ status: 'active', startDate: new Date().toISOString().slice(0, 7) });
+        setCurrentLoan({ status: 'active', startDate: riyadhDateString().slice(0, 7) });
     };
 
     const handleSaveAttendance = async () => {
@@ -365,7 +375,7 @@ export const HRModule: React.FC = () => {
         const saved = await saveHRRecord('jilco_hr_attendance', attData.id, attData);
         if (!saved) return reportFormError('تعذر حفظ البيانات. تحقق من الاتصال ثم أعد المحاولة.');
         setShowAttendanceForm(false);
-        setCurrentAttendance({ month: new Date().toISOString().slice(0, 7), absenceDays: 0, delayHours: 0 });
+        setCurrentAttendance({ month: riyadhDateString().slice(0, 7), absenceDays: 0, delayHours: 0 });
     };
 
     const handleSaveLeave = async () => {
@@ -393,7 +403,7 @@ export const HRModule: React.FC = () => {
         if (!c) return;
 
         const updates: Partial<Commission> = { status: newStatus };
-        if (newStatus === 'approved') updates.approvalDate = new Date().toISOString().split('T')[0];
+        if (newStatus === 'approved') updates.approvalDate = riyadhDateString();
 
         const updatedComm = { ...c, ...updates };
         const saved = await saveHRRecord('jilco_hr_commissions', id, updatedComm);
@@ -408,9 +418,13 @@ export const HRModule: React.FC = () => {
     };
 
     const archiveEmployee = async (employee: Employee) => {
-        if (!canManageHR || !hasPermission('delete_records') || employee.status === 'terminated') return;
+        if (!canManageHR || !hasPermission('delete_records') || normalizeEmployeeStatus(employee.status) === 'terminated') return;
         if (!window.confirm(`هل تريد أرشفة ملف ${employee.name} مع الاحتفاظ بسجلاته؟`)) return;
-        const saved = await saveHRRecord('jilco_hr_employees', employee.id, { ...employee, status: 'terminated' });
+        const saved = await saveHRRecord('jilco_hr_employees', employee.id, {
+            ...employee, status: 'terminated',
+            ...({ terminationDate: (employee as any).terminationDate || riyadhDateString(),
+                 terminationReason: (employee as any).terminationReason || 'employer' } as any),
+        });
         ensureSaved(saved, 'تعذرت أرشفة الموظف. تحقق من الاتصال ثم أعد المحاولة.');
     };
 
@@ -448,7 +462,9 @@ export const HRModule: React.FC = () => {
         setPayrollMessage('');
         setGeneratedPayrolls([]);
         setFirstPayments({});
-        let activeEmployees = employees.filter(e => e.status === 'active');
+        // Paid leave (vacation/on_leave) stays in the run; mid-month join,
+        // termination and approved unpaid leave prorate fixed salary.
+        let activeEmployees = employees.filter(e => payrollProration(e, payrollMonth, leaves).eligible);
 
         if (selectedEmployeeForPayroll !== 'all') {
             activeEmployees = activeEmployees.filter(e => e.id === selectedEmployeeForPayroll);
@@ -478,8 +494,10 @@ export const HRModule: React.FC = () => {
                     .reduce((sum, c) => sum + c.commissionAmount, 0);
 
                 // Apply the policy effective for the selected payroll month.
+                const proration = payrollProration(emp, payrollMonth, leaves);
+                const factor = proration.factor;
                 const gosi = applyGosiDeduction && emp.nationalIdType === 'saudi'
-                    ? ((emp.basicSalary || 0) + (emp.housingAllowance || 0)) * rules.gosiRate
+                    ? ((emp.basicSalary || 0) + (emp.housingAllowance || 0)) * factor * rules.gosiRate
                     : 0;
 
                 // Calculate active loan deductions
@@ -494,11 +512,11 @@ export const HRModule: React.FC = () => {
                     .filter(row => row.employeeId === emp.id && row.month === payrollMonth)
                     .reduce((sum, row) => sum + (row.absenceDays || 0) * dailyRate + (row.delayHours || 0) * hourlyRate, 0);
 
-                const totalAllowances = (emp.housingAllowance || 0) + (emp.transportAllowance || 0) + (emp.otherAllowances || 0);
+                const totalAllowances = ((emp.housingAllowance || 0) + (emp.transportAllowance || 0) + (emp.otherAllowances || 0)) * factor;
                 const overtimeAmount = roundMoney(attendance
                     .filter(row => row.employeeId === emp.id && row.month === payrollMonth)
                     .reduce((sum, row) => sum + (row.overtimeHours ?? 0) * (row.overtimeRate ?? 0), 0));
-                const totalAdditions = (emp.basicSalary || 0) + totalAllowances + empCommissions + overtimeAmount;
+                const totalAdditions = (emp.basicSalary || 0) * factor + totalAllowances + empCommissions + overtimeAmount;
                 const totalDeductions = gosi + loanDed + absDed;
 
                 return {
@@ -506,10 +524,10 @@ export const HRModule: React.FC = () => {
                     employeeId: emp.id,
                     employeeName: emp.name,
                     month: payrollMonth,
-                    basicSalary: emp.basicSalary || 0,
-                    housingAllowance: emp.housingAllowance || 0,
-                    transportAllowance: emp.transportAllowance || 0,
-                    otherAllowances: emp.otherAllowances || 0,
+                    basicSalary: roundMoney((emp.basicSalary || 0) * factor),
+                    housingAllowance: roundMoney((emp.housingAllowance || 0) * factor),
+                    transportAllowance: roundMoney((emp.transportAllowance || 0) * factor),
+                    otherAllowances: roundMoney((emp.otherAllowances || 0) * factor),
                     commissions: empCommissions,
                     overtimeAmount,
                     gosiDeduction: gosi,
@@ -578,7 +596,7 @@ export const HRModule: React.FC = () => {
                 id: `EP-${record.month}-${record.employeeId}`,
                 employeeId: record.employeeId,
                 employeeName: record.employeeName,
-                date: new Date().toISOString().split('T')[0],
+                date: riyadhDateString(),
                 amount: paymentAmounts[index],
                 paymentMethod: firstPayments[record.id]?.method ?? 'transfer',
                 description: `راتب شهر ${record.month}` + (record.bonuses > 0 ? ' مكافأة' : '') + (totalDed > 0 ? ' استقطاع' : ''),
@@ -708,6 +726,21 @@ export const HRModule: React.FC = () => {
                             </select>
                         </div>
                     </div>
+                    {normalizeEmployeeStatus(currentEmployee.status) === 'terminated' && (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 rounded border border-red-200 bg-red-50 p-2.5">
+                            <div>
+                                <label htmlFor="hr-employee-termination-date" className={voucherLabelClass}>تاريخ إنهاء الخدمة *</label>
+                                <input id="hr-employee-termination-date" title="تاريخ إنهاء الخدمة" type="date" className={voucherInputClass} value={(currentEmployee as any).terminationDate || ''} onChange={e => setCurrentEmployee({ ...currentEmployee, ...({ terminationDate: e.target.value } as any) })} />
+                            </div>
+                            <div>
+                                <label htmlFor="hr-employee-termination-reason" className={voucherLabelClass}>سبب إنهاء الخدمة *</label>
+                                <select id="hr-employee-termination-reason" title="سبب إنهاء الخدمة" className={voucherInputClass} value={(currentEmployee as any).terminationReason || ''} onChange={e => setCurrentEmployee({ ...currentEmployee, ...({ terminationReason: e.target.value } as any) })}>
+                                    <option value="">-- اختر السبب --</option>
+                                    {Object.entries(TERMINATION_REASONS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+                                </select>
+                            </div>
+                        </div>
+                    )}
                     <div>
                         <label htmlFor="hr-employee-13" className={`${voucherLabelClass} flex items-center gap-1`}><Wrench size={12} /> العهد المستلمة (افصل بفاصلة)</label>
                         <textarea id="hr-employee-13"
@@ -742,7 +775,7 @@ export const HRModule: React.FC = () => {
                         <label htmlFor="hr-commission-1" className={voucherLabelClass}>الموظف المستحق</label>
                         <select id="hr-commission-1" title="الموظف المستحق للعمولة" className={voucherInputClass} value={currentCommission.employeeId || ''} onChange={e => setCurrentCommission({ ...currentCommission, employeeId: e.target.value })}>
                             <option value="">-- اختر موظف --</option>
-                            {employees.filter(e => e.status === 'active' && (e.role === 'sales' || e.role === 'manager')).map(e => <option key={e.id} value={e.id}>{e.name}</option>)}
+                            {employees.filter(e => ['active', 'vacation'].includes(normalizeEmployeeStatus(e.status)) && (e.role === 'sales' || e.role === 'manager')).map(e => <option key={e.id} value={e.id}>{e.name}</option>)}
                         </select>
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -817,7 +850,7 @@ export const HRModule: React.FC = () => {
                         <label htmlFor="hr-loan-1" className={voucherLabelClass}>الموظف</label>
                         <select id="hr-loan-1" title="الموظف" className={voucherInputClass} value={currentLoan.employeeId || ''} onChange={e => setCurrentLoan({ ...currentLoan, employeeId: e.target.value })}>
                             <option value="">-- اختر الموظف --</option>
-                            {employees.filter(e => e.status === 'active').map(e => <option key={e.id} value={e.id}>{e.name}</option>)}
+                            {employees.filter(e => ['active', 'vacation'].includes(normalizeEmployeeStatus(e.status))).map(e => <option key={e.id} value={e.id}>{e.name}</option>)}
                         </select>
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -871,7 +904,7 @@ export const HRModule: React.FC = () => {
                             <label htmlFor="hr-attendance-1" className={voucherLabelClass}>الموظف</label>
                             <select id="hr-attendance-1" title="الموظف" className={voucherInputClass} value={currentAttendance.employeeId || ''} onChange={e => setCurrentAttendance({ ...currentAttendance, employeeId: e.target.value })}>
                                 <option value="">-- اختر --</option>
-                                {employees.filter(e => e.status === 'active').map(e => <option key={e.id} value={e.id}>{e.name}</option>)}
+                                {employees.filter(e => ['active', 'vacation'].includes(normalizeEmployeeStatus(e.status))).map(e => <option key={e.id} value={e.id}>{e.name}</option>)}
                             </select>
                         </div>
                         <div>
@@ -927,7 +960,7 @@ export const HRModule: React.FC = () => {
                         <label htmlFor="hr-leave-1" className={voucherLabelClass}>الموظف</label>
                         <select id="hr-leave-1" title="الموظف" className={voucherInputClass} value={currentLeave.employeeId || ''} onChange={e => setCurrentLeave({ ...currentLeave, employeeId: e.target.value })}>
                             <option value="">-- اختر --</option>
-                            {employees.filter(e => e.status === 'active').map(e => <option key={e.id} value={e.id}>{e.name}</option>)}
+                            {employees.filter(e => ['active', 'vacation'].includes(normalizeEmployeeStatus(e.status))).map(e => <option key={e.id} value={e.id}>{e.name}</option>)}
                         </select>
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1265,17 +1298,17 @@ export const HRModule: React.FC = () => {
                         </button>
                     )}
                     {canManageHR && activeTab === 'commissions' && (
-                        <button title="تسجيل عمولة" onClick={() => { setCurrentCommission({ status: 'pending', date: new Date().toISOString().split('T')[0] }); setShowCommissionForm(true); }} className={voucherBtnPrimaryClass}>
+                        <button title="تسجيل عمولة" onClick={() => { setCurrentCommission({ status: 'pending', date: riyadhDateString() }); setShowCommissionForm(true); }} className={voucherBtnPrimaryClass}>
                             <Plus size={15} /> تسجيل عمولة
                         </button>
                     )}
                     {canManageHR && activeTab === 'loans' && (
-                        <button title="تسجيل سلفة جديدة" onClick={() => { setCurrentLoan({ status: 'active', startDate: new Date().toISOString().slice(0, 7) }); setShowLoanForm(true); }} className={voucherBtnPrimaryClass}>
+                        <button title="تسجيل سلفة جديدة" onClick={() => { setCurrentLoan({ status: 'active', startDate: riyadhDateString().slice(0, 7) }); setShowLoanForm(true); }} className={voucherBtnPrimaryClass}>
                             <Plus size={15} /> سلفة جديدة
                         </button>
                     )}
                     {canManageHR && activeTab === 'attendance' && (
-                        <button title="تسجيل غياب أو تأخير" onClick={() => { setCurrentAttendance({ month: new Date().toISOString().slice(0, 7), absenceDays: 0, delayHours: 0 }); setShowAttendanceForm(true); }} className={voucherBtnPrimaryClass}>
+                        <button title="تسجيل غياب أو تأخير" onClick={() => { setCurrentAttendance({ month: riyadhDateString().slice(0, 7), absenceDays: 0, delayHours: 0 }); setShowAttendanceForm(true); }} className={voucherBtnPrimaryClass}>
                             <Plus size={15} /> تسجيل غياب/تأخير
                         </button>
                     )}
@@ -1342,8 +1375,8 @@ export const HRModule: React.FC = () => {
                                                 <p className="m-0 font-bold text-slate-500">{ROLES[emp.role]}</p>
                                             </div>
                                         </div>
-                                        <span className={`inline-block shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-black ${STATUSES[emp.status].color}`}>
-                                            {STATUSES[emp.status].label}
+                                        <span className={`inline-block shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-black ${STATUSES[normalizeEmployeeStatus(emp.status) as EmployeeStatus].color}`}>
+                                            {STATUSES[normalizeEmployeeStatus(emp.status) as EmployeeStatus].label}
                                         </span>
                                     </div>
                                     <div className="grid flex-1 gap-2 p-3">
@@ -1379,15 +1412,15 @@ export const HRModule: React.FC = () => {
                                     <div className="mt-auto flex flex-wrap items-center gap-2 border-t border-slate-200 bg-slate-50 p-2">
                                         <button title="مكافأة نهاية الخدمة" onClick={() => {
                                             const total = (emp.basicSalary || 0) + (emp.housingAllowance || 0) + (emp.transportAllowance || 0) + (emp.otherAllowances || 0);
-                                            const eos = calculateEOS(emp.joinDate, total);
-                                            alert(`مكافأة نهاية الخدمة التقديرية للموظف ${emp.name}:\n\nتاريخ المباشرة: ${emp.joinDate}\nالراتب الإجمالي: ${total} ريال\n\nالمكافأة المستحقة: ${eos.toLocaleString(undefined, {maximumFractionDigits:2})} ريال`);
+                                            const eos = calculateEOS(emp, total);
+                                            alert(`مكافأة نهاية الخدمة التقديرية للموظف ${emp.name}:\n\nتاريخ المباشرة: ${emp.joinDate}\n${normalizeEmployeeStatus(emp.status) === 'terminated' ? `تاريخ إنهاء الخدمة: ${(emp as any).terminationDate || 'غير مسجل'}\nسبب الإنهاء: ${TERMINATION_REASONS[(emp as any).terminationReason] || 'غير مسجل'}\n` : ''}الراتب الإجمالي: ${total} ريال\n\nالمكافأة المستحقة: ${eos.toLocaleString(undefined, {maximumFractionDigits:2})} ريال`);
                                         }} className={voucherBtnClass}><Award size={14} /> نهاية الخدمة</button>
 
                                         <button title="كشف حساب موظف" onClick={() => setViewStatementEmployeeId(emp.id)} className={voucherBtnClass}><FileSpreadsheet size={14} /> كشف الحساب</button>
 
                                         {canManageHR && <div className="ms-auto flex gap-1">
                                             <button title="تعديل الموظف" onClick={() => { setCurrentEmployee(emp); setShowEmployeeForm(true); }} className={voucherIconBtnClass}><Edit size={16} /></button>
-                                            {hasPermission('delete_records') && emp.status !== 'terminated' && <button title="أرشفة الموظف" onClick={() => archiveEmployee(emp)} className={`${voucherIconBtnClass} text-red-700`}><Trash2 size={16} /></button>}
+                                            {hasPermission('delete_records') && normalizeEmployeeStatus(emp.status) !== 'terminated' && <button title="أرشفة الموظف" onClick={() => archiveEmployee(emp)} className={`${voucherIconBtnClass} text-red-700`}><Trash2 size={16} /></button>}
                                         </div>}
                                     </div>
                                 </div>
@@ -1512,7 +1545,7 @@ export const HRModule: React.FC = () => {
                                         className={voucherInputClass}
                                     >
                                         <option value="all">الكل</option>
-                                        {employees.filter(e => e.status === 'active').map(e => <option key={e.id} value={e.id}>{e.name}</option>)}
+                                        {employees.filter(e => ['active', 'vacation'].includes(normalizeEmployeeStatus(e.status))).map(e => <option key={e.id} value={e.id}>{e.name}</option>)}
                                     </select>
                                 </div>
                                 <label className="flex min-h-10 cursor-pointer items-center gap-2 whitespace-nowrap rounded border border-slate-300 bg-slate-50 px-3 py-1.5 font-extrabold text-slate-700 sm:min-h-8">

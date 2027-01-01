@@ -35,12 +35,15 @@ const unwrapAll = (rows: any[]) => (rows || []).map(unwrapRecord);
 
 export const ManagerDashboard: React.FC<{ setView?: (view: SystemView) => void }> = ({ setView }) => {
   const { currentUser, hasPermission } = useAuth();
-  const { quotes, invoices, receipts } = useSales();
-  const { projects, phases, contracts, expenses, claims, documents } = useProject();
-  const { purchaseInvoices, supplierPayments } = usePurchase();
-  const { supplierProducts, inventoryTransactions } = useInventory();
-  const { hrEmployees, hrPayrolls, hrEmployeePayments, hrLeaves, hrCommissions, hrAttendance } = useHR();
-  const { subcontracts } = useSubcontract();
+  const { quotes, invoices, receipts, taxNotes, saveSalesRecord } = useSales();
+  const { projects, phases, contracts, expenses, claims, documents, saveProjectRecord } = useProject();
+  const { purchaseInvoices, supplierPayments, savePurchaseRecord } = usePurchase();
+  const { supplierProducts, inventoryTransactions, saveInventoryRecord } = useInventory();
+  const {
+    hrEmployees, hrPayrolls, hrEmployeePayments, hrLeaves, hrCommissions, hrAttendance,
+    saveHRRecord, resolveHRLeave, approveHRPayrollBatch,
+  } = useHR();
+  const { subcontracts, approvePayment, setArchive } = useSubcontract();
   const {
     bankAccounts, approvals, approvalSettings, saveManagerRecord,
   } = useManager();
@@ -53,7 +56,11 @@ export const ManagerDashboard: React.FC<{ setView?: (view: SystemView) => void }
   const [accountForm, setAccountForm] = useState<any>(null);
   const [limitsForm, setLimitsForm] = useState<any>(null);
 
-  const today = new Date().toISOString().slice(0, 10);
+  // Business day in Asia/Riyadh, not UTC (00:00-03:00 Riyadh is still
+  // yesterday in UTC).
+  const today = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Riyadh', year: 'numeric', month: '2-digit', day: '2-digit',
+  }).format(new Date());
   const range = periodRange(period, today);
   const settings = useMemo(
     () => unwrapAll(approvalSettings).find((row: any) => row.id === 'default') || {},
@@ -78,12 +85,12 @@ export const ManagerDashboard: React.FC<{ setView?: (view: SystemView) => void }
       accounts: bankAccounts, receipts: receiptRows, expenses: expenseRows,
       supplierPayments, employeePayments: hrEmployeePayments,
     });
-    const receivables = computeReceivables({ invoices: invoiceRows, claims: claimRows }, today);
+    const receivables = computeReceivables({ invoices: invoiceRows, claims: claimRows, taxNotes }, today);
     const payables = computePayables({
       purchaseInvoices: purchaseRows, payrolls: payrollRows, subcontracts,
     });
     const expected = computeExpectedCashFlow({
-      invoices: invoiceRows, claims: claimRows, purchaseInvoices: purchaseRows,
+      invoices: invoiceRows, claims: claimRows, taxNotes, purchaseInvoices: purchaseRows,
       payrolls: payrollRows, subcontracts,
     }, today, 30);
     const collectedPeriod = managerMoney(receiptRows
@@ -92,7 +99,7 @@ export const ManagerDashboard: React.FC<{ setView?: (view: SystemView) => void }
     const pending = collectPendingApprovals({
       purchaseInvoices: purchaseRows, contracts: contractRows, quotes,
       claims: claimRows, payrolls: payrollRows, leaves: hrLeaves,
-      commissions: hrCommissions, approvals,
+      commissions: hrCommissions, approvals, subcontracts,
     });
     const stock = inventoryStock({ products: supplierProducts, transactions: inventoryTransactions });
     const eos = endOfServiceSummary(employeeRows, today);
@@ -161,7 +168,7 @@ export const ManagerDashboard: React.FC<{ setView?: (view: SystemView) => void }
   }, [invoices, receipts, claims, contracts, projects, phases, expenses, purchaseInvoices,
     supplierPayments, hrPayrolls, hrEmployees, hrEmployeePayments, hrLeaves, hrCommissions,
     hrAttendance, subcontracts, bankAccounts, approvals, quotes, documents,
-    supplierProducts, inventoryTransactions, period]);
+    supplierProducts, inventoryTransactions, period, taxNotes]);
 
   const canOpen = (view: SystemView) => {
     const permissions: Partial<Record<SystemView, string>> = {
@@ -180,6 +187,179 @@ export const ManagerDashboard: React.FC<{ setView?: (view: SystemView) => void }
     setView?.('projects');
   };
 
+  // The inbox decision must move the document itself, not only write a
+  // register row: purchase approval stocks inventory, payroll approval
+  // pays, a subcontract certificate advances its approval stage, etc.
+  // The transition runs first; the register row (with the document
+  // fingerprint) is written after, so a failed transition never hides
+  // the item and a later edit brings it back.
+  const executeTransition = async (
+    item: any, decision: 'approved' | 'rejected', reason: string,
+  ): Promise<string> => {
+    const now = new Date().toISOString();
+    const actor = { approvedBy: currentUser?.id || '', approvedByName: currentUser?.name || '' };
+    const rejectStamp = {
+      rejectedAt: now, rejectedBy: currentUser?.id || '',
+      rejectedByName: currentUser?.name || '', rejectionReason: reason,
+    };
+    const mustSave = async (saved: Promise<boolean> | boolean, what: string) => {
+      if (!await saved) throw new Error(`تعذر ${what}. لم يُسجل القرار.`);
+    };
+
+    if (item.documentType === 'purchase_invoice') {
+      const invoice = unwrapAll(purchaseInvoices).find((row: any) => row.id === item.documentId);
+      if (!invoice) throw new Error('فاتورة الشراء غير موجودة. حدّث الصفحة.');
+      if (decision === 'rejected') {
+        await mustSave(savePurchaseRecord('jilco_purchase_invoices', invoice.id,
+          { ...invoice, status: 'rejected', ...rejectStamp }), 'رفض فاتورة الشراء');
+        return 'رُفضت فاتورة الشراء ولم تدخل المخزون أو المستحقات.';
+      }
+      const alreadyStocked = invoice.stockApplied ?? invoice.status !== 'draft';
+      await mustSave(savePurchaseRecord('jilco_purchase_invoices', invoice.id, {
+        ...invoice, status: 'approved', approvedAt: now, ...actor, stockApplied: true,
+      }), 'اعتماد فاتورة الشراء');
+      if (alreadyStocked) return 'اعتُمدت فاتورة الشراء (المخزون كان مضافًا مسبقًا).';
+      // Stock in matched products once, aggregating duplicate lines.
+      const byProduct = new Map<string, { product: any; quantity: number }>();
+      (invoice.items || []).forEach((line: any) => {
+        const product = unwrapAll(supplierProducts).find((row: any) => row.name === line.description);
+        if (!product) return;
+        const entry = byProduct.get(product.id) || { product, quantity: 0 };
+        entry.quantity += Number(line.quantity) || 0;
+        byProduct.set(product.id, entry);
+      });
+      let stocked = 0;
+      for (const { product, quantity } of byProduct.values()) {
+        const okProduct = await saveInventoryRecord('jilco_supplier_products', product.id, {
+          ...product, currentQuantity: (Number(product.currentQuantity) || 0) + quantity,
+        });
+        const okTrx = okProduct && await saveInventoryRecord('jilco_inventory_transactions',
+          `INV-TRX-${invoice.id}-${product.id}`, {
+            id: `INV-TRX-${invoice.id}-${product.id}`,
+            productId: product.id, productName: product.name, date: today,
+            type: 'in', quantity, referenceSource: 'purchase',
+            referenceId: invoice.number, notes: `شراء آلي فاتورة ${invoice.number} (اعتماد لوحة المدير)`,
+          });
+        if (!okProduct || !okTrx) {
+          throw new Error(`اعتُمدت الفاتورة لكن تعذر إدخال «${product.name}» للمخزون. راجع المخزون قبل إعادة المحاولة حتى لا تتكرر الكمية.`);
+        }
+        stocked += 1;
+      }
+      return stocked
+        ? `اعتُمدت فاتورة الشراء وأُدخلت ${stocked} أصناف مطابقة إلى المخزون.`
+        : 'اعتُمدت فاتورة الشراء. لا أصناف مطابقة لمنتجات المخزون فلم يُدخل شيء.';
+    }
+
+    if (item.documentType === 'claim') {
+      const claim = unwrapAll(claims).find((row: any) => row.id === item.documentId);
+      if (!claim) throw new Error('المطالبة غير موجودة. حدّث الصفحة.');
+      await mustSave(saveProjectRecord('jilco_claims_archive', claim.id, decision === 'approved'
+        ? { ...claim, status: 'approved', approvedAt: now, ...actor }
+        : { ...claim, status: 'rejected', ...rejectStamp }), 'تحديث المطالبة');
+      return decision === 'approved' ? 'اعتُمدت المطالبة وأصبحت مستحقة.' : 'رُفضت المطالبة وخرجت من المستحقات.';
+    }
+
+    if (item.documentType === 'payroll') {
+      const ids: string[] = item.meta?.recordIds || [];
+      const records = unwrapAll(hrPayrolls).filter((row: any) => ids.includes(row.id));
+      if (!records.length) throw new Error('سجلات المسير غير موجودة. حدّث الصفحة.');
+      if (decision === 'rejected') {
+        for (const record of records) {
+          await mustSave(saveHRRecord('jilco_hr_payrolls', record.id,
+            { ...record, status: 'rejected', ...rejectStamp }), 'رفض المسير');
+        }
+        return 'رُفض المسير ولم يُصرف منه شيء.';
+      }
+      const approvedPayrolls = records.map((record: any) => ({ ...record, status: 'paid' }));
+      const payments = approvedPayrolls.map((record: any) => ({
+        id: `EP-${record.month}-${record.employeeId}`,
+        employeeId: record.employeeId, employeeName: record.employeeName,
+        date: today, amount: Number(record.netSalary ?? record.netAmount ?? record.totalNet) || 0,
+        paymentMethod: 'transfer', description: `راتب شهر ${record.month}`,
+        payrollId: record.id, status: 'completed',
+      }));
+      const result = await approveHRPayrollBatch(approvedPayrolls as never, payments as never, [], []);
+      if (!result.success) throw new Error(result.error || 'تعذر اعتماد المسير وصرفه. لم يُسجل القرار.');
+      return 'اعتُمد المسير وصُرفت رواتبه كاملة.';
+    }
+
+    if (item.documentType === 'subcontract_certificate') {
+      const contract = unwrapAll(subcontracts).find((row: any) => row.id === item.meta?.subcontractId);
+      const payment = (contract?.payments || []).find((row: any) => row.id === item.documentId);
+      if (!payment) throw new Error('مستخلص الباطن غير موجود. حدّث الصفحة.');
+      if (decision === 'rejected') {
+        // No reject action exists server-side; archiving removes it from
+        // pending/payables reversibly, with the reason in the register.
+        if (!await setArchive('certificate', payment.id, true)) {
+          throw new Error('تعذر رفض المستخلص. لم يُسجل القرار.');
+        }
+        return 'رُفض مستخلص الباطن وأُرشف (قابل للاسترجاع من عقود الباطن).';
+      }
+      if (!await approvePayment(payment)) {
+        throw new Error('تعذر اعتماد مستخلص الباطن. لم يُسجل القرار.');
+      }
+      return item.meta?.stage === 'finance'
+        ? 'اعتُمد مستخلص الباطن ماليًا وأصبح مستحقًا للصرف.'
+        : 'اعتُمد مستخلص الباطن هندسيًا وبانتظار الاعتماد المالي.';
+    }
+
+    if (item.documentType === 'contract') {
+      const wrapped = (contracts || []).find((row: any) =>
+        (row?.data?.id || row?.id) === item.documentId);
+      if (!wrapped) throw new Error('العقد غير موجود. حدّث الصفحة.');
+      const data = wrapped.data || wrapped;
+      const nextData = decision === 'approved'
+        ? { ...data, status: 'approved', approvedAt: now }
+        : { ...data, status: 'cancelled', cancelledReason: reason, ...rejectStamp };
+      await mustSave(saveProjectRecord('jilco_contracts_archive', item.documentId,
+        wrapped.data ? { ...wrapped, data: nextData } : nextData), 'تحديث العقد');
+      return decision === 'approved' ? 'اعتُمد العقد.' : 'رُفض العقد وأُلغي مع السبب.';
+    }
+
+    if (item.documentType === 'quote_discount') {
+      const quote = unwrapAll(quotes).find((row: any) => row.id === item.documentId);
+      if (!quote) throw new Error('عرض السعر غير موجود. حدّث الصفحة.');
+      const details = quote.details || quote;
+      const nextQuote = decision === 'approved'
+        ? {
+          ...quote,
+          details: {
+            ...details, discountApproved: true,
+            discountApprovedAt: now, discountApprovedBy: currentUser?.name || '',
+          },
+        }
+        : {
+          ...quote,
+          details: { ...details, discountAmount: 0, discountApproved: false },
+          items: (quote.items || []).map((line: any) => ({
+            ...line, discount: 0,
+            total: Math.round((Number(line.quantity) || 0) * (Number(line.unitPrice) || 0) * 100) / 100,
+          })),
+        };
+      await mustSave(saveSalesRecord('jilco_quotes_archive', quote.id, nextQuote), 'تحديث عرض السعر');
+      return decision === 'approved'
+        ? 'اعتُمد خصم عرض السعر.'
+        : 'رُفض الخصم وأُزيل من بنود العرض.';
+    }
+
+    if (item.documentType === 'leave') {
+      const result = await resolveHRLeave(item.documentId, decision);
+      if (!result.success) throw new Error(result.error || 'تعذر تحديث طلب الإجازة. لم يُسجل القرار.');
+      return decision === 'approved' ? 'اعتُمدت الإجازة.' : 'رُفضت الإجازة.';
+    }
+
+    if (item.documentType === 'commission') {
+      const commission = unwrapAll(hrCommissions).find((row: any) => row.id === item.documentId);
+      if (!commission) throw new Error('العمولة غير موجودة. حدّث الصفحة.');
+      await mustSave(saveHRRecord('jilco_hr_commissions', commission.id, decision === 'approved'
+        ? { ...commission, status: 'approved', approvedAt: now, ...actor }
+        : { ...commission, status: 'rejected', ...rejectStamp }), 'تحديث العمولة');
+      return decision === 'approved' ? 'اعتُمدت العمولة.' : 'رُفضت العمولة.';
+    }
+
+    throw new Error('نوع مستند غير معروف في صندوق الاعتمادات.');
+  };
+
   const decide = async (item: any, decision: 'approved' | 'rejected', reason = '') => {
     if (!currentUser) return;
     if (!canApproveAmount(currentUser.role, item.amount, settings)) {
@@ -188,18 +368,16 @@ export const ManagerDashboard: React.FC<{ setView?: (view: SystemView) => void }
     }
     setBusyKey(item.key); setMessage('');
     try {
+      const outcome = await executeTransition(item, decision, reason);
       const record = buildApprovalRecord(item, decision, {
         id: currentUser.id, name: currentUser.name, role: currentUser.role,
       }, reason);
       const saved = await saveManagerRecord(APPROVALS_COLLECTION, record.id, record);
-      setMessage(saved
-        ? (decision === 'approved'
-          ? `سُجل اعتماد «${item.title}». افتح المستند لإتمام انتقاله في قسمه.`
-          : `سُجل رفض «${item.title}» مع السبب.`)
-        : 'تعذر حفظ قرار الاعتماد. أعد المحاولة.');
-      if (saved) { setRejecting(null); setRejectReason(''); }
+      setMessage(saved ? outcome
+        : `${outcome} لكن تعذر حفظ سجل القرار في سجل الاعتمادات.`);
+      setRejecting(null); setRejectReason('');
     } catch (error: any) {
-      setMessage(error?.message || 'تعذر تسجيل القرار.');
+      setMessage(error?.message || 'تعذر تنفيذ القرار.');
     } finally {
       setBusyKey('');
     }
@@ -226,6 +404,10 @@ export const ManagerDashboard: React.FC<{ setView?: (view: SystemView) => void }
   };
 
   const saveLimits = async () => {
+    if (currentUser?.role !== 'admin') {
+      setMessage('ضبط حدود الاعتماد للمدير العام (admin) فقط.');
+      return;
+    }
     const record = {
       id: 'default',
       limits: {
@@ -382,6 +564,7 @@ export const ManagerDashboard: React.FC<{ setView?: (view: SystemView) => void }
                 حدود الاعتماد: مدير {money(approvalLimitFor('manager', settings))} ·
                 محاسب {money(approvalLimitFor('accountant', settings))} · تصعيد بعد 48 ساعة
               </span>
+              {currentUser?.role === 'admin' ? (
               <button type="button" className={voucherBtnClass}
                 onClick={() => setLimitsForm({
                   manager: approvalLimitFor('manager', settings),
@@ -390,6 +573,9 @@ export const ManagerDashboard: React.FC<{ setView?: (view: SystemView) => void }
                 })}>
                 ضبط الحدود
               </button>
+              ) : (
+                <span className="text-[11px] font-bold text-slate-500">ضبط الحدود للمدير العام فقط</span>
+              )}
               <span className="text-[11px] font-bold text-slate-500">
                 سجل القرارات المحفوظة: {unwrapAll(approvals).length}
               </span>
@@ -465,7 +651,7 @@ export const ManagerDashboard: React.FC<{ setView?: (view: SystemView) => void }
                     {data.stock.filter((row: any) => row.belowReorder).length}
                   </b>
                   <span className="block text-[11px] text-slate-500">
-                    بلا حد طلب مضبوط: {data.stock.filter((row: any) => row.reorderLevel == null).length}
+                    حد الطلب الافتراضي 5 ما لم يُضبط للصنف حد خاص
                   </span>
                 </button>
               </li>
@@ -736,7 +922,7 @@ export const ManagerDashboard: React.FC<{ setView?: (view: SystemView) => void }
           <span><Briefcase size={12} className="me-1 inline" />هامش المشروع قبل الضريبة</span>
           <span><ShoppingBag size={12} className="me-1 inline" />حد الطلب يُضبط من شاشة المخزون</span>
           <span><Package size={12} className="me-1 inline" />كل رقم ينقر لمصدره</span>
-          <span><ScrollText size={12} className="me-1 inline" />قرار الاعتماد يُسجل هنا ويُتمم انتقال المستند في قسمه</span>
+          <span><ScrollText size={12} className="me-1 inline" />قرار الاعتماد ينفّذ انتقال المستند فعليًا ويُسجل هنا</span>
           <span><FileText size={12} className="me-1 inline" />التدفق المتوقع تقدير موسوم</span>
           <span><Wallet size={12} className="me-1 inline" />نهاية الخدمة: نصف شهر لأول خمس سنوات ثم شهر</span>
         </p>
