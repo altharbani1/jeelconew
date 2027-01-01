@@ -126,6 +126,7 @@ export interface ReceiptData {
   invoiceId?: string;
   customerId?: string;
   projectId?: string;
+  bankAccountId?: string;
 }
 
 export interface InvoiceData {
@@ -294,6 +295,8 @@ export interface SupplierProduct {
   purchasePrice: number;
   unit: string; // e.g., pcs, set, meter
   currentQuantity?: number; // Added for Inventory Management
+  reorderLevel?: number;
+  reorderQuantity?: number;
 }
 
 export type InventoryTransactionType = 'in' | 'out';
@@ -366,6 +369,7 @@ export interface Expense {
   attachments: Attachment[];
   projectId?: string; // Link to Project
   projectName?: string; // Cache Project Name
+  bankAccountId?: string;
 }
 
 // --- SPECS DATABASE TYPES ---
@@ -865,6 +869,7 @@ export type UserRole = 'admin' | 'sales' | 'accountant' | 'technician' | 'manage
 export type Permission =
   // Views
   | 'view_dashboard'
+  | 'view_manager_dashboard'
   | 'view_users'
   | 'view_company_profile'
   | 'view_specs_manager'
@@ -916,13 +921,13 @@ export enum AIRequestType {
   IMPROVE_TEXT = 'IMPROVE_TEXT'
 }
 
-export type SystemView = 'dashboard' | 'quotes' | 'invoices' | 'receipts' | 'contracts' | 'projects' | 'company_profile' | 'specs_manager' | 'customers' | 'purchases' | 'warranties' | 'calculator' | 'claims' | 'expenses' | 'hr' | 'smart_elevator' | 'users' | 'forms' | 'documents' | 'activity_log' | 'inventory' | 'financial_report' | 'maintenance' | 'subcontracts';
+export type SystemView = 'dashboard' | 'quotes' | 'invoices' | 'receipts' | 'contracts' | 'projects' | 'company_profile' | 'specs_manager' | 'customers' | 'purchases' | 'warranties' | 'calculator' | 'claims' | 'expenses' | 'hr' | 'smart_elevator' | 'users' | 'forms' | 'documents' | 'activity_log' | 'inventory' | 'financial_report' | 'maintenance' | 'subcontracts' | 'manager_dashboard';
 
 // --- PERMISSIONS CONFIGURATION ---
 export const ROLE_PERMISSIONS: Record<UserRole, Permission[]> = {
   admin: [], // Admin gets everything by default in logic
   manager: [
-    'view_dashboard', 'view_quotes', 'view_contracts', 'view_customers',
+    'view_dashboard', 'view_manager_dashboard', 'view_quotes', 'view_contracts', 'view_customers',
     'view_invoices', 'view_receipts', 'view_expenses', 'view_purchases',
     'view_claims', 'view_projects', 'view_hr', 'view_smart_elevator',
     'view_reports', 'view_warranties', 'view_calculator', 'view_specs_manager',
@@ -948,6 +953,7 @@ export const ROLE_PERMISSIONS: Record<UserRole, Permission[]> = {
 // Export ALL Permissions for UI Generation
 export const ALL_PERMISSIONS: { id: Permission, label: string, type: 'view' | 'action' }[] = [
   { id: 'view_dashboard', label: 'الرئيسية', type: 'view' },
+  { id: 'view_manager_dashboard', label: 'لوحة المدير', type: 'view' },
   { id: 'view_customers', label: 'العملاء', type: 'view' },
   { id: 'view_quotes', label: 'عروض الأسعار', type: 'view' },
   { id: 'view_contracts', label: 'العقود', type: 'view' },

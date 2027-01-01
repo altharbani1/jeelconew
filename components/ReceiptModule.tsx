@@ -8,6 +8,7 @@ import { useAuth } from '../contexts/AuthContext.tsx';
 import { useData } from '../contexts/DataContext.tsx';
 import { useSales } from '../contexts/SalesContext.tsx';
 import { useMaintenance } from '../contexts/MaintenanceContext.tsx';
+import { useManager } from '../contexts/ManagerContext.tsx';
 import { adjustedInvoiceAmounts } from '../lib/taxNotes.mjs';
 import { amountInArabicWords } from '../lib/invoiceCalculations.mjs';
 import { VoucherPrint, VoucherSaveNotice, VoucherPage, VoucherTabs, VoucherStats, VoucherBadge, paymentMethodLabels, voucherFontStyle, voucherInputClass, voucherLabelClass, voucherSectionClass, voucherSectionTitleClass, voucherBtnClass, voucherBtnPrimaryClass, voucherBtnNavyClass, voucherIconBtnClass, voucherThClass, voucherTdClass } from './VoucherPrint.tsx';
@@ -32,6 +33,7 @@ export const ReceiptModule: React.FC<{ initialView?: 'list' | 'editor' | 'statem
         saveSalesRecord, deleteSalesRecord
     } = useSales();
     const { contracts, tickets } = useMaintenance();
+    const { bankAccounts: ledgerAccounts } = useManager();
 
     const [viewMode, setViewMode] = useState<'list' | 'editor' | 'statement'>(initialView);
     const [searchTerm, setSearchTerm] = useState('');
@@ -373,6 +375,7 @@ export const ReceiptModule: React.FC<{ initialView?: 'list' | 'editor' | 'statem
                                 <div><label className={voucherLabelClass}>{currentReceipt.paymentMethod === 'check' ? 'رقم الشيك' : 'رقم مرجع التحويل'}</label><input title="رقم المرجع" type="text" value={currentReceipt.checkNumber || ''} onChange={(e) => setCurrentReceipt({ ...currentReceipt, checkNumber: e.target.value })} className={voucherInputClass} dir="ltr" /></div>
                             </div>
                         )}
+                        <div className="mt-3"><label className={voucherLabelClass}>حساب الإيداع (دفتر البنك والصندوق)</label><select title="حساب الإيداع" value={currentReceipt.bankAccountId || ''} onChange={(e) => { const account = ledgerAccounts.find((a: any) => a.id === e.target.value); setCurrentReceipt({ ...currentReceipt, bankAccountId: e.target.value || undefined, bankName: account?.bankName || currentReceipt.bankName }); }} className={voucherInputClass}><option value="">غير مرتبط بحساب</option>{ledgerAccounts.filter((a: any) => a.status !== 'archived').map((a: any) => <option key={a.id} value={a.id}>{a.name}</option>)}</select>{ledgerAccounts.length === 0 && <p className="mt-1 text-[11px] font-bold text-amber-700">لا حسابات بعد؛ أضفها من لوحة المدير قسم البنك والصندوق.</p>}</div>
                         <div className="mt-3"><label className={voucherLabelClass}>وذلك عن</label><textarea title="وذلك عن" value={currentReceipt.forReason} onChange={(e) => setCurrentReceipt({ ...currentReceipt, forReason: e.target.value })} className={`${voucherInputClass} h-24 resize-y leading-7`} placeholder="بيان سبب القبض" /></div>
                     </section>
 

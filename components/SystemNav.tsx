@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Bell, Search, LayoutDashboard, Calculator, Database, Users, Building, ShieldCheck, Menu, FileText, Receipt, Scale, ScrollText, Activity, TrendingUp, Wrench, Briefcase, Wallet, ShoppingBag, FileWarning, UserCog, FolderOpen, ClipboardCheck, Lock, QrCode, CloudRain, CloudOff, CheckCircle2, Wifi, X, Languages, LogOut } from 'lucide-react';
+import { Bell, Search, LayoutDashboard, Calculator, Database, Users, Building, ShieldCheck, Menu, FileText, Receipt, Scale, ScrollText, Activity, TrendingUp, Wrench, Briefcase, Wallet, ShoppingBag, FileWarning, UserCog, FolderOpen, ClipboardCheck, Lock, QrCode, CloudRain, CloudOff, CheckCircle2, Wifi, X, Languages, LogOut, Crown } from 'lucide-react';
 import { SystemView, Permission } from '../types';
 import { useAuth } from '../contexts/AuthContext.tsx';
 import { useLanguage } from '../contexts/LanguageContext.tsx';
@@ -47,6 +47,7 @@ export const SystemNav: React.FC<SystemNavProps> = ({ currentView, setView, sync
 
   const navItems: { id: SystemView; label: string; icon: any; permission: Permission }[] = [
     { id: 'dashboard', label: t('dashboard'), icon: LayoutDashboard, permission: 'view_dashboard' },
+    { id: 'manager_dashboard', label: (language === 'ar' ? 'لوحة المدير' : 'Manager dashboard'), icon: Crown, permission: 'view_manager_dashboard' },
     { id: 'customers', label: t('customers'), icon: Users, permission: 'view_customers' },
     { id: 'quotes', label: t('quotes'), icon: Calculator, permission: 'view_quotes' },
     { id: 'contracts', label: t('contracts'), icon: ScrollText, permission: 'view_contracts' },
@@ -242,6 +243,32 @@ export const SystemNav: React.FC<SystemNavProps> = ({ currentView, setView, sync
           </button>
         </div>
       </div>
+      <nav aria-label={language === 'ar' ? 'تنقل سريع' : 'Quick navigation'}
+        className="fixed inset-x-0 bottom-0 z-50 flex bg-[#1b2b5b] pb-[env(safe-area-inset-bottom)] print:hidden md:hidden">
+        {[
+          navItems.find(item => item.id === 'manager_dashboard'),
+          navItems.find(item => item.id === 'projects'),
+          navItems.find(item => item.id === 'invoices'),
+          navItems.find(item => item.id === 'claims'),
+        ].filter((item): item is NonNullable<typeof item> => Boolean(item)
+          && (hasPermission(item.permission) || role === 'admin')).map(item => {
+          const Icon = item.icon;
+          const isActive = currentView === item.id;
+          return (
+            <button key={item.id} type="button" onClick={() => selectView(item.id)}
+              aria-current={isActive ? 'page' : undefined}
+              className={`flex min-h-12 flex-1 flex-col items-center justify-center gap-0.5 px-1 py-1.5 text-[10px] font-extrabold ${isActive ? 'bg-[#087474]/50 text-white' : 'text-[#d7e0f2]'}`}>
+              <Icon size={17} />
+              <span className="max-w-full truncate">{item.label}</span>
+            </button>
+          );
+        })}
+        <button type="button" onClick={() => setShowMobileNav(true)}
+          className="flex min-h-12 flex-1 flex-col items-center justify-center gap-0.5 px-1 py-1.5 text-[10px] font-extrabold text-[#d7e0f2]">
+          <Menu size={17} />
+          <span>{language === 'ar' ? 'المزيد' : 'More'}</span>
+        </button>
+      </nav>
     </div>
   );
 };

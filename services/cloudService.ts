@@ -24,7 +24,10 @@ const STORAGE_KEYS = [
   'jilco_documents',
   'jilco_claims_archive',
   'jilco_expenses_archive',
-  'jilco_calculator_prices_v6'
+  'jilco_calculator_prices_v6',
+  'jilco_bank_accounts',
+  'jilco_approvals',
+  'jilco_approval_settings'
 ];
 
 // مفاتيح الصور (نستثنيها من النسخة الاحتياطية النصية)
@@ -38,7 +41,7 @@ const BUCKET = 'jilco-assets';
 // queried the collection directly.
 const isHRCollection = (collection: string) => collection.startsWith('jilco_hr_') ||
   ['subcontractors', 'subcontracts', 'jilco_projects', 'jilco_phases', 'jilco_expenses_archive',
-    'jilco_tax_notes',
+    'jilco_tax_notes', 'jilco_bank_accounts', 'jilco_approvals', 'jilco_approval_settings',
     'jilco_maintenance_contracts', 'jilco_maintenance_tickets',
     'jilco_maintenance_visits', 'jilco_maintenance_appointments',
     'jilco_maintenance_ticket_events', 'jilco_maintenance_part_usages', 'jilco_maintenance_assets'].includes(collection);
@@ -81,6 +84,11 @@ async function saveReceiptWithInvoiceRecalculation(recordId: string, record: any
       p_receipt: normalizeReceiptRecord(recordId, record)
     });
     if (error) throw error;
+    const bankAccountId = record?.bankAccountId || record?.data?.bankAccountId || null;
+    const { error: linkError } = await supabase.from('receipts')
+      .update({ bank_account_id: bankAccountId })
+      .eq('legacy_id', normalizeReceiptRecord(recordId, record).legacy_id);
+    if (linkError) throw linkError;
     return { success: true, invoices: Array.isArray(data) ? data : [] };
   } catch (error) {
     console.error(`Atomic receipt save failed for ${recordId}:`, error);
@@ -700,7 +708,8 @@ export const cloudService = {
                   amount: Number(row.amount), amountInWords: row.amount_in_words, paymentMethod: row.payment_method,
                   bankName: row.bank_name, checkNumber: row.check_number, forReason: row.for_reason,
                   attachments: row.attachments || [], invoiceId: row.invoice_number || undefined,
-                  customerId: row.customer_legacy_id || undefined
+                  customerId: row.customer_legacy_id || undefined,
+                  bankAccountId: row.bank_account_id || undefined
               })
           }
       };
@@ -1056,7 +1065,7 @@ export const cloudService = {
       if (collection.startsWith('jilco_maintenance_')) throw e;
       // Quote lists load only relational rows. A legacy fallback must not turn
       // an aborted atomic save into an apparent success.
-      if (['jilco_quotes_archive', 'jilco_customers', 'jilco_projects', 'jilco_phases', 'jilco_contracts_archive', 'jilco_tax_notes'].includes(collection)) return false;
+      if (['jilco_quotes_archive', 'jilco_customers', 'jilco_projects', 'jilco_phases', 'jilco_contracts_archive', 'jilco_tax_notes', 'jilco_bank_accounts', 'jilco_approvals', 'jilco_approval_settings'].includes(collection)) return false;
       // Keep the original record even when a legacy-to-relational mapping is
       // incomplete. It can be reviewed and normalized from the generic store
       // instead of being silently lost during migration.

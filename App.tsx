@@ -8,8 +8,10 @@ import { useInventory } from './contexts/InventoryContext.tsx';
 import { usePurchase } from './contexts/PurchaseContext.tsx';
 import { useMaintenance } from './contexts/MaintenanceContext.tsx';
 import { useSubcontract } from './contexts/SubcontractContext.tsx';
+import { useManager } from './contexts/ManagerContext.tsx';
 import { SystemNav } from './components/SystemNav.tsx';
 import { Dashboard } from './components/Dashboard.tsx';
+const ManagerDashboard = React.lazy(() => import('./components/ManagerDashboard.tsx').then(module => ({ default: module.ManagerDashboard })));
 import { FirstRunSetup } from './components/FirstRunSetup.tsx';
 import { useSupabaseAuth } from './contexts/SupabaseAuthContext.tsx';
 
@@ -49,6 +51,7 @@ const MainApp: React.FC = () => {
   const { syncStatus: purchSync } = usePurchase();
   const { syncStatus: maintSync } = useMaintenance();
   const { syncStatus: subcSync } = useSubcontract();
+  const { syncStatus: managerSync } = useManager();
 
   const [currentView, setCurrentView] = useState<SystemView>(() =>
     new URLSearchParams(window.location.search).has('maintenanceAsset') ? 'maintenance' : 'dashboard');
@@ -62,12 +65,13 @@ const MainApp: React.FC = () => {
     if (currentView === 'purchases') return purchSync;
     if (currentView === 'maintenance') return maintSync;
     if (currentView === 'subcontracts') return subcSync;
+    if (currentView === 'manager_dashboard') return managerSync;
 
     const statuses = [dataSync, salesSync, hrSync, projSync, invSync, purchSync, maintSync, subcSync];
     return statuses.includes('syncing') ? 'syncing' : statuses.every(status => status === 'error') ? 'error' : 'synced';
   })();
 
-  const viewPermissions = {"dashboard":"view_dashboard","customers":"view_customers","quotes":"view_quotes","contracts":"view_contracts","projects":"view_projects","invoices":"view_invoices","receipts":"view_receipts","expenses":"view_expenses","purchases":"view_purchases","inventory":"view_inventory","claims":"view_claims","hr":"view_hr","documents":"view_documents","forms":"view_forms","users":"view_users","warranties":"view_warranties","smart_elevator":"view_smart_elevator","calculator":"view_calculator","financial_report":"view_reports","maintenance":"view_maintenance","company_profile":"view_company_profile","specs_manager":"view_specs_manager","activity_log":"view_activity_log","subcontracts":"view_subcontracts"} as const;
+  const viewPermissions = {"dashboard":"view_dashboard","manager_dashboard":"view_manager_dashboard","customers":"view_customers","quotes":"view_quotes","contracts":"view_contracts","projects":"view_projects","invoices":"view_invoices","receipts":"view_receipts","expenses":"view_expenses","purchases":"view_purchases","inventory":"view_inventory","claims":"view_claims","hr":"view_hr","documents":"view_documents","forms":"view_forms","users":"view_users","warranties":"view_warranties","smart_elevator":"view_smart_elevator","calculator":"view_calculator","financial_report":"view_reports","maintenance":"view_maintenance","company_profile":"view_company_profile","specs_manager":"view_specs_manager","activity_log":"view_activity_log","subcontracts":"view_subcontracts"} as const;
   const canOpenView = hasPermission(viewPermissions[currentView as keyof typeof viewPermissions]);
   if (!currentUser) {
     // SupabaseAuthProvider already authenticated the user. The legacy local
@@ -82,6 +86,7 @@ const MainApp: React.FC = () => {
       <main className="flex-1 min-h-0 min-w-0 relative flex flex-col overflow-hidden print:h-auto print:min-h-screen print:block print:overflow-visible">
         {canOpenView ? <React.Suspense fallback={<p role="status" className="p-4">جارٍ تحميل القسم…</p>}>
         {currentView === 'dashboard' && <Dashboard setView={setCurrentView} />}
+        {currentView === 'manager_dashboard' && <ManagerDashboard setView={setCurrentView} />}
         {currentView === 'users' && <UserManagementModule />}
         {currentView === 'activity_log' && <ActivityLogModule />}
         {currentView === 'company_profile' && <CompanyProfileModule />}
@@ -119,6 +124,7 @@ import { PurchaseProvider } from './contexts/PurchaseContext.tsx';
 import { ElevatorProvider } from './contexts/ElevatorContext.tsx';
 import { MaintenanceProvider } from './contexts/MaintenanceContext.tsx';
 import { SubcontractProvider } from './contexts/SubcontractContext.tsx';
+import { ManagerProvider } from './contexts/ManagerContext.tsx';
 
 const Technician = React.lazy(() => import('./components/Technician'));
 
@@ -155,7 +161,9 @@ const App: React.FC = () => {
                   <ElevatorProvider>
                     <MaintenanceProvider>
                       <SubcontractProvider>
-                        <MainApp />
+                        <ManagerProvider>
+                          <MainApp />
+                        </ManagerProvider>
                       </SubcontractProvider>
                     </MaintenanceProvider>
                   </ElevatorProvider>

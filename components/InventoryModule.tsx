@@ -12,6 +12,7 @@ import {
 } from './VoucherPrint.tsx';
 
 const LOW_STOCK_LIMIT = 5;
+const reorderLevelOf = (p: SupplierProduct) => p.reorderLevel ?? LOW_STOCK_LIMIT;
 const money = (value: number) => `${value.toLocaleString(undefined, { maximumFractionDigits: 2 })} ر.س`;
 const sourceLabel = (source: InventoryTransaction['referenceSource']) =>
     source === 'purchase' ? 'فاتورة مشتريات' : source === 'project' ? 'صرف لمشروع' : 'تعديل يدوي';
@@ -31,8 +32,8 @@ export const InventoryModule: React.FC = () => {
         (p.name.includes(searchTerm) || (p.partNumber || '').includes(searchTerm))
         && (stockFilter === 'all'
             || (stockFilter === 'out' && qty(p) === 0)
-            || (stockFilter === 'low' && qty(p) > 0 && qty(p) <= LOW_STOCK_LIMIT)
-            || (stockFilter === 'ok' && qty(p) > LOW_STOCK_LIMIT))
+            || (stockFilter === 'low' && qty(p) > 0 && qty(p) <= reorderLevelOf(p))
+            || (stockFilter === 'ok' && qty(p) > reorderLevelOf(p)))
     ), [supplierProducts, searchTerm, stockFilter]);
 
     const filteredTransactions = useMemo(() => [...(inventoryTransactions || [])]
@@ -42,7 +43,7 @@ export const InventoryModule: React.FC = () => {
             && (sourceFilter === 'all' || t.referenceSource === sourceFilter)),
     [inventoryTransactions, searchTerm, typeFilter, sourceFilter]);
 
-    const lowStockItems = supplierProducts.filter(p => qty(p) > 0 && qty(p) <= LOW_STOCK_LIMIT);
+    const lowStockItems = supplierProducts.filter(p => qty(p) > 0 && qty(p) <= reorderLevelOf(p));
     const outOfStockItems = supplierProducts.filter(p => qty(p) === 0);
     const stockValue = supplierProducts.reduce((sum, p) => sum + qty(p) * (p.purchasePrice || 0), 0);
     const monthPrefix = new Date().toISOString().slice(0, 7);
@@ -56,18 +57,20 @@ export const InventoryModule: React.FC = () => {
     const [adjustNotes, setAdjustNotes] = useState('');
     const [adjustSaving, setAdjustSaving] = useState(false);
     const [adjustError, setAdjustError] = useState('');
+    const [reorderLevel, setReorderLevel] = useState<number>(LOW_STOCK_LIMIT);
+    const [reorderQuantity, setReorderQuantity] = useState<number>(0);
 
     const openAdjust = (product: SupplierProduct, type: 'in' | 'out') => {
-        setAdjustProduct(product); setAdjustType(type); setAdjustQuantity(0); setAdjustNotes(''); setAdjustError(''); setIsAdjusting(true);
+        setAdjustProduct(product); setAdjustType(type); setAdjustQuantity(0); setAdjustNotes(''); setAdjustError(''); setReorderLevel(product.reorderLevel ?? LOW_STOCK_LIMIT); setReorderQuantity(product.reorderQuantity ?? 0); setIsAdjusting(true);
     };
     const closeAdjust = () => { if (!adjustSaving) { setIsAdjusting(false); setAdjustProduct(null); } };
 
-    const adjustInvalid = !adjustProduct || adjustQuantity <= 0
+    const adjustInvalid = !adjustProduct || adjustQuantity < 0
         || (adjustType === 'out' && adjustQuantity > qty(adjustProduct));
 
     const handleAdjustStock = async () => {
         if (!adjustProduct || adjustSaving) return;
-        if (adjustQuantity <= 0) return setAdjustError('أدخل كمية موجبة.');
+        if (adjustQuantity < 0) return setAdjustError('أدخل كمية صحيحة.');
         if (adjustType === 'out' && adjustQuantity > qty(adjustProduct)) {
             return setAdjustError(`لا يمكن صرف ${adjustQuantity} والرصيد الحالي ${qty(adjustProduct)} فقط.`);
         }
@@ -85,8 +88,8 @@ export const InventoryModule: React.FC = () => {
         setAdjustSaving(true);
         setAdjustError('');
         try {
-            const savedTrx = await saveInventoryRecord('jilco_inventory_transactions', transaction.id, transaction);
-            const savedProduct = savedTrx && await saveInventoryRecord('jilco_supplier_products', adjustProduct.id, { ...adjustProduct, currentQuantity: newQuantity });
+            const savedTrx = adjustQuantity === 0 ? true : await saveInventoryRecord('jilco_inventory_transactions', transaction.id, transaction);
+            const savedProduct = savedTrx && await saveInventoryRecord('jilco_supplier_products', adjustProduct.id, { ...adjustProduct, currentQuantity: newQuantity, reorderLevel: Math.max(0, reorderLevel || 0), reorderQuantity: Math.max(0, reorderQuantity || 0) });
             if (!savedTrx || !savedProduct) {
                 setAdjustError('تعذر حفظ التسوية. تحقق من الاتصال ثم أعد المحاولة.');
                 return;
@@ -99,8 +102,8 @@ export const InventoryModule: React.FC = () => {
 
     const stockBadge = (p: SupplierProduct) => qty(p) === 0
         ? <VoucherBadge tone="out">نافد</VoucherBadge>
-        : qty(p) <= LOW_STOCK_LIMIT
-            ? <VoucherBadge tone="draft">منخفض</VoucherBadge>
+        : qty(p) <= reorderLevelOf(p)
+            ? <VoucherBadge tone="draft">تحت حد الطلب ({reorderLevelOf(p)})</VoucherBadge>
             : <VoucherBadge tone="ok">متوفر</VoucherBadge>;
 
     const stockTable = (rows: SupplierProduct[], withActions: boolean) => (
@@ -350,6 +353,20 @@ export const InventoryModule: React.FC = () => {
                                 {adjustType === 'out' && adjustQuantity > qty(adjustProduct) && (
                                     <p role="alert" className="mb-0 mt-1 font-bold text-red-700">الكمية أكبر من الرصيد الحالي ({qty(adjustProduct)}).</p>
                                 )}
+                            </div>
+                            <div className="grid grid-cols-2 gap-2">
+                                <div>
+                                    <label className={voucherLabelClass} htmlFor="inventory-reorder-level">حد الطلب (تنبيه عند النزول إليه)</label>
+                                    <input id="inventory-reorder-level" title="حد الطلب" type="number" min="0" step="any"
+                                        value={reorderLevel} onChange={e => setReorderLevel(parseFloat(e.target.value) || 0)}
+                                        className={voucherInputClass} dir="ltr" />
+                                </div>
+                                <div>
+                                    <label className={voucherLabelClass} htmlFor="inventory-reorder-qty">كمية الطلب المقترحة</label>
+                                    <input id="inventory-reorder-qty" title="كمية الطلب" type="number" min="0" step="any"
+                                        value={reorderQuantity || ''} onChange={e => setReorderQuantity(parseFloat(e.target.value) || 0)}
+                                        className={voucherInputClass} dir="ltr" />
+                                </div>
                             </div>
                             <div>
                                 <label className={voucherLabelClass} htmlFor="inventory-adjust-notes">السبب / الملاحظات (اختياري)</label>

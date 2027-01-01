@@ -9,6 +9,7 @@ import { useData } from '../contexts/DataContext.tsx';
 import { amountInArabicWords } from '../lib/invoiceCalculations.mjs';
 import { VoucherPrint, VoucherSaveNotice, VoucherPage, VoucherTabs, VoucherStats, VoucherBadge, paymentMethodLabels, voucherFontStyle, voucherInputClass, voucherLabelClass, voucherSectionClass, voucherSectionTitleClass, voucherBtnClass, voucherBtnPrimaryClass, voucherBtnNavyClass, voucherIconBtnClass, voucherThClass, voucherTdClass } from './VoucherPrint.tsx';
 import { useAuth } from '../contexts/AuthContext.tsx';
+import { useManager } from '../contexts/ManagerContext.tsx';
 import { ShareButton } from './ShareButton.tsx';
 
 const INITIAL_CONFIG: CompanyConfig = {
@@ -58,6 +59,7 @@ export const ExpenseModule: React.FC<{ initialView?: 'list' | 'editor' | 'report
         saveProjectRecord, deleteProjectRecord
     } = useProject();
     const { hrEmployeePayments } = useHR();
+    const { bankAccounts: ledgerAccounts } = useManager();
     const { config: companyConfig } = useData();
 
     const [viewMode, setViewMode] = useState<'list' | 'editor' | 'report'>(initialView);
@@ -499,6 +501,7 @@ export const ExpenseModule: React.FC<{ initialView?: 'list' | 'editor' | 'report
                             <div><label className={voucherLabelClass}>طريقة الدفع</label><select title="طريقة الدفع" value={currentExpense.paymentMethod} onChange={e => setCurrentExpense({ ...currentExpense, paymentMethod: e.target.value as Expense['paymentMethod'] })} className={voucherInputClass}><option value="cash">نقدًا</option><option value="transfer">تحويل بنكي</option><option value="check">شيك</option></select></div>
                             {currentExpense.paymentMethod !== 'cash' && <div><label className={voucherLabelClass}>اسم البنك</label><select title="اسم البنك" value={currentExpense.bankName || ''} onChange={e => setCurrentExpense({ ...currentExpense, bankName: e.target.value })} className={voucherInputClass}><option value="">-- اختر البنك --</option>{EXPENSE_BANKS.map(bank => <option key={bank} value={bank}>{bank}</option>)}</select></div>}
                         </div>
+                        <div className="mt-3"><label className={voucherLabelClass}>حساب الصرف (دفتر البنك والصندوق)</label><select title="حساب الصرف" value={currentExpense.bankAccountId || ''} onChange={e => { const account = ledgerAccounts.find((a: any) => a.id === e.target.value); setCurrentExpense({ ...currentExpense, bankAccountId: e.target.value || undefined, bankName: account?.bankName || currentExpense.bankName }); }} className={voucherInputClass}><option value="">غير مرتبط بحساب</option>{ledgerAccounts.filter((a: any) => a.status !== 'archived').map((a: any) => <option key={a.id} value={a.id}>{a.name}</option>)}</select>{ledgerAccounts.length === 0 && <p className="mt-1 text-[11px] font-bold text-amber-700">لا حسابات بعد؛ أضفها من لوحة المدير قسم البنك والصندوق.</p>}</div>
                         {currentExpense.paymentMethod !== 'cash' && <div className="mt-3"><label className={voucherLabelClass}>{currentExpense.paymentMethod === 'check' ? 'رقم الشيك' : 'رقم مرجع التحويل'}</label><input title="رقم المرجع" placeholder="رقم المرجع" type="text" value={currentExpense.referenceNumber || ''} onChange={e => setCurrentExpense({ ...currentExpense, referenceNumber: e.target.value })} className={voucherInputClass} dir="ltr" /></div>}
                     </section>
 

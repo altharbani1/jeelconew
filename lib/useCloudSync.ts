@@ -226,7 +226,7 @@ export const useCloudSync = (modules: SyncModule[], cacheScope?: string) => {
         setSyncStatus('syncing');
         try {
             const mod = modulesRef.current.find(m => m.collection === collection);
-            if (collection === 'jilco_projects' || collection === 'jilco_phases' || collection === 'jilco_customers' || collection === 'jilco_tax_notes' || collection.startsWith('jilco_hr_') || collection.startsWith('jilco_maintenance_') || collection === 'jilco_warranties_archive') {
+            if (collection === 'jilco_projects' || collection === 'jilco_phases' || collection === 'jilco_customers' || collection === 'jilco_tax_notes' || collection.startsWith('jilco_hr_') || collection.startsWith('jilco_maintenance_') || collection === 'jilco_warranties_archive' || collection.startsWith('jilco_bank_') || collection.startsWith('jilco_approval')) {
                 const saved = await cloudService.saveRecord(collection, id, data, previousCustomer, stored => { data = stored; });
                 if (currentScope.current !== cacheScope) return saved;
                 if (!saved) {
