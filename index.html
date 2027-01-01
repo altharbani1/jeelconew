@@ -422,6 +422,32 @@
       body #root .jf-customer-statement dl dd { padding-block: 4px !important; }
       body #root .jf-customer-statement .jf-statement-totals { margin-top: 3mm !important; }
       body #root .jf-customer-statement .jf-statement-signatures { margin-top: 8mm !important; }
+      /* Project statement/client report: isolate from the project file shell. */
+      body:has(.jf-project-document) #root *:not(:has(.jf-project-document)):not(.jf-project-document):not(.jf-project-document *) {
+        display: none !important;
+      }
+      body:has(.jf-project-document) #root,
+      body:has(.jf-project-document) #root *:has(.jf-project-document) {
+        width: auto !important;
+        max-width: none !important;
+        min-width: 0 !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        overflow: visible !important;
+      }
+      body #root .jf-project-document { font-size: 11px !important; }
+      body #root .jf-project-document table {
+        table-layout: fixed !important;
+        font-size: 10px !important;
+      }
+      body #root .jf-project-document th,
+      body #root .jf-project-document td {
+        white-space: normal !important;
+        overflow-wrap: anywhere !important;
+        word-break: break-word !important;
+      }
+      body #root .jf-project-document dl dt,
+      body #root .jf-project-document dl dd { padding-block: 4px !important; }
       /* Tax invoices and credit/debit notes share the safe named A4 page.
          The document sits below the editor on screen; anchor it to page one,
          repeat only the items header, and keep totals/signatures together. */

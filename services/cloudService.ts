@@ -120,6 +120,8 @@ const normalizeInvoiceRecord = (recordId: string, record: any) => {
     customer_legacy_id: d?.customerId || null,
     quote_legacy_id: d?.quoteId || null,
     quote_ref: d?.quoteRef || null,
+    project_legacy_id: d?.projectId || null,
+    project_name: d?.projectName || null,
     items,
     total,
     discount_amount: discount,
@@ -137,10 +139,22 @@ async function saveInvoiceRecord(recordId: string, record: any) {
     // Quote link column arrives with the quotes lifecycle migration; before
     // it, quote_ref/converted number on the quote still prevent duplicates.
     const quoteId = record?.quoteId || record?.data?.quoteId;
-    if (quoteId) {
-      const { error: linkError } = await supabase.from('invoices').update({ quote_legacy_id: quoteId, quote_ref: record?.quoteRef || record?.data?.quoteRef || null })
+    const projectId = record?.projectId || record?.data?.projectId;
+    const projectName = record?.projectName || record?.data?.projectName || null;
+    {
+      const linkPatch: Record<string, unknown> = {
+        // Always write the project link so removing it in the editor clears
+        // the relational column instead of leaving a stale project behind.
+        project_legacy_id: projectId || null,
+        project_name: projectId ? projectName : null,
+      };
+      if (quoteId) {
+        linkPatch.quote_legacy_id = quoteId;
+        linkPatch.quote_ref = record?.quoteRef || record?.data?.quoteRef || null;
+      }
+      const { error: linkError } = await supabase.from('invoices').update(linkPatch)
         .eq('legacy_id', recordId);
-      if (linkError && linkError.code === '23505') return { success: false, invoice: null };
+      if (linkError) return { success: false, invoice: null };
     }
     return { success: true, invoice: data };
   } catch (error) {
@@ -668,6 +682,8 @@ export const cloudService = {
                   customerId: row.customer_legacy_id || undefined,
                   quoteId: row.quote_legacy_id || undefined,
                   quoteRef: row.quote_ref || undefined,
+                  projectId: row.project_legacy_id || undefined,
+                  projectName: row.project_name || undefined,
                   items: row.items || [], status: row.status, grandTotal: Number(row.total) || 0,
                   paidAmount: Number(row.paid_amount) || 0,
                   openingPaidAmount: Number(row.opening_paid_amount) || 0,

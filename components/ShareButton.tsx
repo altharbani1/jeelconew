@@ -12,7 +12,7 @@ interface ShareButtonProps {
     documentTitle?: string;    // عنوان المستند
     recipientPhone?: string;   // رقم الهاتف (اختياري)
     recipientName?: string;    // اسم المستلم للرسالة
-    documentType?: 'quote' | 'invoice' | 'receipt' | 'contract' | 'ticket';
+    documentType?: 'quote' | 'invoice' | 'receipt' | 'contract' | 'ticket' | 'project';
     documentLabel?: string;    // نوع المستند لرسالة واتساب (مثال: الفاتورة)
     documentNumber?: string;   // رقم المستند لرسالة واتساب
     className?: string;
@@ -26,11 +26,14 @@ const DOC_LABELS: Record<string, string> = {
     receipt: 'سند القبض',
     contract: 'العقد',
     ticket: 'التذكرة',
+    project: 'مستند المشروع',
 };
 
 const TITLE_LABELS: Array<[RegExp, string]> = [
     [/سند صرف/, 'سند الصرف'],
     [/سند قبض/, 'سند القبض'],
+    [/كشف تكاليف.*مشروع/, 'كشف تكاليف المشروع'],
+    [/تقرير إنجاز.*مشروع/, 'تقرير إنجاز المشروع'],
     [/كشف حساب/, 'كشف الحساب'],
     [/مطالبة مالية/, 'المطالبة المالية'],
     [/إشعار دائن/, 'الإشعار الدائن'],

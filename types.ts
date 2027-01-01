@@ -125,6 +125,7 @@ export interface ReceiptData {
   attachments?: Attachment[]; // Added attachments field
   invoiceId?: string;
   customerId?: string;
+  projectId?: string;
 }
 
 export interface InvoiceData {
@@ -150,6 +151,8 @@ export interface InvoiceData {
   poRef?: string;
   quoteRef?: string;
   quoteId?: string;
+  projectId?: string;
+  projectName?: string;
   notes?: string;
   customerAddress?: string;
   customerPhone?: string;
@@ -232,6 +235,7 @@ export interface FinancialClaim {
   claimAmount: number;
   contractId?: string;
   contractNumber?: string;
+  projectId?: string;
   description: string; // وصف الدفعة (مثال: الدفعة الثانية - توريد المواد)
   notes?: string;
   status: 'pending' | 'paid' | 'cancelled';
@@ -411,8 +415,51 @@ export interface ProjectFile {
   date: string;
 }
 
+export interface ProjectCostBudget {
+  purchases?: number;
+  materials?: number;
+  subcontracts?: number;
+  labor?: number;
+  expenses?: number;
+}
+
+export interface ProjectLaborAllocation {
+  id: string;
+  employeeId: string;
+  employeeName: string;
+  payrollId?: string;
+  month: string; // YYYY-MM
+  days?: number;
+  hours?: number;
+  amount: number;
+  paid?: boolean;
+  paidAmount?: number;
+  notes?: string;
+  createdAt?: string;
+  createdBy?: string;
+}
+
+export interface ProjectActivityEntry {
+  id: string;
+  at: string;
+  by?: string;
+  action: string;
+  details?: string;
+}
+
 export interface Project {
   id: string;
+  number?: string;
+  customerId?: string;
+  customerPhone?: string;
+  contractValueBeforeTax?: number;
+  contractTaxAmount?: number;
+  contractTotalValue?: number;
+  costBudget?: ProjectCostBudget;
+  targetMargin?: number;
+  teamMemberIds?: string[];
+  laborAllocations?: ProjectLaborAllocation[];
+  activityLog?: ProjectActivityEntry[];
   name: string;
   type: ProjectType;
   startDate: string;
@@ -889,7 +936,7 @@ export const ROLE_PERMISSIONS: Record<UserRole, Permission[]> = {
   ],
   accountant: [
     'view_dashboard', 'view_invoices', 'view_receipts', 'view_expenses',
-    'view_purchases', 'view_claims', 'view_hr', 'view_contracts', 'view_documents', 'view_inventory',
+    'view_purchases', 'view_claims', 'view_hr', 'view_contracts', 'view_documents', 'view_inventory', 'view_projects',
     'view_subcontracts', 'view_maintenance', 'view_maintenance_reports', 'manage_maintenance_parts'
   ],
   technician: [

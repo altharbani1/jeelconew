@@ -14,6 +14,7 @@ import { useAuth } from '../contexts/AuthContext.tsx';
 import { loggerService } from '../services/loggerService.ts';
 import { useSales } from '../contexts/SalesContext.tsx';
 import { useMaintenance } from '../contexts/MaintenanceContext.tsx';
+import { useProject } from '../contexts/ProjectContext.tsx';
 import { useLanguage } from '../contexts/LanguageContext';
 import { useData } from '../contexts/DataContext.tsx';
 import { useSupabaseAuth } from '../contexts/SupabaseAuthContext';
@@ -101,6 +102,11 @@ export const InvoiceModule: React.FC = () => {
     saveSalesRecord, deleteSalesRecord, voidInvoiceRecord, reserveInvoiceNumber,
   } = useSales();
   const { contracts, tickets } = useMaintenance();
+  const { projects: projectRecords } = useProject();
+  const projectOptions = (projectRecords || []).map((record: any) => {
+    const project = record?.data && typeof record.data === 'object' ? { ...record.data, id: record.id || record.data.id } : record;
+    return project?.id ? project : null;
+  }).filter(Boolean);
 
   const [viewMode, setViewMode] = useState<ViewMode>(restoredDraft ? 'editor' : 'list');
   const [listTab, setListTab] = useState<ListTab>('all');
@@ -223,6 +229,9 @@ export const InvoiceModule: React.FC = () => {
         type: source?.type || 'standard',
         poRef: source?.poRef || '',
         quoteRef: source?.quoteRef || '',
+        quoteId: source?.quoteId,
+        projectId: source?.projectId,
+        projectName: source?.projectName || '',
         notes: source?.notes || '',
       });
       setAvailableQuotes([]);
@@ -1091,6 +1100,26 @@ export const InvoiceModule: React.FC = () => {
                 <div><label className={voucherLabelClass}>مرجع عرض السعر</label>
                   <input title="مرجع عرض السعر" value={currentInvoice.quoteRef || ''}
                     onChange={e => setCurrentInvoice({ ...currentInvoice, quoteRef: e.target.value })} className={voucherInputClass} /></div>
+                <div><label htmlFor="invoice-project" className={voucherLabelClass}>المشروع المرتبط (اختياري)</label>
+                  <select id="invoice-project" value={currentInvoice.projectId || ''} className={voucherInputClass}
+                    onChange={e => {
+                      const project = projectOptions.find((item: any) => item.id === e.target.value);
+                      setCurrentInvoice(prev => project ? {
+                        ...prev,
+                        projectId: project.id,
+                        projectName: project.name || '',
+                        customerId: project.customerId || prev.customerId,
+                        customerName: project.clientName || prev.customerName,
+                        customerPhone: project.customerPhone || prev.customerPhone,
+                      } : { ...prev, projectId: undefined, projectName: '' });
+                    }}>
+                    <option value="">— بلا مشروع مرتبط —</option>
+                    {projectOptions.map((project: any) => (
+                      <option key={project.id} value={project.id}>
+                        {project.number ? `${project.number} · ` : ''}{project.name}{project.clientName ? ` — ${project.clientName}` : ''}
+                      </option>
+                    ))}
+                  </select></div>
               </div>
               {(availableQuotes.length > 0 || contracts.length > 0 || tickets.length > 0) && (
                 <div className="mt-3 grid gap-2.5 rounded border border-slate-200 bg-slate-50 p-2.5 sm:grid-cols-3">

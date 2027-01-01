@@ -28,7 +28,11 @@ const today = () => new Date().toISOString().split('T')[0];
 export const FinancialClaimModule: React.FC = () => {
   const { config: companyConfig } = useData();
   const { customers } = useSales();
-  const { claims, contracts, saveProjectRecord, deleteProjectRecord } = useProject();
+  const { claims, contracts, projects: projectRecords, saveProjectRecord, deleteProjectRecord } = useProject();
+  const projectOptions = (projectRecords || []).map((record: any) => {
+    const project = record?.data && typeof record.data === 'object' ? { ...record.data, id: record.id || record.data.id } : record;
+    return project?.id ? project : null;
+  }).filter(Boolean);
 
   const [viewMode, setViewMode] = useState<'list' | 'editor'>('list');
   const [config, setConfig] = useState<CompanyConfig>(INITIAL_CONFIG);
@@ -111,7 +115,7 @@ export const FinancialClaimModule: React.FC = () => {
       number: `FC-${year}-${String(nextSequence).padStart(3, '0')}`,
       date: today(), customerId: '', customerName: '', projectName: '',
       claimAmount: 0, description: '', notes: DEFAULT_NOTES, status: 'pending',
-      contractId: undefined, contractNumber: undefined,
+      contractId: undefined, contractNumber: undefined, projectId: undefined,
     });
     setSavedSnapshot(null);
     setViewMode('editor');
@@ -191,6 +195,24 @@ export const FinancialClaimModule: React.FC = () => {
     }
     const customer = (customers || []).find((c: any) => c.id === customerId);
     if (customer) update({ customerId: customer.id, customerName: customer.fullName || '' });
+  };
+
+  const handleProjectSelect = (projectId: string) => {
+    if (!projectId) {
+      update({ projectId: undefined });
+      return;
+    }
+    const project = projectOptions.find((item: any) => item.id === projectId);
+    if (!project) return;
+    setCurrentClaim(prev => ({
+      ...prev,
+      projectId: project.id,
+      projectName: project.name || prev.projectName,
+      customerId: project.customerId || prev.customerId,
+      customerName: project.clientName || prev.customerName,
+      contractId: project.contractId || prev.contractId,
+      contractNumber: project.contractNumber || prev.contractNumber,
+    }));
   };
 
   const handleContractSelect = (contractId: string) => {
@@ -408,7 +430,18 @@ export const FinancialClaimModule: React.FC = () => {
                   </select>
                 </div>
                 <div>
-                  <label className={voucherLabelClass} htmlFor="claim-project">المشروع / الموقع</label>
+                  <label className={voucherLabelClass} htmlFor="claim-project-link">المشروع المرتبط (اختياري)</label>
+                  <select id="claim-project-link" value={currentClaim.projectId || ''} onChange={e => handleProjectSelect(e.target.value)} className={voucherInputClass}>
+                    <option value="">— بلا مشروع مرتبط —</option>
+                    {projectOptions.map((project: any) => (
+                      <option key={project.id} value={project.id}>
+                        {project.number ? `${project.number} · ` : ''}{project.name}{project.clientName ? ` — ${project.clientName}` : ''}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className={voucherLabelClass} htmlFor="claim-project">اسم المشروع / الموقع في المطالبة</label>
                   <input id="claim-project" value={currentClaim.projectName} onChange={e => update({ projectName: e.target.value })} className={voucherInputClass} />
                 </div>
               </div>
