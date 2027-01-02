@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { FileText, Printer, ArrowLeft, CheckSquare, AlertTriangle, CheckCircle2, Truck, Mail, Save, Trash2 } from 'lucide-react';
 import { CompanyConfig } from '../types';
 import { ElevatorSurveyForm } from './ElevatorSurveyForm';
@@ -48,9 +48,29 @@ export const FormsModule: React.FC = () => {
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [dirty, setDirty] = useState(true);
 
-  useEffect(() => {
-    void listFormRecords().then(setRecords).catch(() => setError('تعذر تحميل أرشيف النماذج. حاول تحديث الصفحة.')).finally(() => setArchiveLoading(false));
+  const [archiveSlow, setArchiveSlow] = useState(false);
+  const archiveAttempt = useRef(0);
+  const loadArchive = useCallback(() => {
+    const attempt = ++archiveAttempt.current;
+    setArchiveLoading(true); setArchiveSlow(false); setError('');
+    const slowTimer = setTimeout(() => { if (archiveAttempt.current === attempt) setArchiveSlow(true); }, 3000);
+    // A hung request must not leave «جارٍ تحميل الأرشيف…» forever or be
+    // read as an empty archive: time out with a retry instead.
+    const timeout = new Promise<never>((_, reject) =>
+      setTimeout(() => reject(new Error('archive-timeout')), 10000));
+    void Promise.race([listFormRecords(), timeout])
+      .then(rows => { if (archiveAttempt.current === attempt) setRecords(rows); })
+      .catch(() => {
+        if (archiveAttempt.current === attempt) {
+          setError('تعذر تحميل أرشيف النماذج أو تأخر الاتصال. الأرشيف ليس فارغًا بالضرورة؛ أعد المحاولة.');
+        }
+      })
+      .finally(() => {
+        clearTimeout(slowTimer);
+        if (archiveAttempt.current === attempt) { setArchiveLoading(false); setArchiveSlow(false); }
+      });
   }, []);
+  useEffect(() => { loadArchive(); }, [loadArchive]);
 
   useEffect(() => {
     if (globalConfig) { setConfig(globalConfig); return; }
@@ -576,9 +596,9 @@ export const FormsModule: React.FC = () => {
             <div className="mx-auto grid max-w-[1400px] gap-3 p-3 pb-20 sm:pb-3">
                 <VoucherStats items={[
                     { label: 'أنواع النماذج', value: String(forms.length), tone: 'navy' },
-                    { label: 'إجمالي المحفوظة', value: String(records.length), tone: 'teal' },
-                    { label: 'مسودات', value: String(records.filter(r => r.status === 'draft').length) },
-                    { label: 'معتمدة', value: String(records.filter(r => r.status === 'approved').length) },
+                    { label: 'إجمالي المحفوظة', value: archiveLoading ? '…' : String(records.length), tone: 'teal' },
+                    { label: 'مسودات', value: archiveLoading ? '…' : String(records.filter(r => r.status === 'draft').length) },
+                    { label: 'معتمدة', value: archiveLoading ? '…' : String(records.filter(r => r.status === 'approved').length) },
                 ]} />
                 <section className="rounded-md border border-slate-300 bg-white p-3">
                     <h2 className="mb-2.5 inline-block border-b-2 border-brand-teal pb-2 text-sm font-black text-brand-navy">إنشاء نموذج جديد</h2>
@@ -610,8 +630,8 @@ export const FormsModule: React.FC = () => {
                             </select></div>
                         <div className="flex items-end"><button type="button" onClick={() => { setArchiveSearch(''); setArchiveType('all'); setArchiveStatus('all'); }} className={voucherBtnClass}>إعادة ضبط التصفية</button></div>
                     </div>
-                    {error && <p role="alert" className="m-3 rounded border border-red-200 bg-red-50 px-3 py-2 font-bold text-red-800">{error}</p>}
-                    {archiveLoading && <p role="status" className="px-3 py-8 text-center font-bold text-slate-500">جارٍ تحميل الأرشيف…</p>}
+                    {error && !selectedForm && <div role="alert" className="m-3 flex flex-wrap items-center gap-2 rounded border border-red-200 bg-red-50 px-3 py-2 font-bold text-red-800"><span className="flex-1">{error}</span><button type="button" onClick={loadArchive} disabled={archiveLoading} className={voucherBtnClass}>{archiveLoading ? 'جارٍ التحميل…' : 'إعادة المحاولة'}</button></div>}
+                    {archiveLoading && <p role="status" className="px-3 py-8 text-center font-bold text-slate-500">{archiveSlow ? 'ما زال تحميل الأرشيف جاريًا؛ الاتصال بطيء. انتظر أو أعد المحاولة بعد قليل…' : 'جارٍ تحميل الأرشيف…'}</p>}
                     {!archiveLoading && visibleRecords.length === 0 && (
                         <p className="px-3 py-10 text-center font-black text-slate-500">{records.length === 0 ? 'لا توجد نماذج محفوظة بعد.' : 'لا توجد نماذج تطابق البحث أو التصفية.'}</p>
                     )}

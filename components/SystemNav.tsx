@@ -81,7 +81,7 @@ export const SystemNav: React.FC<SystemNavProps> = React.memo(({ currentView, se
 
   return (
     <div
-      style={voucherFontStyle} className="system-nav-shell relative z-50 shrink-0 bg-brand-navy text-[13px] text-white print:hidden md:w-56"
+      style={voucherFontStyle} className="system-nav-shell pointer-events-auto relative z-50 shrink-0 bg-brand-navy text-[13px] text-white print:hidden md:w-56"
       onKeyDown={(event) => {
         if (event.key !== 'Escape') return;
         if (showNotifications) {

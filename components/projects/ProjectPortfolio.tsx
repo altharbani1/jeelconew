@@ -88,7 +88,10 @@ export const ProjectPortfolio: React.FC<{
   const margins = activeFinance.map(item => item.forecastMargin).filter((value): value is number => value != null);
   const avgMargin = margins.length ? Math.round(margins.reduce((sum, value) => sum + value, 0) / margins.length * 10) / 10 : null;
   const hasError = writeStatus === 'error' || syncStatus === 'error';
-  const syncCopy = hasError ? 'تعذرت المزامنة أو الحفظ' : writeStatus === 'saving' || syncStatus === 'syncing' ? 'جارٍ الحفظ…' : 'البيانات متزامنة';
+  // First load: an empty list while syncing is "not loaded yet", not zero
+  // projects. Never present it as an empty register.
+  const loading = (syncStatus === 'syncing' || syncStatus === 'idle') && projects.length === 0;
+  const syncCopy = hasError ? 'تعذرت المزامنة أو الحفظ' : loading ? 'جارٍ تحميل المشاريع…' : writeStatus === 'saving' || syncStatus === 'syncing' ? 'جارٍ الحفظ…' : 'البيانات متزامنة';
   const filters: Array<[Filter, string]> = [
     ['all', 'الكل'], ['attention', 'يحتاج متابعة'], ['in_progress', 'قيد التنفيذ'],
     ['not_started', 'لم يبدأ'], ['stopped', 'متوقف'], ['completed', 'مكتمل'],
@@ -105,8 +108,9 @@ export const ProjectPortfolio: React.FC<{
         ['متابعة', () => setFilter('attention'), filter === 'attention'],
         ...(canEdit ? [['جديد', onCreate, false] as [string, () => void, boolean]] : []),
       ]}>
+      {loading && <p role="status" className="m-0 rounded border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-900">جارٍ تحميل المشاريع من السحابة… الأعداد تظهر بعد اكتمال التحميل، ولا تعني «لا مشاريع».</p>}
       <StatCards items={[
-        { label: 'مشاريع نشطة', value: String(active.length), hint: `${projects.length} مشروع في السجل` },
+        { label: 'مشاريع نشطة', value: loading ? '…' : String(active.length), hint: loading ? 'جارٍ التحميل…' : `${projects.length} مشروع في السجل` },
         { label: 'يحتاج متابعة', value: String(attentionCount), tone: attentionCount ? 'red' : 'teal', hint: attentionCount ? 'عوائق وتأخير واعتمادات' : 'لا عناصر عاجلة' },
         ...(canViewFinance ? [
           { label: 'قيمة عقود الجارية والمقبلة قبل الضريبة', value: fmtMoney(contractValue), hint: `المحصّل ${fmtMoney(collected)} ر.س · ${contractProjects.length} مشروع${unlinkedCount ? ` · ⚠ ${unlinkedCount} بلا عقد مرتبط (قيمته غير محسوبة)` : ''}`, tone: unlinkedCount ? 'red' as const : 'navy' as const },
@@ -204,8 +208,8 @@ export const ProjectPortfolio: React.FC<{
             {!visible.length && (
               <tr><td colSpan={canViewFinance ? 9 : 7} className="p-10 text-center">
                 <CheckCircle2 size={22} className="mx-auto text-slate-400" />
-                <p className="mt-2 font-bold text-slate-600">{projects.length ? 'لا توجد مشاريع مطابقة.' : 'لا توجد مشاريع بعد.'}</p>
-                {!projects.length && canEdit && (
+                <p className="mt-2 font-bold text-slate-600">{loading ? 'جارٍ تحميل المشاريع…' : projects.length ? 'لا توجد مشاريع مطابقة.' : 'لا توجد مشاريع بعد.'}</p>
+                {!projects.length && !loading && canEdit && (
                   <button type="button" onClick={onCreate} className={`${voucherBtnPrimaryClass} mt-3`}><Plus size={15} /> مشروع جديد</button>)}
               </td></tr>
             )}

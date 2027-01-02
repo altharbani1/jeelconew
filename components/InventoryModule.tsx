@@ -65,13 +65,60 @@ export const InventoryModule: React.FC = () => {
     const [adjustNotes, setAdjustNotes] = useState('');
     const [adjustSerials, setAdjustSerials] = useState('');
     const [adjustSaving, setAdjustSaving] = useState(false);
+    const [adjustAttemptId, setAdjustAttemptId] = useState('');
     const [adjustError, setAdjustError] = useState('');
     const [reorderLevel, setReorderLevel] = useState<number>(0);
+    // Visible entry points (live audit): adding an item used to live only
+    // in Purchases > Products, and stock movement only as row icons.
+    const [showAddItem, setShowAddItem] = useState(false);
+    const [newItem, setNewItem] = useState({ name: '', partNumber: '', unit: 'حبة', purchasePrice: '', openingQuantity: '' });
+    const [addItemSaving, setAddItemSaving] = useState(false);
+    const [addItemError, setAddItemError] = useState('');
+    // Stable per-modal ids: a retry after a partial failure re-saves the
+    // same product/transaction instead of creating duplicates.
+    const [addItemId, setAddItemId] = useState('');
+    const handleAddItem = async () => {
+        if (!canAdjustStock || addItemSaving) return;
+        const name = newItem.name.trim();
+        if (!name) return setAddItemError('اسم الصنف مطلوب.');
+        if (supplierProducts.some(p => p.name.trim() === name && p.id !== addItemId)) return setAddItemError('يوجد صنف بنفس الاسم؛ عدّله أو حرّك رصيده بدل إنشاء مكرر.');
+        const opening = Math.max(0, Number(newItem.openingQuantity) || 0);
+        const price = Math.max(0, Number(newItem.purchasePrice) || 0);
+        const product: SupplierProduct = {
+            id: addItemId || `PRD-${Date.now()}`, supplierId: '', name,
+            partNumber: newItem.partNumber.trim() || undefined,
+            unit: newItem.unit.trim() || 'حبة', purchasePrice: price,
+            averageCost: price, currentQuantity: opening,
+            stockSyncKeys: opening > 0 ? [`opening:${addItemId || name}`] : [],
+        } as SupplierProduct;
+        setAddItemSaving(true); setAddItemError('');
+        try {
+            const saved = await saveInventoryRecord('jilco_supplier_products', product.id, product);
+            if (!saved) return setAddItemError('تعذر حفظ الصنف. تحقق من الاتصال ثم أعد المحاولة.');
+            if (opening > 0) {
+                const trx: InventoryTransaction = {
+                    id: `INV-TRX-opening-${product.id}`, productId: product.id, productName: name,
+                    date: riyadhDateString(), type: 'in', quantity: opening, unitCost: price,
+                    referenceSource: 'manual', adjustmentReason: 'رصيد افتتاحي عند إضافة الصنف',
+                    approvedBy: currentUser?.id || '', notes: 'رصيد افتتاحي عند إضافة الصنف',
+                };
+                const savedTrx = inventoryTransactions.some(x => x.id === trx.id)
+                    || await saveInventoryRecord('jilco_inventory_transactions', trx.id, trx);
+                if (!savedTrx) return setAddItemError('حُفظ الصنف وتعذر تسجيل حركة الرصيد الافتتاحي. أعد المحاولة من هذه النافذة نفسها؛ لن يتكرر الصنف أو الحركة.');
+            }
+            setShowAddItem(false);
+            setNewItem({ name: '', partNumber: '', unit: 'حبة', purchasePrice: '', openingQuantity: '' });
+        } finally { setAddItemSaving(false); }
+    };
+    const openMovement = () => {
+        if (!canAdjustStock || !supplierProducts.length) return;
+        openAdjust(supplierProducts[0], 'in');
+    };
     const [reorderQuantity, setReorderQuantity] = useState<number>(0);
 
     const openAdjust = (product: SupplierProduct, type: 'in' | 'out') => {
         if (!canAdjustStock) return;
-        setAdjustProduct(product); setAdjustType(type); setAdjustQuantity(0); setAdjustNotes(''); setAdjustError(''); setReorderLevel(reorderLevelOf(product) ?? 0); setReorderQuantity(product.reorderQuantity ?? 0); setIsAdjusting(true);
+        setAdjustProduct(product); setAdjustType(type); setAdjustQuantity(0); setAdjustNotes(''); setAdjustError(''); setAdjustAttemptId(`adj-${Date.now()}`); setReorderLevel(reorderLevelOf(product) ?? 0); setReorderQuantity(product.reorderQuantity ?? 0); setIsAdjusting(true);
     };
     const closeAdjust = () => { if (!adjustSaving) { setIsAdjusting(false); setAdjustProduct(null); } };
 
@@ -89,8 +136,9 @@ export const InventoryModule: React.FC = () => {
         if (adjustType === 'out' && adjustQuantity > qty(adjustProduct)) {
             return setAdjustError(`لا يمكن صرف ${adjustQuantity} والرصيد الحالي ${qty(adjustProduct)} فقط.`);
         }
+        const attemptKey = adjustAttemptId || `adj-${Date.now()}`;
         const transaction: InventoryTransaction = {
-            id: `INV-TRX-${Date.now()}`,
+            id: `INV-TRX-${attemptKey}`,
             productId: adjustProduct.id,
             productName: adjustProduct.name,
             date: riyadhDateString(),
@@ -107,13 +155,21 @@ export const InventoryModule: React.FC = () => {
         setAdjustSaving(true);
         setAdjustError('');
         try {
-            const savedTrx = adjustQuantity === 0 ? true : await saveInventoryRecord('jilco_inventory_transactions', transaction.id, transaction);
-            const savedProduct = savedTrx && await saveInventoryRecord('jilco_supplier_products', adjustProduct.id, { ...adjustProduct, currentQuantity: newQuantity, reorderLevel: Math.max(0, reorderLevel || 0), reorderQuantity: Math.max(0, reorderQuantity || 0),
+            // Idempotent like purchase stock deltas: the product carries the
+            // attempt sync key and the transaction id is deterministic, so a
+            // retry after a partial failure never double-applies.
+            const appliedKeys: string[] = (adjustProduct as any).stockSyncKeys || [];
+            const alreadyApplied = appliedKeys.includes(attemptKey);
+            const savedProduct = alreadyApplied || await saveInventoryRecord('jilco_supplier_products', adjustProduct.id, { ...adjustProduct, currentQuantity: newQuantity, reorderLevel: Math.max(0, reorderLevel || 0), reorderQuantity: Math.max(0, reorderQuantity || 0),
+                stockSyncKeys: [...appliedKeys, attemptKey].slice(-50),
                 serialNumbers: adjustType === 'in'
                     ? [...((adjustProduct as any).serialNumbers || []), ...serialList]
                     : ((adjustProduct as any).serialNumbers || []).filter((s: string) => !serialList.includes(s)) });
+            const savedTrx = savedProduct && (adjustQuantity === 0
+                || inventoryTransactions.some(x => x.id === transaction.id)
+                || await saveInventoryRecord('jilco_inventory_transactions', transaction.id, transaction));
             if (!savedTrx || !savedProduct) {
-                setAdjustError('تعذر حفظ التسوية. تحقق من الاتصال ثم أعد المحاولة.');
+                setAdjustError('تعذر إكمال التسوية. أعد المحاولة من هذه النافذة نفسها؛ لن تُطبق الكمية مرتين.');
                 return;
             }
             setIsAdjusting(false); setAdjustProduct(null); setAdjustQuantity(0); setAdjustNotes('');
@@ -250,6 +306,12 @@ export const InventoryModule: React.FC = () => {
                     {tabBtn('transactions', 'سجل الحركات', <History size={15} />)}
                 </div>
                 <span className="flex-1" />
+                <button title={canAdjustStock ? 'إضافة صنف جديد للمخزون' : 'صلاحيتك للعرض فقط؛ الإضافة تتطلب صلاحية إجراء'} onClick={() => { setAddItemError(''); setAddItemId(`PRD-${Date.now()}`); setShowAddItem(true); }} disabled={!canAdjustStock} className={`${voucherBtnPrimaryClass} disabled:opacity-40`}>
+                    <Plus size={15} /> إضافة صنف
+                </button>
+                <button title={!canAdjustStock ? 'صلاحيتك للعرض فقط؛ الحركة تتطلب صلاحية إجراء' : supplierProducts.length ? 'تسجيل حركة إدخال/صرف لصنف' : 'لا توجد أصناف بعد؛ أضف صنفًا أولًا'} onClick={openMovement} disabled={!canAdjustStock || supplierProducts.length === 0} className={`${voucherBtnClass} disabled:opacity-40`}>
+                    <History size={15} /> حركة مخزون
+                </button>
                 <button title={filteredProducts.length ? 'طباعة تقرير المخزون' : 'لا توجد أصناف للطباعة'} onClick={() => setPrintView(true)} disabled={filteredProducts.length === 0} className={voucherBtnNavyClass}>
                     <Printer size={15} /> طباعة / PDF
                 </button>
@@ -350,6 +412,38 @@ export const InventoryModule: React.FC = () => {
                 )}
             </section>
 
+            {showAddItem && (
+                <div className="fixed inset-0 z-[100] flex items-end justify-center bg-black/50 p-0 sm:items-center sm:p-4" role="dialog" aria-modal="true" aria-labelledby="inventory-add-title">
+                    <div style={voucherFontStyle} className="flex max-h-[95dvh] w-full max-w-md flex-col overflow-hidden rounded-t-md border border-slate-300 bg-white text-[13px] sm:rounded-md">
+                        <div className="flex flex-wrap items-center gap-2 border-b border-slate-300 bg-white px-3 py-2">
+                            <h2 id="inventory-add-title" className="m-0 flex items-center gap-1.5 text-[15px] font-black text-brand-navy"><Plus size={16} className="text-brand-teal" /> إضافة صنف للمخزون</h2>
+                            <span className="flex-1" />
+                            <button title="حفظ الصنف" onClick={handleAddItem} disabled={addItemSaving || !newItem.name.trim()} className={voucherBtnPrimaryClass}><Save size={15} /> {addItemSaving ? 'جارٍ الحفظ…' : 'حفظ الصنف'}</button>
+                            <button title="إغلاق النافذة" onClick={() => !addItemSaving && setShowAddItem(false)} disabled={addItemSaving} className={voucherIconBtnClass}><X size={16} /></button>
+                        </div>
+                        <div className="grid gap-3 overflow-y-auto p-3">
+                            {addItemError && <p role="alert" className="m-0 rounded border border-red-200 bg-red-50 px-2.5 py-1.5 font-bold text-red-800">{addItemError}</p>}
+                            <div><label className={voucherLabelClass} htmlFor="inventory-new-name">اسم الصنف *</label>
+                                <input id="inventory-new-name" title="اسم الصنف" autoFocus value={newItem.name} onChange={e => setNewItem({ ...newItem, name: e.target.value })} className={voucherInputClass} placeholder="مثال: سكة T90" /></div>
+                            <div className="grid grid-cols-2 gap-2">
+                                <div><label className={voucherLabelClass} htmlFor="inventory-new-part">رقم القطعة (P/N)</label>
+                                    <input id="inventory-new-part" title="رقم القطعة" dir="ltr" value={newItem.partNumber} onChange={e => setNewItem({ ...newItem, partNumber: e.target.value })} className={voucherInputClass} /></div>
+                                <div><label className={voucherLabelClass} htmlFor="inventory-new-unit">الوحدة</label>
+                                    <input id="inventory-new-unit" title="الوحدة" value={newItem.unit} onChange={e => setNewItem({ ...newItem, unit: e.target.value })} className={voucherInputClass} /></div>
+                                <div><label className={voucherLabelClass} htmlFor="inventory-new-price">سعر الشراء (ر.س)</label>
+                                    <input id="inventory-new-price" title="سعر الشراء" type="number" min="0" step="any" dir="ltr" value={newItem.purchasePrice} onChange={e => setNewItem({ ...newItem, purchasePrice: e.target.value })} className={voucherInputClass} /></div>
+                                <div><label className={voucherLabelClass} htmlFor="inventory-new-opening">رصيد افتتاحي</label>
+                                    <input id="inventory-new-opening" title="الرصيد الافتتاحي" type="number" min="0" step="any" dir="ltr" value={newItem.openingQuantity} onChange={e => setNewItem({ ...newItem, openingQuantity: e.target.value })} className={voucherInputClass} /></div>
+                            </div>
+                            <p className="m-0 text-xs font-bold text-slate-500">الرصيد الافتتاحي أكبر من صفر يُسجَّل حركة إدخال يدوية موثقة. ربط الصنف بمورد يبقى من المشتريات (المنتجات).</p>
+                        </div>
+                        <div className="flex flex-wrap justify-end gap-2 border-t border-slate-300 bg-slate-50 px-3 py-2">
+                            <button title="إلغاء الإضافة" onClick={() => setShowAddItem(false)} disabled={addItemSaving} className={voucherBtnClass}>إلغاء</button>
+                            <button title="حفظ الصنف" onClick={handleAddItem} disabled={addItemSaving || !newItem.name.trim()} className={voucherBtnPrimaryClass}><Save size={15} /> {addItemSaving ? 'جارٍ الحفظ…' : 'حفظ الصنف'}</button>
+                        </div>
+                    </div>
+                </div>
+            )}
             {isAdjusting && adjustProduct && (
                 <div className="fixed inset-0 z-[100] flex items-end justify-center bg-black/50 p-0 sm:items-center sm:p-4" role="dialog" aria-modal="true" aria-labelledby="inventory-adjust-title">
                     <div style={voucherFontStyle} className="flex max-h-[95dvh] w-full max-w-md flex-col overflow-hidden rounded-t-md border border-slate-300 bg-white text-[13px] sm:rounded-md">
@@ -365,7 +459,18 @@ export const InventoryModule: React.FC = () => {
                             <button title="إغلاق النافذة" onClick={closeAdjust} disabled={adjustSaving} className={voucherIconBtnClass}><X size={16} /></button>
                         </div>
                         <div className="grid gap-3 overflow-y-auto p-3">
-                            <p className="m-0 font-bold text-slate-600">الصنف: <b className="text-slate-900">{adjustProduct.name}</b></p>
+                            <div>
+                                <label className={voucherLabelClass} htmlFor="inventory-adjust-product">الصنف</label>
+                                <select id="inventory-adjust-product" title="اختر الصنف" value={adjustProduct.id}
+                                    onChange={e => { const p = supplierProducts.find(item => item.id === e.target.value); if (p) openAdjust(p, adjustType); }}
+                                    className={voucherInputClass}>
+                                    {supplierProducts.map(p => <option key={p.id} value={p.id}>{p.name} — الرصيد {qty(p)}</option>)}
+                                </select>
+                            </div>
+                            <div className="flex gap-1.5" role="group" aria-label="نوع الحركة">
+                                <button type="button" aria-pressed={adjustType === 'in'} onClick={() => setAdjustType('in')} className={adjustType === 'in' ? voucherBtnPrimaryClass : voucherBtnClass}><Plus size={15} /> إدخال</button>
+                                <button type="button" aria-pressed={adjustType === 'out'} disabled={qty(adjustProduct) <= 0} title={qty(adjustProduct) <= 0 ? 'الرصيد صفر؛ لا صرف' : 'صرف من الرصيد'} onClick={() => setAdjustType('out')} className={`${adjustType === 'out' ? voucherBtnNavyClass : voucherBtnClass} disabled:opacity-40`}><Minus size={15} /> صرف</button>
+                            </div>
                             <div className="flex items-center justify-between rounded border border-slate-300 bg-slate-50 px-3 py-2">
                                 <span className="font-extrabold text-slate-600">الرصيد الحالي</span>
                                 <b className="text-xl font-black tabular-nums text-brand-navy" dir="ltr">{qty(adjustProduct)}</b>

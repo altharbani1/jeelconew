@@ -67,13 +67,18 @@ export const Modal: React.FC<{
 }> = ({ title, onClose, children, wide }) => {
   const panelRef = useRef<HTMLDivElement>(null);
   const titleId = useId();
+  // Callers pass an inline onClose; depending on its identity would re-run
+  // the focus effect on every parent render and steal focus from inputs
+  // inside the dialog after each keystroke. Keep the latest in a ref.
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
   useEffect(() => {
     const previouslyFocused = document.activeElement as HTMLElement | null;
     const panel = panelRef.current;
     const first = panel?.querySelector<HTMLElement>(FOCUSABLE);
     (first || panel)?.focus();
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') { event.stopPropagation(); onClose(); return; }
+      if (event.key === 'Escape') { event.stopPropagation(); onCloseRef.current(); return; }
       if (event.key !== 'Tab' || !panel) return;
       const items = Array.from(panel.querySelectorAll<HTMLElement>(FOCUSABLE))
         .filter(el => el.offsetParent !== null);
@@ -87,7 +92,7 @@ export const Modal: React.FC<{
       document.removeEventListener('keydown', onKeyDown, true);
       previouslyFocused?.focus?.();
     };
-  }, [onClose]);
+  }, []);
   return (
     <div className="fixed inset-0 z-[100] flex items-end justify-center bg-black/50 p-0 sm:items-center sm:p-4 print:hidden"
       onMouseDown={event => { if (event.target === event.currentTarget) onClose(); }}>

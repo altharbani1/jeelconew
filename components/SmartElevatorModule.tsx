@@ -3,6 +3,7 @@ import { QrCode, Plus, Search, Trash2, Printer, Smartphone, Calendar, AlertTrian
 import qrcode from 'qrcode-generator';
 import { SmartElevator } from '../types';
 import { useElevator } from '../contexts/ElevatorContext.tsx';
+import { useAuth } from '../contexts/AuthContext.tsx';
 import { VoucherStats, VoucherBadge, voucherFontStyle, voucherInputClass, voucherLabelClass, voucherBtnClass, voucherBtnPrimaryClass, voucherBtnNavyClass, voucherThClass, voucherTdClass } from './VoucherPrint.tsx';
 
 const STATUS_LABELS: Record<SmartElevator['status'], string> = {
@@ -22,6 +23,9 @@ const qrDataUrl = (value: string) => {
 
 export const SmartElevatorModule: React.FC = () => {
     const { elevators, saveElevatorRecord, deleteElevatorRecord } = useElevator();
+    const { currentUser } = useAuth();
+    // Server write policy: admin/manager/sales. Others read-only here.
+    const canWriteElevators = ['admin', 'manager', 'sales'].includes(currentUser?.role || '');
     const [viewMode, setViewMode] = useState<'list' | 'qr_view' | 'simulation'>('list');
     const [currentElevator, setCurrentElevator] = useState<SmartElevator | null>(null);
     const [showAddModal, setShowAddModal] = useState(false);
@@ -65,7 +69,8 @@ export const SmartElevatorModule: React.FC = () => {
         };
         setSaving(true); setFormError('');
         try {
-            await saveElevatorRecord('jilco_smart_elevators', elevatorData.id, elevatorData);
+            const saved = await saveElevatorRecord('jilco_smart_elevators', elevatorData.id, elevatorData);
+            if (!saved) { setFormError('تعذر حفظ المصعد في السحابة. بقيت البيانات كما هي؛ تحقق من الاتصال والصلاحية ثم أعد المحاولة.'); return; }
             setShowAddModal(false);
             setNewElevator(blank());
         } catch { setFormError('تعذر حفظ المصعد. بقيت البيانات كما هي؛ أعد المحاولة.'); }
@@ -73,7 +78,11 @@ export const SmartElevatorModule: React.FC = () => {
     };
 
     const handleDelete = async (id: string) => {
-        if (window.confirm('حذف هذا المصعد؟')) await deleteElevatorRecord('jilco_smart_elevators', id);
+        if (!canWriteElevators) return;
+        if (window.confirm('حذف هذا المصعد؟')) {
+            const deleted = await deleteElevatorRecord('jilco_smart_elevators', id);
+            if (!deleted) alert('تعذر حذف المصعد في السحابة؛ لم يُحذف. تحقق من الاتصال والصلاحية ثم أعد المحاولة.');
+        }
     };
 
     const statusBadge = (elev: SmartElevator) => (
@@ -85,7 +94,7 @@ export const SmartElevatorModule: React.FC = () => {
         <div className="flex flex-wrap gap-1.5">
             <button type="button" onClick={() => { setCurrentElevator(elev); setViewMode('qr_view'); }} className={voucherBtnNavyClass}><QrCode size={15} /> عرض QR</button>
             <button type="button" onClick={() => { setCurrentElevator(elev); setViewMode('simulation'); }} className={voucherBtnClass}><Smartphone size={15} /> محاكاة</button>
-            <button type="button" title="حذف المصعد" aria-label={`حذف ${elev.projectName}`} onClick={() => handleDelete(elev.id)} className="inline-flex min-h-10 items-center justify-center rounded border border-red-200 bg-white px-2.5 py-1.5 text-red-700 transition hover:bg-red-50 sm:min-h-8"><Trash2 size={15} /></button>
+            {canWriteElevators && <button type="button" title="حذف المصعد" aria-label={`حذف ${elev.projectName}`} onClick={() => handleDelete(elev.id)} className="inline-flex min-h-10 items-center justify-center rounded border border-red-200 bg-white px-2.5 py-1.5 text-red-700 transition hover:bg-red-50 sm:min-h-8"><Trash2 size={15} /></button>}
         </div>
     );
 
@@ -175,7 +184,7 @@ export const SmartElevatorModule: React.FC = () => {
                     <Search size={15} className="pointer-events-none absolute end-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
                     <input type="search" aria-label="بحث في المصاعد الذكية" placeholder="بحث بالمشروع أو الموقع أو المعرّف…" value={searchTerm} onChange={e => setSearchTerm(e.target.value)} className={`${voucherInputClass} pe-8`} />
                 </div>
-                <button type="button" onClick={() => { setNewElevator(blank()); setFormError(''); setShowAddModal(true); }} className={`${voucherBtnPrimaryClass} ms-auto`}><Plus size={15} /> إضافة مصعد</button>
+                {canWriteElevators && <button type="button" onClick={() => { setNewElevator(blank()); setFormError(''); setShowAddModal(true); }} className={`${voucherBtnPrimaryClass} ms-auto`}><Plus size={15} /> إضافة مصعد</button>}
             </header>
             <div className="mx-auto grid max-w-[1400px] gap-3 p-3 pb-20 sm:pb-3">
                 <VoucherStats items={[
@@ -237,8 +246,8 @@ export const SmartElevatorModule: React.FC = () => {
                 </section>
             </div>
             <nav aria-label="تنقل المصعد الذكي" className="fixed inset-x-0 bottom-0 z-30 flex bg-brand-navy sm:hidden">
-                <button type="button" className="flex-1 bg-brand-teal/40 px-1 py-3 text-xs font-extrabold text-white">المصاعد</button>
-                <button type="button" onClick={() => { setNewElevator(blank()); setFormError(''); setShowAddModal(true); }} className="flex-1 px-1 py-3 text-xs font-extrabold text-brand-navy-pale">إضافة مصعد</button>
+                <span aria-current="page" className="flex-1 bg-brand-teal/40 px-1 py-3 text-center text-xs font-extrabold text-white">المصاعد</span>
+                {canWriteElevators && <button type="button" onClick={() => { setNewElevator(blank()); setFormError(''); setShowAddModal(true); }} className="flex-1 px-1 py-3 text-xs font-extrabold text-brand-navy-pale">إضافة مصعد</button>}
             </nav>
             {showAddModal && (
                 <div role="dialog" aria-modal="true" aria-label="إضافة مصعد ذكي جديد" className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-2 sm:p-4">

@@ -55,11 +55,12 @@ interface SidebarProps {
     isSaving?: boolean;
     locked?: boolean;
     canPrint?: boolean;
+    shareBlockedTitle?: string;
     itemError?: { index: number; message: string } | null;
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({
-    items, setItems, details, setDetails, techSpecs, setTechSpecs, config, setConfig, onPrint, onSave, isSaving, itemError, locked = false, canPrint = false
+    items, setItems, details, setDetails, techSpecs, setTechSpecs, config, setConfig, onPrint, onSave, isSaving, itemError, locked = false, canPrint = false, shareBlockedTitle
 }) => {
     const { currentUser } = useAuth();
     const [activeTab, setActiveTab] = useState<'details' | 'specs' | 'items' | 'features' | 'obligations' | 'handover' | 'terms' | 'gallery'>('details');
@@ -250,7 +251,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     <p className="text-[10px] opacity-60">نظام عروض الأسعار الذكي</p>
                 </div>
                 <div className="flex gap-2 items-center">
-                    <button onClick={onSave} disabled={isSaving || locked} aria-busy={isSaving} className="bg-brand-teal p-2.5 rounded hover:bg-[#065f5f] shadow transition-all disabled:opacity-45" title={locked ? "العرض مقفل بعد الإرسال" : "حفظ العرض"}><Save size={18} />{isSaving && <span role="status">جارٍ الحفظ</span>}</button>
+                    <button onClick={onSave} disabled={isSaving || locked} aria-busy={isSaving} className="bg-brand-teal p-2.5 rounded hover:bg-[#065f5f] shadow transition-all disabled:opacity-45" title={locked ? "العرض مقفل (مرسل/منتهٍ/محوَّل)؛ أنشئ إصدارًا جديدًا" : "حفظ العرض"}><Save size={18} />{isSaving && <span role="status">جارٍ الحفظ</span>}</button>
                     <button onClick={onPrint} disabled={!canPrint} className="bg-brand-navy p-2.5 rounded hover:bg-[#142146] shadow transition-all disabled:opacity-45" title={canPrint ? "تحميل PDF / طباعة" : "احفظ العرض أولًا"}><Printer size={18} /></button>
                     <ShareButton
                         elementId="printable-area"
@@ -259,8 +260,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         recipientName={details.customerName || ''}
                         documentType="quote"
                         className="shrink-0"
-                        disabled={!canPrint}
-                        disabledTitle="احفظ العرض أولًا"
+                        disabled={!canPrint || Boolean(shareBlockedTitle)}
+                        disabledTitle={shareBlockedTitle || "احفظ العرض أولًا"}
                     />
                 </div>
             </div>

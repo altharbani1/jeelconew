@@ -4,6 +4,7 @@ import { FileText, Upload, Trash2, Download, Eye, Search, Plus, FileCheck, Check
 import { CompanyDocument, DocumentCategory, CompanyConfig } from '../types';
 import { useData } from '../contexts/DataContext.tsx';
 import { useProject } from '../contexts/ProjectContext.tsx';
+import { useAuth } from '../contexts/AuthContext.tsx';
 import { ListPager, pageSlice, useListPage } from './PagedList.tsx';
 import { Modal, Field } from './ui.tsx';
 import { useDebouncedValue } from '../lib/useDebouncedValue.ts';
@@ -25,6 +26,10 @@ const INITIAL_CONFIG: CompanyConfig = {
 export const DocumentsModule: React.FC = () => {
     const { config: globalConfig } = useData();
     const { documents, saveProjectRecord, deleteProjectRecord } = useProject();
+    const { currentUser } = useAuth();
+    // Server write policy: admin/manager/accountant. Others are read-only
+    // here even when they may view documents.
+    const canWriteDocuments = ['admin', 'manager', 'accountant'].includes(currentUser?.role || '');
 
     const [viewMode, setViewMode] = useState<'list' | 'upload' | 'report'>('list');
     const [filterCategory, setFilterCategory] = useState<DocumentCategory | 'all'>('all');
@@ -146,15 +151,18 @@ export const DocumentsModule: React.FC = () => {
         };
         setSaving(true); setSaveError('');
         try {
-            await saveProjectRecord('jilco_documents', doc.id, doc);
+            const saved = await saveProjectRecord('jilco_documents', doc.id, doc);
+            if (!saved) { setSaveError('تعذر حفظ الوثيقة في السحابة. بقيت البيانات والملف كما هما؛ تحقق من الاتصال والصلاحية ثم أعد المحاولة.'); return; }
             setNewDoc({ category: 'gov' }); setViewMode('list');
         } catch { setSaveError('تعذر حفظ الوثيقة. بقيت البيانات والملف كما هما؛ أعد المحاولة.'); }
         finally { setSaving(false); }
     };
 
     const deleteDocument = async (id: string) => {
+        if (!canWriteDocuments) return;
         if (window.confirm('هل أنت متأكد من حذف هذه الوثيقة؟')) {
-            await deleteProjectRecord('jilco_documents', id);
+            const deleted = await deleteProjectRecord('jilco_documents', id);
+            if (!deleted) alert('تعذر حذف الوثيقة في السحابة؛ لم تُحذف. تحقق من الاتصال والصلاحية ثم أعد المحاولة.');
         }
     };
 
@@ -203,7 +211,7 @@ export const DocumentsModule: React.FC = () => {
         <div className="flex flex-wrap gap-1.5">
             <button type="button" onClick={() => setPreviewDoc(doc)} className={voucherBtnClass}><Eye size={15} /> معاينة</button>
             <button type="button" onClick={() => handleDownload(doc)} className={voucherBtnClass}><Download size={15} /> تحميل</button>
-            <button type="button" title="حذف الوثيقة" aria-label={`حذف ${doc.title}`} onClick={() => deleteDocument(doc.id)} className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded border border-red-200 bg-white px-3 py-1.5 text-[13px] font-extrabold text-red-700 transition hover:bg-red-50 sm:min-h-8"><Trash2 size={15} /> حذف</button>
+            {canWriteDocuments && <button type="button" title="حذف الوثيقة" aria-label={`حذف ${doc.title}`} onClick={() => deleteDocument(doc.id)} className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded border border-red-200 bg-white px-3 py-1.5 text-[13px] font-extrabold text-red-700 transition hover:bg-red-50 sm:min-h-8"><Trash2 size={15} /> حذف</button>}
         </div>
     );
 
@@ -352,7 +360,7 @@ export const DocumentsModule: React.FC = () => {
                 </div>
                 <div className="ms-auto flex flex-wrap gap-1.5">
                     <button type="button" onClick={() => setViewMode('report')} className={voucherBtnClass}><Printer size={15} /> طباعة سجل</button>
-                    <button type="button" onClick={() => { setNewDoc({ category: 'gov' }); setSaveError(''); setViewMode('upload'); }} className={voucherBtnPrimaryClass}><Plus size={15} /> إضافة وثيقة</button>
+                    {canWriteDocuments && <button type="button" onClick={() => { setNewDoc({ category: 'gov' }); setSaveError(''); setViewMode('upload'); }} className={voucherBtnPrimaryClass}><Plus size={15} /> إضافة وثيقة</button>}
                 </div>
             </header>
             <div className="mx-auto grid max-w-[1400px] gap-3 p-3 pb-20 sm:pb-3">
@@ -422,8 +430,8 @@ export const DocumentsModule: React.FC = () => {
                 </section>
             </div>
             <nav aria-label="تنقل الوثائق" className="no-print fixed inset-x-0 bottom-0 z-30 flex bg-brand-navy sm:hidden">
-                <button type="button" onClick={() => setViewMode('list')} className="flex-1 bg-brand-teal/40 px-1 py-3 text-xs font-extrabold text-white">الوثائق</button>
-                <button type="button" onClick={() => { setNewDoc({ category: 'gov' }); setSaveError(''); setViewMode('upload'); }} className="flex-1 px-1 py-3 text-xs font-extrabold text-brand-navy-pale">إضافة وثيقة</button>
+                <span aria-current="page" className="flex-1 bg-brand-teal/40 px-1 py-3 text-center text-xs font-extrabold text-white">الوثائق</span>
+                {canWriteDocuments && <button type="button" onClick={() => { setNewDoc({ category: 'gov' }); setSaveError(''); setViewMode('upload'); }} className="flex-1 px-1 py-3 text-xs font-extrabold text-brand-navy-pale">إضافة وثيقة</button>}
                 <button type="button" onClick={() => setViewMode('report')} className="flex-1 px-1 py-3 text-xs font-extrabold text-brand-navy-pale">طباعة سجل</button>
             </nav>
             {viewMode === 'upload' && renderUploadForm()}

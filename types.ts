@@ -1134,6 +1134,7 @@ export const ALL_PERMISSIONS: { id: Permission, label: string, type: 'view' | 'a
   { id: 'view_maintenance', label: 'الصيانة والتذاكر', type: 'view' },
   { id: 'view_maintenance_reports', label: 'تقارير الصيانة والتكلفة', type: 'view' },
   { id: 'view_subcontracts', label: 'عقود مقاولي الباطن', type: 'view' },
+  { id: 'view_reports', label: 'التقارير المالية', type: 'view' },
 
   { id: 'create_invoices', label: 'إنشاء فواتير', type: 'action' },
   { id: 'edit_invoices', label: 'تعديل فواتير', type: 'action' },

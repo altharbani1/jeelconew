@@ -809,7 +809,10 @@ ${printOnLoad ? '<script>window.addEventListener("load", function () { window.pr
     };
 
     const renderDashboard = () => {
-        const activeContractsCount = contracts.filter(c => c.status === 'active').length;
+        // Stored status stays 'active' after endDate passes; count by the
+        // displayed state so expired contracts never read as active.
+        const activeContractsCount = contracts.filter(c => contractDisplay(c).key === 'active').length;
+        const expiredContractsCount = contracts.filter(c => contractDisplay(c).key === 'expired').length;
         const openTicketsCount = tickets.filter(isActiveTicket).length;
         const resolvedTicketsCount = tickets.filter(t => t.status === 'resolved').length;
         const overdueTicketsCount = tickets.filter(isTicketOverdue).length;
@@ -826,6 +829,7 @@ ${printOnLoad ? '<script>window.addEventListener("load", function () { window.pr
                     <div>
                         <p className="text-sm font-bold text-gray-500 mb-1">عقود صيانة نشطة</p>
                         <p className="text-3xl font-black text-jilco-900">{activeContractsCount}</p>
+                        {expiredContractsCount > 0 && <p role="alert" className="mt-1 text-xs font-black text-red-700">⚠ {expiredContractsCount} عقد منتهٍ يحتاج تجديدًا</p>}
                     </div>
                     <div className="w-10 h-10 bg-blue-50 rounded-xl flex items-center justify-center text-blue-600"><FileText size={21} /></div>
                 </div>
@@ -903,7 +907,7 @@ ${printOnLoad ? '<script>window.addEventListener("load", function () { window.pr
         <div className="bg-white rounded-2xl shadow-sm border border-gray-200 overflow-hidden animate-fade-in">
             <header className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 p-4 sm:px-5">
                 <h2 className="text-lg font-black text-jilco-900">سجل عقود الصيانة</h2>
-                <p className="text-sm font-bold text-slate-600" role="status">{matchingContracts.length} من {contracts.length} عقد</p>
+                <p className="text-sm font-bold text-slate-600" role="status">{matchingContracts.length} من {contracts.length} عقد{contracts.some(c => contractDisplay(c).key === 'expired') ? ` · ⚠ ${contracts.filter(c => contractDisplay(c).key === 'expired').length} منتهٍ` : ''}</p>
             </header>
             <div className="p-4 border-b border-gray-100 flex flex-wrap gap-3 justify-between items-center bg-gray-50">
                 <div className="relative w-full sm:w-64">
@@ -937,13 +941,13 @@ ${printOnLoad ? '<script>window.addEventListener("load", function () { window.pr
                 </thead>
                 <tbody className="divide-y divide-gray-100">
                     {pageSlice(matchingContracts, contractPage).map(contract => (
-                        <tr key={contract.id} className="hover:bg-gray-50 transition-colors">
+                        <tr key={contract.id} className={contractDisplay(contract).key === 'expired' ? 'bg-red-50 hover:bg-red-100 transition-colors' : 'hover:bg-gray-50 transition-colors'}>
                             <td data-label="رقم العقد" className="p-4 font-mono font-bold">{contract.number}</td>
                             <td data-label="العميل" className="p-4 font-bold">{getCustomerName(contract.customerId)}</td>
                             <td data-label="المدة" className="p-4 text-xs font-mono">{contract.startDate} / {contract.endDate}</td>
                             <td data-label="زيارات سنويًا" className="p-4 text-center font-bold">{contract.visitsPerYear}</td>
                             <td data-label="القيمة قبل الضريبة" className="p-4 font-black text-green-700">{contract.amount.toLocaleString()}</td>
-                            <td data-label="الحالة" className="p-4"><span className={`px-2 py-1 rounded text-[10px] font-bold ${contractDisplay(contract).color}`}>{contractDisplay(contract).label}</span></td>
+                            <td data-label="الحالة" className="p-4"><span className={`inline-block px-2.5 py-1 rounded text-xs font-black ${contractDisplay(contract).color}`}>{contractDisplay(contract).key === 'expired' ? `⚠ منتهٍ منذ ${contract.endDate}` : contractDisplay(contract).label}</span></td>
                             <td data-label="الإجراءات" className="p-4 flex gap-2 justify-center">
                                 <button onClick={() => { setVisitContractFilter(contract.id); setVisitRange('all'); setVisitStatusFilter('all'); setVisitWorkOrderFilter('all'); navigate('visits'); }} className="p-1.5 text-purple-600 hover:bg-purple-50 rounded" title="جدول الزيارات"><Calendar size={16} /></button>
                                 <button onClick={() => handlePrintContract(contract as MaintenanceContract)} className="p-1.5 text-gray-600 hover:bg-gray-50 rounded" title="طباعة العقد"><Printer size={16} /></button>
@@ -972,7 +976,7 @@ ${printOnLoad ? '<script>window.addEventListener("load", function () { window.pr
             onCreate={hasPermission('manage_maintenance_tickets') && !employee ? () => openNewTicket() : undefined}
             onEdit={hasPermission('manage_maintenance_tickets') ? openExistingTicket : undefined}
             onDispatch={canLinkWork ? ticket => {
-                const eligible = contracts.filter(item => item.customerId === ticket.customerId && item.status === 'active');
+                const eligible = contracts.filter(item => item.customerId === ticket.customerId && contractDisplay(item).key === 'active');
                 const contract = eligible.find(item => item.id === ticket.contractId) || (eligible.length === 1 ? eligible[0] : undefined);
                 visitDraftId.current = '';
                 setCurrentVisit({ ticketId: ticket.id, contractId: contract?.id, technicianId: ticket.technicianId, assetId: ticket.assetId || ticket.elevatorId,
@@ -980,7 +984,7 @@ ${printOnLoad ? '<script>window.addEventListener("load", function () { window.pr
                     scheduledDate: today, priority: ticket.priority });
                 setShowVisitCreator(true);
             } : undefined}
-            canDispatch={ticket => contracts.some(contract => contract.status === 'active' && contract.customerId === ticket.customerId)
+            canDispatch={ticket => contracts.some(contract => contractDisplay(contract).key === 'active' && contract.customerId === ticket.customerId)
                 && !ticket.visitId && !linkedTicketIds.has(ticket.id)}
             onDelete={hasPermission('delete_records') ? ticket => deleteTicket(ticket.id) : undefined}
             onSharePdf={ticket => {

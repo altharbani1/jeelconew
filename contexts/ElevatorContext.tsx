@@ -2,6 +2,7 @@ import { useSupabaseAuth } from './SupabaseAuthContext';
 import React, { createContext, useContext, useState, ReactNode } from 'react';
 import { useCloudSync } from '../lib/useCloudSync';
 import { cacheScope } from '../lib/cachePolicy.mjs';
+import { gateModules } from '../lib/permissionGate';
 
 interface ElevatorContextType {
     elevators: any[];
@@ -17,9 +18,9 @@ export const ElevatorProvider: React.FC<{ children: ReactNode; enabled?: boolean
     const [elevators, setElevators] = useState<any[]>([]);
 
     const { user: cloudUser } = useSupabaseAuth();
-    const modules = [
-        { collection: 'jilco_smart_elevators', stateSetter: setElevators }
-    ];
+    const modules = gateModules(cloudUser, [
+        { collection: 'jilco_smart_elevators', stateSetter: setElevators, permissions: ['view_smart_elevator'] }
+    ]);
 
     const { syncStatus, saveRecord, deleteRecord } = useCloudSync(modules, cacheScope(cloudUser?.company_id, cloudUser?.id), { enabled });
 

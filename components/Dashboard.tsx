@@ -262,7 +262,7 @@ export const Dashboard: React.FC<{ setView?: (view: SystemView) => void }> = ({ 
             <button
               key={card.label}
               type="button"
-              disabled={!canOpen(card.view)}
+              disabled={!canOpen(card.view)} title={canOpen(card.view) ? card.label : 'لا تملك صلاحية فتح هذا القسم'}
               onClick={() => go(card.view)}
               className="rounded-md border border-slate-300 bg-white px-3 py-2.5 text-right transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
             >
