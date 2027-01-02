@@ -99,28 +99,48 @@ export const loggerService = {
    */
   getServerLogs: async (limit = 500): Promise<{ logs: UserLog[] | null; error: string | null }> => {
     let data: any[] | null = null;
-    let error: any = null;
-    const rpc = await supabase.rpc('get_activity_log', { p_limit: limit });
+    // Keep each read's own error (source + code) instead of collapsing to
+    // whichever came last: «تعذر القراءة» alone cannot distinguish an RPC
+    // permission failure from a table/RLS failure in the live report.
+    const describeError = (source: 'rpc' | 'table', err: any): string => {
+      if (!err) return `${source}: no data returned`;
+      const code = err.code ? `[${err.code}]` : '';
+      return `${source}${code}: ${err.message || String(err)}`;
+    };
+    let rpc: { data: any; error: any };
+    try {
+      rpc = await supabase.rpc('get_activity_log', { p_limit: limit });
+    } catch (err) {
+      rpc = { data: null, error: err };
+    }
     if (!rpc.error && Array.isArray(rpc.data)) {
       data = rpc.data;
     } else {
-      const table = await supabase
-        .from('activity_log')
-        .select('id, user_id, actor_role, action, module, entity_kind, entity_ref, details, created_at')
-        .order('created_at', { ascending: false })
-        .limit(limit);
+      let table: { data: any; error: any };
+      try {
+        table = await supabase
+          .from('activity_log')
+          .select('id, user_id, actor_role, action, module, entity_kind, entity_ref, details, created_at')
+          .order('created_at', { ascending: false })
+          .limit(limit);
+      } catch (err) {
+        table = { data: null, error: err };
+      }
       // Only a failure of BOTH reads is an error: a successful table read
       // must not be thrown away because the RPC failed (that collapsed the
       // visible log from the recorded server events to the device cache).
       if (!table.error && Array.isArray(table.data)) {
         data = table.data;
-      } else {
-        error = table.error || rpc.error;
+      } else if (!data) {
+        const error = `${describeError('rpc', rpc.error)}؛ ${describeError('table', table.error)}`;
+        console.error('Server activity log read failed:', error);
+        return { logs: null, error };
       }
     }
-    if (error || !data) {
-      console.error('Server activity log read failed:', error?.message || error);
-      return { logs: null, error: error?.message || 'تعذر قراءة سجل النشاط من الخادم' };
+    if (!data) {
+      const error = describeError('rpc', rpc.error);
+      console.error('Server activity log read failed:', error);
+      return { logs: null, error };
     }
     return { error: null, logs: data.map((row: any) => {
       const label = moduleLabel(row);

@@ -15,6 +15,7 @@ import { ListPager, pageSlice } from './PagedList.tsx';
 import { claimCountsTowardContract, validateClaimTransition } from '../lib/governance.mjs';
 import { useAuth } from '../contexts/AuthContext.tsx';
 import { cloudService } from '../services/cloudService.ts';
+import { useConfirm } from './AppFeedback.tsx';
 
 const INITIAL_CONFIG: CompanyConfig = {
   taxNumber: '', logo: null, stamp: null, headerTitle: 'جيلكو للمصاعد',
@@ -35,6 +36,7 @@ const today = () => new Intl.DateTimeFormat('en-CA', {
 type ClaimRecord = FinancialClaim & { receiptId?: string; receiptNumber?: string };
 
 export const FinancialClaimModule: React.FC = () => {
+  const confirmAction = useConfirm();
   const { config: companyConfig } = useData();
   const { customers, receipts } = useSales();
   const { claims, contracts, projects: projectRecords, saveProjectRecord, deleteProjectRecord } = useProject();
@@ -132,7 +134,7 @@ export const FinancialClaimModule: React.FC = () => {
 
   const handleCreateNew = async () => {
     if (viewMode === 'editor' && isDirty
-      && !window.confirm('توجد تغييرات غير محفوظة. إنشاء مطالبة جديدة سيتجاهلها. متابعة؟')) return;
+      && !(await confirmAction({ title: 'إنشاء مطالبة جديدة', message: 'توجد تغييرات غير محفوظة سيتجاهلها إنشاء مطالبة جديدة.', confirmLabel: 'تجاهل التغييرات والإنشاء', danger: true }))) return;
     const year = Number(today().slice(0, 4));
     const draftId = Date.now().toString();
     const reserved = await cloudService.reserveDocumentNumber('claim', year, draftId).catch(() => null);
@@ -238,13 +240,13 @@ export const FinancialClaimModule: React.FC = () => {
   };
 
   const handleDelete = async (claim: FinancialClaim) => {
-    if (!window.confirm(`حذف المطالبة ${claim.number} نهائيًا؟`)) return;
+    if (!(await confirmAction({ title: `حذف المطالبة ${claim.number}`, message: 'ستُحذف المطالبة نهائيًا ولا يمكن استعادتها.', confirmLabel: 'حذف المطالبة', danger: true }))) return;
     const deleted = await deleteProjectRecord('jilco_claims_archive', claim.id);
     if (!deleted) alert('تعذر حذف المطالبة في السحابة. لم تُعتمد العملية؛ يرجى المحاولة مرة أخرى.');
   };
 
-  const handleBack = () => {
-    if (isDirty && !window.confirm('توجد تغييرات غير محفوظة. الرجوع سيتجاهلها. متابعة؟')) return;
+  const handleBack = async () => {
+    if (isDirty && !(await confirmAction({ title: 'الرجوع إلى قائمة المطالبات', message: 'توجد تغييرات غير محفوظة سيتجاهلها الرجوع.', confirmLabel: 'تجاهل التغييرات والرجوع', danger: true }))) return;
     setViewMode('list');
   };
 
@@ -409,7 +411,7 @@ export const FinancialClaimModule: React.FC = () => {
       {shellHeader('محرر المطالبة المالية', (
         <>
           <VoucherBadge tone={statusTone(currentClaim.status)}>{statusLabels[currentClaim.status] || currentClaim.status}</VoucherBadge>
-          <button type="button" onClick={handleBack} className={voucherBtnClass}><ArrowRight size={15} />رجوع للمطالبات</button>
+          <button type="button" onClick={() => void handleBack()} className={voucherBtnClass}><ArrowRight size={15} />رجوع للمطالبات</button>
           <ShareButton
             disabled={isDirty || saving}
             disabledTitle="احفظ المطالبة أولًا"

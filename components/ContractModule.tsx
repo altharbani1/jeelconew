@@ -13,6 +13,7 @@ import {
   voucherSectionTitleClass, voucherTdClass, voucherThClass,
 } from './VoucherPrint.tsx';
 import { ListPager, pageSlice } from './PagedList.tsx';
+import { useConfirm } from './AppFeedback.tsx';
 import {
   CONTRACT_STATUS_LABELS, amendmentChangeSummary, canEditContract, contractAmountsFromBeforeTax,
   contractClaimTotals, contractNumberTaken, createAmendment, hasOpenAmendment,
@@ -347,6 +348,7 @@ const ContractPrintDocument: React.FC<{
 };
 
 export const ContractModule: React.FC = () => {
+  const confirmAction = useConfirm();
   const { config: globalConfig, specsDb: globalSpecsDb } = useData();
   const { contracts, claims, projects, saveProjectRecord, deleteProjectRecord } = useProject();
   const { customers, quotes: savedQuotes } = useSales();
@@ -541,7 +543,7 @@ export const ContractModule: React.FC = () => {
     // A-05: same limit/SoD/register as the manager inbox.
     const gateError = checkApproval(contract.totalValue || 0, (contract as any).createdBy || '');
     if (gateError) return alert(gateError);
-    if (!window.confirm('اعتماد العقد نهائيًا؟ بعد الاعتماد لا يُعدّل إلا بملحق تعديل معتمد.')) return;
+    if (!(await confirmAction({ title: 'اعتماد العقد نهائيًا', message: 'بعد الاعتماد لا يُعدّل العقد إلا بملحق تعديل معتمد.', confirmLabel: 'اعتماد العقد' }))) return;
     const saved = await save({ status: 'approved', approvedAt: new Date().toISOString() }, 'تم اعتماد العقد.');
     if (saved) {
       await recordApproval({
@@ -560,8 +562,8 @@ export const ContractModule: React.FC = () => {
       if (!reason?.trim()) return;
       patch = { status, cancelledReason: reason.trim() };
     }
-    if (status === 'ended' && !window.confirm('إنهاء العقد؟ سيصبح للقراءة والطباعة فقط.')) return;
-    if (status === 'active' && !window.confirm('تفعيل العقد (ساري / قيد التنفيذ)؟')) return;
+    if (status === 'ended' && !(await confirmAction({ title: 'إنهاء العقد', message: 'سيصبح العقد للقراءة والطباعة فقط.', confirmLabel: 'إنهاء العقد', danger: true }))) return;
+    if (status === 'active' && !(await confirmAction({ title: 'تفعيل العقد', message: 'سيصبح العقد ساريًا / قيد التنفيذ.', confirmLabel: 'تفعيل العقد' }))) return;
     await save(patch, `تم تحديث حالة العقد إلى «${CONTRACT_STATUS_LABELS[status] || status}».`);
   };
 
@@ -593,7 +595,7 @@ export const ContractModule: React.FC = () => {
     if (!openAmendment) return;
     const gateError = checkApproval(contract.totalValue || 0, (contract as any).createdBy || '');
     if (gateError) return alert(gateError);
-    if (!window.confirm(`اعتماد ${openAmendment.number} نهائيًا؟`)) return;
+    if (!(await confirmAction({ title: `اعتماد ${openAmendment.number} نهائيًا`, message: 'سيُطبق ملحق التعديل على بيانات العقد المعتمدة.', confirmLabel: 'اعتماد الملحق' }))) return;
     const changes = amendmentChangeSummary(openAmendment.snapshot || {}, contract);
     const snapshot: any = openAmendment.snapshot || {};
     const identityLabels: Array<[string, string]> = [
@@ -616,7 +618,7 @@ export const ContractModule: React.FC = () => {
   };
 
   const cancelAmendment = async () => {
-    if (!openAmendment || !window.confirm('إلغاء ملحق التعديل والرجوع لبيانات العقد المعتمدة؟')) return;
+    if (!openAmendment || !(await confirmAction({ title: 'إلغاء ملحق التعديل', message: 'سيُلغى الملحق ويُرجع إلى بيانات العقد المعتمدة.', confirmLabel: 'إلغاء الملحق', danger: true }))) return;
     const restored = {
       ...contract, ...(openAmendment.snapshot || {}),
       amendments: (contract.amendments || []).map(a => a.id === openAmendment.id
@@ -633,12 +635,12 @@ export const ContractModule: React.FC = () => {
   const deleteDraft = async (record: { id: string; data: ContractData }) => {
     const fresh = records.find(item => item.id === record.id);
     if ((fresh?.data.status || record.data.status) !== 'draft') { alert('لا يُحذف إلا عقد مسودة؛ المعتمد يُلغى بسبب.'); return; }
-    if (!window.confirm(`حذف مسودة العقد ${record.data.number} نهائيًا؟`)) return;
+    if (!(await confirmAction({ title: `حذف مسودة العقد ${record.data.number}`, message: 'سيُحذف العقد المسودة نهائيًا ولا يمكن استعادته.', confirmLabel: 'حذف المسودة', danger: true }))) return;
     const deleted = await deleteProjectRecord('jilco_contracts_archive', record.id);
     if (!deleted) alert('تعذر حذف المسودة.');
   };
 
-  const importQuote = (quote: any) => {
+  const importQuote = async (quote: any) => {
     if (!quote) return;
     if (quote.details?.status !== 'accepted'
       || (quote.details?.expiryDate && quote.details.expiryDate < today())) {
@@ -649,7 +651,7 @@ export const ContractModule: React.FC = () => {
       alert('العرض بلا عميل مسجل؛ اربطه بعميل قبل الاستيراد حتى لا يفقد العقد عميله.');
       return;
     }
-    if (!window.confirm(`استيراد بيانات عرض السعر رقم ${quote.details?.number || quote.id}؟`)) return;
+    if (!(await confirmAction({ title: 'استيراد بيانات عرض السعر', message: `سيتم استيراد بيانات عرض السعر رقم ${quote.details?.number || quote.id} إلى العقد الحالي.`, confirmLabel: 'استيراد البيانات' }))) return;
     const items = quote.items || [];
     const details = quote.details || {};
     const beforeTax = items.reduce((sum: number, item: any) => sum + (Number(item.total) || 0), 0);
@@ -751,7 +753,7 @@ export const ContractModule: React.FC = () => {
   };
 
   const migrateLegacy = async () => {
-    if (!window.confirm('ترحيل العقود من قاعدة البيانات القديمة للجدول الجديد؟')) return;
+    if (!(await confirmAction({ title: 'ترحيل العقود', message: 'سيتم ترحيل العقود من قاعدة البيانات القديمة إلى الجدول الجديد.', confirmLabel: 'ترحيل العقود' }))) return;
     const module = await import('../services/cloudService');
     const count = await module.cloudService.migrateLegacyContracts();
     localStorage.setItem('jilco_contracts_migrated', '1');
@@ -996,7 +998,7 @@ export const ContractModule: React.FC = () => {
                 <h2 className={voucherSectionTitleClass}>استيراد وربط</h2>
                 <label className={voucherLabelClass}>استيراد من عرض سعر</label>
                 <select title="استيراد من عرض سعر" defaultValue="" className={voucherInputClass}
-                  onChange={e => importQuote(savedQuotes.find((q: any) => q.id === e.target.value))}>
+                  onChange={e => void importQuote(savedQuotes.find((q: any) => q.id === e.target.value))}>
                   <option value="" disabled>-- اختر عرض سعر لاستيراد بياناته --</option>
                   {savedQuotes
                     .filter((q: any) => q.details?.status === 'accepted'

@@ -4,6 +4,7 @@ import { downloadPdf } from '../lib/pdfShareService';
 
 import { resetTechnicianPassword } from '../services/userAdminService';
 import { useLanguage } from '../contexts/LanguageContext';
+import { useConfirm } from './AppFeedback.tsx';
 
 type Staff = {id: string; name: string}[];
 type Run = (action?: string, payload?: object) => Promise<void>;
@@ -11,6 +12,7 @@ const control = 'border rounded-lg p-2 max-w-full bg-white';
 const button = 'bg-sky-800 text-white rounded-lg px-4 py-2 disabled:opacity-40';
 
 function Review({ report: r, logo, name, run }: { report: Report; logo?: string; name: string; run: Run }) {
+  const confirmAction = useConfirm();
   const [images, setImages] = useState<string[]>([]);
   const [error, setError] = useState(false);
   const [note, setNote] = useState('');
@@ -62,8 +64,8 @@ function Review({ report: r, logo, name, run }: { report: Report; logo?: string;
       {!r.correction && !r.approved && (r.critical && !r.remedy ? <>
         <textarea className={control} placeholder="تفاصيل المعالجة والتحقق الميداني" value={note} maxLength={2000} onChange={e => setNote(e.target.value)} />
         <button className={button} disabled={note.trim().length<5} onClick={() => run('repair',{id:r.id,remedy:note})}>توثيق المعالجة</button>
-      </> : <button className={button} onClick={() => {
-        if (confirm('هل تؤكد مراجعة الفحص والحالة النهائية واعتماد التقرير؟')) void run('approve',{id:r.id});
+      </> : <button className={button} onClick={async () => {
+        if (await confirmAction({ title: 'اعتماد التقرير', message: 'تأكيد مراجعة الفحص والحالة النهائية واعتماد التقرير.', confirmLabel: 'اعتماد التقرير' })) void run('approve',{id:r.id});
       }}>اعتماد التقرير</button>)}
     </div>}
   </div>;
@@ -146,6 +148,7 @@ export function ReviewPanel({ technicians, reportStaff = technicians, logo, stat
 type Account = NonNullable<Work['users']>[number];
 
 function TechnicianAccount({ user, choices, run }: { user: Account; choices: Staff; run: Run }) {
+  const confirmAction = useConfirm();
   const { language } = useLanguage();
   const t = (ar: string, en: string, ur: string) => ({ ar, en, ur }[language] || ar);
   const active = user.status === 'active';
@@ -155,10 +158,16 @@ function TechnicianAccount({ user, choices, run }: { user: Account; choices: Sta
   const [saving, save] = useState(false);
   const [message, show] = useState('');
   const resetLabel = t('إعادة تعيين كلمة المرور','Reset password','پاس ورڈ تبدیل کریں');
-  const unlink = (mode: 'disable' | 'remove') => {
-    if (confirm(t('سيُعطل الحساب ويُفك الربط مع حفظ السجل. متابعة؟',
-      'Disable this account and unlink it? History will be kept.',
-      'اکاؤنٹ غیر فعال اور منقطع کریں؟ ریکارڈ محفوظ رہے گا۔'))) {
+  const unlink = async (mode: 'disable' | 'remove') => {
+    if (await confirmAction({
+      title: t('تعطيل الحساب وفك الربط', 'Disable and unlink account', 'اکاؤنٹ غیر فعال اور منقطع کریں'),
+      message: t('سيُعطل الحساب ويُفك الربط مع حفظ السجل.',
+        'This account will be disabled and unlinked. History will be kept.',
+        'اکاؤنٹ غیر فعال اور منقطع ہو جائے گا۔ ریکارڈ محفوظ رہے گا۔'),
+      confirmLabel: t('تعطيل وفك الربط', 'Disable and unlink', 'غیر فعال اور منقطع کریں'),
+      cancelLabel: t('إلغاء', 'Cancel', 'منسوخ کریں'),
+      danger: true,
+    })) {
       void run('assign', { account: user.id, mode });
     }
   };
@@ -179,8 +188,8 @@ function TechnicianAccount({ user, choices, run }: { user: Account; choices: Sta
         {!active ? t('ربط وتفعيل','Link and activate','منسلک اور فعال کریں') :
           user.linked ? t('تعديل الربط','Change link','ربط تبدیل کریں') : t('ربط','Link','منسلک کریں')}
       </button>
-      {user.linked && <button className={control} onClick={() => unlink('remove')}>{t('فك الربط','Unlink','ربط ختم کریں')}</button>}
-      {active && <button className={control} onClick={() => unlink('disable')}>{t('تعطيل الحساب','Disable account','اکاؤنٹ غیر فعال کریں')}</button>}
+      {user.linked && <button className={control} onClick={() => void unlink('remove')}>{t('فك الربط','Unlink','ربط ختم کریں')}</button>}
+      {active && <button className={control} onClick={() => void unlink('disable')}>{t('تعطيل الحساب','Disable account','اکاؤنٹ غیر فعال کریں')}</button>}
       <button className={control} aria-expanded={editing} onClick={() => { edit(!editing); show(''); }}>{resetLabel}</button>
     </div>
     {editing && <form className="flex flex-wrap gap-2" onSubmit={async e => {

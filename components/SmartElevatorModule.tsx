@@ -4,6 +4,7 @@ import qrcode from 'qrcode-generator';
 import { SmartElevator } from '../types';
 import { useElevator } from '../contexts/ElevatorContext.tsx';
 import { useAuth } from '../contexts/AuthContext.tsx';
+import { useConfirm } from './AppFeedback.tsx';
 import { VoucherStats, VoucherBadge, voucherFontStyle, voucherInputClass, voucherLabelClass, voucherBtnClass, voucherBtnPrimaryClass, voucherBtnNavyClass, voucherThClass, voucherTdClass } from './VoucherPrint.tsx';
 
 const STATUS_LABELS: Record<SmartElevator['status'], string> = {
@@ -22,6 +23,7 @@ const qrDataUrl = (value: string) => {
 };
 
 export const SmartElevatorModule: React.FC = () => {
+    const confirmAction = useConfirm();
     const { elevators, saveElevatorRecord, deleteElevatorRecord } = useElevator();
     const { currentUser } = useAuth();
     // Server write policy: admin/manager/sales. Others read-only here.
@@ -79,7 +81,7 @@ export const SmartElevatorModule: React.FC = () => {
 
     const handleDelete = async (id: string) => {
         if (!canWriteElevators) return;
-        if (window.confirm('حذف هذا المصعد؟')) {
+        if (await confirmAction({ title: 'حذف المصعد', message: 'سيُحذف هذا المصعد نهائيًا.', confirmLabel: 'حذف المصعد', danger: true })) {
             const deleted = await deleteElevatorRecord('jilco_smart_elevators', id);
             if (!deleted) alert('تعذر حذف المصعد في السحابة؛ لم يُحذف. تحقق من الاتصال والصلاحية ثم أعد المحاولة.');
         }

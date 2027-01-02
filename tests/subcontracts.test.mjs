@@ -148,5 +148,23 @@ await assert.rejects(db.query("select public.post_subcontract_certificate('accou
 await assert.rejects(db.query("select public.set_subcontract_archive('contract','contract',true)"),/Management permission/);
 await assert.rejects(db.query("select public.set_subcontract_archive('voucher','voucher',true)"),/Management permission/);
 await assert.rejects(db.exec("update chart_of_accounts set name='forged' where code='2100'"),/Finance permission/);
-console.log('PASS: tenant guards, atomic approval/payment posting, idempotency, immutable journal lines, restricted finance access');
+// Regression (textual): the dashboard body must carry its own create
+// actions for managers — header-only buttons can sit off-screen in the
+// wrapped/scrolled header, which left the dashboard with no visible way
+// to add a contract/subcontractor. Header buttons must stay too.
+{
+  const moduleSource = readFileSync(new URL('../components/SubcontractModule.tsx', import.meta.url), 'utf8');
+  const dashboardStart = moduleSource.indexOf("{activeTab === 'dashboard' && (");
+  const dashboardEnd = moduleSource.indexOf('{/* Subcontractors Tab */}');
+  assert.ok(dashboardStart > -1 && dashboardEnd > dashboardStart, 'dashboard tab block not found');
+  const dashboardBody = moduleSource.slice(dashboardStart, dashboardEnd);
+  const header = moduleSource.slice(0, dashboardStart);
+  assert.match(dashboardBody, /\{canManage && \(/, 'dashboard actions must be gated on canManage');
+  assert.match(dashboardBody, /data-action="dashboard-new-contract" disabled=\{busy\} onClick=\{\(\) => \{ setCurrentSubcontract\(\{ status: 'draft', progressPercentage: 0, payments: \[\], date: riyadhDateString\(\) \}\); setShowSubcontractForm\(true\); \}\}[^>]*><Plus size=\{15\} \/> عقد جديد<\/button>/, 'dashboard «عقد جديد» action missing or handler changed');
+  assert.match(dashboardBody, /data-action="dashboard-new-subcontractor" disabled=\{busy\} onClick=\{\(\) => \{ setCurrentSubcontractor\(\{ status: 'active', rating: 3 \}\); setShowSubcontractorForm\(true\); \}\}[^>]*><Plus size=\{15\} \/> مقاول جديد<\/button>/, 'dashboard «مقاول جديد» action missing or handler changed');
+  // Header create buttons remain (same handlers, gated by tab + canManage).
+  assert.match(header, /\(activeTab === 'subcontractors' \|\| activeTab === 'dashboard'\)[\s\S]*?مقاول جديد<\/button>/, 'header «مقاول جديد» button removed');
+  assert.match(header, /\(activeTab === 'contracts' \|\| activeTab === 'dashboard'\)[\s\S]*?عقد جديد<\/button>/, 'header «عقد جديد» button removed');
+}
+console.log('PASS: tenant guards, atomic approval/payment posting, idempotency, immutable journal lines, restricted finance access, dashboard in-body create actions');
 await db.close();

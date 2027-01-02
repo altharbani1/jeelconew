@@ -10,6 +10,7 @@ import { usePurchase } from './contexts/PurchaseContext.tsx';
 import { useMaintenance } from './contexts/MaintenanceContext.tsx';
 import { useSubcontract } from './contexts/SubcontractContext.tsx';
 import { useManager } from './contexts/ManagerContext.tsx';
+import { ConfirmProvider } from './components/AppFeedback.tsx';
 import { SystemNav } from './components/SystemNav.tsx';
 import { ErrorBoundary } from './components/ErrorBoundary.tsx';
 const Dashboard = React.lazy(() => import('./components/Dashboard.tsx').then(module => ({ default: module.Dashboard })));
@@ -194,7 +195,7 @@ const AppShell: React.FC = () => {
 
 const Technician = React.lazy(() => import('./components/Technician'));
 
-const App: React.FC = () => {
+const AppInner: React.FC = () => {
   const { user: cloudUser, loading: cloudLoading } = useSupabaseAuth();
 
   React.useEffect(() => {
@@ -222,5 +223,13 @@ const App: React.FC = () => {
     </AuthProvider>
   );
 };
+
+// ConfirmProvider wraps every branch above (loading, first-run setup,
+// technician portal, and the main shell) so useConfirm works everywhere.
+const App: React.FC = () => (
+  <ConfirmProvider>
+    <AppInner />
+  </ConfirmProvider>
+);
 
 export default App;

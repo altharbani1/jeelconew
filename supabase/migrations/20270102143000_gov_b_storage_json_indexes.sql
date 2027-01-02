@@ -76,13 +76,11 @@ on conflict (id) do update
       file_size_limit = excluded.file_size_limit,
       allowed_mime_types = excluded.allowed_mime_types;
 
-update storage.objects o
-set name = au.company_id::text || '/' || o.name
-from public.app_users au
-where o.bucket_id = 'jilco-assets'
-  and o.name not like '%/%'
-  and au.id::text = o.owner_id::text
-  and au.company_id is not null;
+-- NEVER rename storage.objects rows with plain SQL: it moves metadata
+-- only and orphans the physical file (signed URLs then 404). Object
+-- moves must go through the Storage API. The original rename block
+-- here broke the company logo/stamp; see
+-- 20270102200000_realign_company_assets.sql for the repair.
 
 drop policy if exists jilco_assets_company_select on storage.objects;
 create policy jilco_assets_company_select on storage.objects

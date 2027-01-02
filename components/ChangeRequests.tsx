@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { Check, Clock3, FilePenLine, ShieldCheck, Trash2, X } from 'lucide-react';
 import { supabase } from '../services/supabaseClient';
 import { useAuth } from '../contexts/AuthContext.tsx';
+import { useConfirm } from './AppFeedback.tsx';
 import {
   CHANGE_REQUEST_STATUS_LABELS, changeRequestAgeHours, changeRequestDiffRows,
   isChangeRequestOverdue, sortChangeRequests, summarizeChangeRequests,
@@ -329,6 +330,7 @@ export const MyChangeRequests: React.FC = () => {
 export const ChangeRequestInbox: React.FC<{
   onOpenDocument?: (documentType: ChangeDocumentType) => void;
 }> = ({ onOpenDocument }) => {
+  const confirmAction = useConfirm();
   const { currentUser } = useAuth();
   const { requests, reload } = useChangeRequests();
   const [busyId, setBusyId] = useState('');
@@ -341,9 +343,13 @@ export const ChangeRequestInbox: React.FC<{
     if (decision === 'rejected') {
       reason = window.prompt('سبب رفض الطلب (يصل للطالب):')?.trim() || '';
       if (reason.length < 3) return;
-    } else if (!window.confirm(
-      `الموافقة تنفذ ${request.action === 'edit' ? 'التعديل' : 'الحذف الناعم'} الآن على `
-      + `${request.document_type === 'invoice' ? 'الفاتورة' : 'العقد'} ${request.document_number || ''} مرة واحدة. متابعة؟`)) {
+    } else if (!(await confirmAction({
+      title: request.action === 'edit' ? 'الموافقة على التعديل وتنفيذه' : 'الموافقة على الحذف الناعم وتنفيذه',
+      message: `الموافقة تنفذ ${request.action === 'edit' ? 'التعديل' : 'الحذف الناعم'} الآن على `
+        + `${request.document_type === 'invoice' ? 'الفاتورة' : 'العقد'} ${request.document_number || ''} مرة واحدة.`,
+      confirmLabel: 'الموافقة والتنفيذ',
+      danger: request.action !== 'edit',
+    }))) {
       return;
     }
     setBusyId(request.id); setError('');
@@ -363,7 +369,7 @@ export const ChangeRequestInbox: React.FC<{
   };
 
   const restore = async (request: any) => {
-    if (!window.confirm('استرجاع المستند المحذوف ناعمًا إلى حالته قبل الحذف؟')) return;
+    if (!(await confirmAction({ title: 'استرجاع المستند المحذوف', message: 'سيُسترجع المستند المحذوف ناعمًا إلى حالته قبل الحذف.', confirmLabel: 'استرجاع المستند' }))) return;
     setBusyId(request.id); setError('');
     const { error: rpcError } = await supabase.rpc(
       'restore_change_request_document', { p_request_id: request.id });

@@ -8,6 +8,7 @@ import { ShareButton } from './ShareButton';
 import { ListPager, pageSlice, useListPage } from './PagedList.tsx';
 import { useDebouncedValue } from '../lib/useDebouncedValue.ts';
 import { mergeActivityLogs } from '../lib/companyAssets.mjs';
+import { useConfirm } from './AppFeedback.tsx';
 
 import {
   voucherFontStyle, voucherInputClass, voucherLabelClass, voucherSectionClass,
@@ -29,6 +30,7 @@ const redactSecrets = (value: string) => (value || '')
   .replace(/\b(?:sk|pk|sbp|ghp|github_pat)_[A-Za-z0-9_-]{8,}\b/g, '••••••');
 
 export const ActivityLogModule: React.FC = () => {
+  const confirmAction = useConfirm();
   const { currentUser, isAdmin } = useAuth();
   const [logs, setLogs] = useState<UserLog[]>([]);
   const [searchTerm, setSearchTerm] = useState('');
@@ -39,12 +41,23 @@ export const ActivityLogModule: React.FC = () => {
   const [printView, setPrintView] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
+  // Row count returned by the server on the last successful read. The
+  // headline total must come from this, not from whatever happens to be
+  // displayed: a device cache with 2 rows once rendered as «إجمالي 2»
+  // while the server held 59 events.
+  const [serverTotal, setServerTotal] = useState<number | null>(null);
+  // True while the rows on screen are only this device's local copy
+  // because no server read has succeeded yet in this mount.
+  const [showingLocalCopy, setShowingLocalCopy] = useState(false);
   const debouncedSearch = useDebouncedValue(searchTerm);
   const { page: listPage, setPage: setListPage } = useListPage([debouncedSearch, filterUser, filterModule, fromDate, toDate]);
 
   // Monotonic request counter: a slow earlier response must never overwrite
   // the result of a newer refresh (focus + manual refresh race).
   const loadSeq = useRef(0);
+  // Whether any server read has succeeded in this mount; until then the
+  // displayed rows are the device cache and must be labelled as such.
+  const serverLoadedRef = useRef(false);
   const loadLogs = () => {
     const seq = ++loadSeq.current;
     const localLogs = loggerService.getLogs();
@@ -52,23 +65,42 @@ export const ActivityLogModule: React.FC = () => {
     // later refresh the already-loaded server events stay on screen while
     // loading (and on error) instead of collapsing to the device copy.
     setLogs(prev => (prev.length ? prev : localLogs));
+    if (!serverLoadedRef.current) setShowingLocalCopy(true);
     setLoading(true);
     void loggerService.getServerLogs().then(({ logs: serverLogs, error }) => {
       if (seq !== loadSeq.current) return;
-      setLoading(false);
       if (error) {
-        // A failed server read is not an empty log: say so and keep the
-        // currently displayed events instead of rendering zero counters.
-        setLoadError('تعذر تحديث سجل النشاط من الخادم. المعروض آخر نسخة متاحة؛ اضغط تحديث للمحاولة مجددًا.');
+        // A failed server read is not an empty log: say so, keep the
+        // currently displayed events, and label them as the local copy
+        // when no server read has succeeded yet. The error detail carries
+        // its source/code (rpc/table) from loggerService for diagnosis.
+        if (!serverLoadedRef.current) setShowingLocalCopy(true);
+        setLoadError(`تعذر تحديث سجل النشاط من الخادم. المعروض ${serverLoadedRef.current ? 'آخر نسخة خادمية متاحة' : 'نسخة محلية على هذا الجهاز فقط'}؛ اضغط تحديث للمحاولة مجددًا. (${redactSecrets(error)})`);
         return;
       }
+      serverLoadedRef.current = true;
+      setShowingLocalCopy(false);
       setLoadError('');
+      setServerTotal(serverLogs ? serverLogs.length : 0);
       // An empty/filtered server response must not erase recorded
       // activity; merge server history with this device's cache.
       if (serverLogs) setLogs(mergeActivityLogs(serverLogs, localLogs));
+    }).catch((err: unknown) => {
+      // A rejected read (network/session failure thrown instead of a
+      // returned error) must not leave the screen silently pinned to the
+      // device cache with the loading state stuck on.
+      if (seq !== loadSeq.current) return;
+      if (!serverLoadedRef.current) setShowingLocalCopy(true);
+      const detail = err instanceof Error ? err.message : String(err ?? '');
+      setLoadError(`تعذر تحديث سجل النشاط من الخادم. المعروض ${serverLoadedRef.current ? 'آخر نسخة خادمية متاحة' : 'نسخة محلية على هذا الجهاز فقط'}؛ اضغط تحديث للمحاولة مجددًا.${detail ? ` (${redactSecrets(detail)})` : ''}`);
+    }).finally(() => {
+      if (seq === loadSeq.current) setLoading(false);
     });
   };
-  useEffect(loadLogs, []);
+  // Retry whenever the signed-in user becomes known/changes: the first
+  // mount can run before the session is restored, and that early read
+  // must not pin the screen to the device cache for the whole visit.
+  useEffect(loadLogs, [currentUser?.id]);
   // Returning to the tab/section re-reads the server log; a session that
   // was still restoring on first mount must not pin the screen at zero.
   useEffect(() => {
@@ -82,8 +114,8 @@ export const ActivityLogModule: React.FC = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const handleClearLogs = () => {
-    if (window.confirm('سيتم مسح نسخة العرض على هذا الجهاز فقط؛ سجل التدقيق الخادمي محفوظ ولا يُمسح. هل تريد المتابعة؟')) {
+  const handleClearLogs = async () => {
+    if (await confirmAction({ title: 'مسح نسخة العرض على هذا الجهاز', message: 'سيتم مسح نسخة العرض على هذا الجهاز فقط؛ سجل التدقيق الخادمي محفوظ ولا يُمسح.', confirmLabel: 'مسح النسخة المحلية', danger: true })) {
       loggerService.clearLogs();
       loadLogs();
     }
@@ -110,7 +142,9 @@ export const ActivityLogModule: React.FC = () => {
 
   const today = new Date().toISOString().slice(0, 10);
   const stats = [
-    { label: 'إجمالي السجلات', value: String(logs.length), tone: 'navy' as const },
+    // Headline total = server row count once a read succeeds; before
+    // that it is the local copy's count and the label says so plainly.
+    { label: serverTotal !== null ? 'إجمالي السجلات (الخادم)' : 'إجمالي السجلات (نسخة محلية)', value: String(serverTotal ?? logs.length), tone: 'navy' as const },
     { label: 'نشاط اليوم', value: String(logs.filter(l => (l.timestamp || '').slice(0, 10) === today).length), tone: 'teal' as const },
     { label: 'مستخدمون ظاهرون في السجل', value: String(uniqueUsers.length) },
     { label: 'أقسام ظاهرون في السجل', value: String(uniqueModules.length) },
@@ -221,13 +255,18 @@ export const ActivityLogModule: React.FC = () => {
           <button title="تحديث السجل" onClick={loadLogs} className={voucherBtnClass}><RefreshCw size={15} /> تحديث</button>
           <button title={filteredLogs.length ? 'طباعة السجل' : 'لا توجد سجلات للطباعة'} onClick={() => setPrintView(true)} disabled={filteredLogs.length === 0} className={voucherBtnNavyClass}><Printer size={15} /> طباعة / PDF</button>
           {isAdmin && (
-            <button title="مسح سجل النشاط" onClick={handleClearLogs} disabled={logs.length === 0} className={`${voucherBtnClass} border-red-300 text-red-700 hover:bg-red-50`}>
+            <button title="مسح سجل النشاط" onClick={() => void handleClearLogs()} disabled={logs.length === 0} className={`${voucherBtnClass} border-red-300 text-red-700 hover:bg-red-50`}>
               <Trash2 size={15} /> مسح السجل
             </button>
           )}
         </div>
 
         {loading && <p role="status" className="m-0 font-bold text-slate-500">جارٍ تحميل سجل النشاط من الخادم…</p>}
+        {showingLocalCopy && !loading && (
+          <p role="status" className="m-0 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 font-bold text-amber-800">
+            المعروض الآن نسخة محلية على هذا الجهاز فقط ({logs.length})، وليس سجل الخادم الكامل؛ اضغط «تحديث» لقراءة السجل الخادمي.
+          </p>
+        )}
         {loadError && (
           <p role="alert" className="flex flex-wrap items-center gap-2 rounded-md border border-red-300 bg-red-50 px-3 py-2 font-bold text-red-800">
             {loadError}
@@ -270,7 +309,7 @@ export const ActivityLogModule: React.FC = () => {
             </div>
             <button title="مسح الفلاتر" onClick={clearFilters} disabled={!hasFilters} className={voucherBtnPrimaryClass}>مسح الفلاتر</button>
           </div>
-          <p role="status" className="mb-0 mt-2 font-bold text-slate-500">النتائج: {filteredLogs.length} من {logs.length}</p>
+          <p role="status" className="mb-0 mt-2 font-bold text-slate-500">النتائج: {filteredLogs.length} من {logs.length} معروض{showingLocalCopy ? ' (نسخة محلية)' : serverTotal !== null ? ` · إجمالي الخادم ${serverTotal}` : ''}</p>
         </section>
 
         <section className="overflow-hidden rounded-md border border-slate-300 bg-white">

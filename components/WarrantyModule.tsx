@@ -10,6 +10,7 @@ import { useProject } from '../contexts/ProjectContext.tsx';
 import { ListPager, pageSlice, useListPage } from './PagedList.tsx';
 import { useDebouncedValue } from '../lib/useDebouncedValue.ts';
 import { findWarrantyContractConflict, warrantyDuplicateGroups } from '../lib/consistency.mjs';
+import { useConfirm } from './AppFeedback.tsx';
 import { VoucherStats, voucherFontStyle, voucherInputClass, voucherLabelClass, voucherBtnClass, voucherBtnPrimaryClass, voucherBtnNavyClass, voucherThClass, voucherTdClass } from './VoucherPrint.tsx';
 
 const INITIAL_CONFIG: CompanyConfig = {
@@ -35,6 +36,7 @@ const localDay = () => {
     return new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
 };
 export const WarrantyModule: React.FC = () => {
+    const confirmAction = useConfirm();
     const { language } = useLanguage();
     const ui = (ar: string, en: string) => language === 'en' ? en : ar;
     const { customers } = useSales();
@@ -62,9 +64,15 @@ export const WarrantyModule: React.FC = () => {
         return () => observer.disconnect();
     }, [viewMode, mobilePanel]);
     const [snapshot, setSnapshot] = useState('');
-    const leaveEditor = () => {
+    const leaveEditor = async () => {
         if (saving) return;
-        if (!readOnly && snapshot && snapshot !== JSON.stringify(currentWarranty) && !window.confirm(ui('توجد تعديلات غير محفوظة. هل تريد الخروج؟', 'Discard unsaved changes?'))) return;
+        if (!readOnly && snapshot && snapshot !== JSON.stringify(currentWarranty) && !(await confirmAction({
+            title: ui('الخروج دون حفظ', 'Leave without saving'),
+            message: ui('توجد تعديلات غير محفوظة ستفقدها عند الخروج.', 'Unsaved changes will be discarded when you leave.'),
+            confirmLabel: ui('فقد التعديلات والخروج', 'Discard changes and leave'),
+            cancelLabel: ui('إلغاء', 'Cancel'),
+            danger: true,
+        }))) return;
         setViewMode('list');
     };
     const { config } = useData();
@@ -147,7 +155,13 @@ export const WarrantyModule: React.FC = () => {
     };
 
     const handleDelete = async (id: string) => {
-        if (deletingId || !window.confirm(ui('هل أنت متأكد من حذف هذه الشهادة؟', 'Delete this certificate?'))) return;
+        if (deletingId || !(await confirmAction({
+            title: ui('حذف الشهادة', 'Delete certificate'),
+            message: ui('ستُحذف هذه الشهادة نهائيًا.', 'This certificate will be permanently deleted.'),
+            confirmLabel: ui('حذف الشهادة', 'Delete certificate'),
+            cancelLabel: ui('إلغاء', 'Cancel'),
+            danger: true,
+        }))) return;
         setDeletingId(id);
         setError('');
         try {
@@ -369,7 +383,7 @@ export const WarrantyModule: React.FC = () => {
             }`}</style>
 
             <div className="no-print sticky top-0 z-20 flex flex-wrap items-center gap-2 border-b border-slate-300 bg-white px-3 py-2">
-                <button disabled={saving} onClick={leaveEditor} className={voucherBtnClass}>
+                <button disabled={saving} onClick={() => void leaveEditor()} className={voucherBtnClass}>
                     <ArrowLeft size={16} /> {ui('رجوع', 'Back')}
                 </button>
                 <div className="flex gap-1.5 lg:hidden">

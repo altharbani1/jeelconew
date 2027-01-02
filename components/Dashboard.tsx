@@ -10,6 +10,7 @@ import { useData } from '../contexts/DataContext.tsx';
 import { useProject } from '../contexts/ProjectContext.tsx';
 import { useSales } from '../contexts/SalesContext.tsx';
 import { cloudService, BACKUP_RESTORE_KEYS } from '../services/cloudService.ts';
+import { useConfirm } from './AppFeedback.tsx';
 import { formatInvoiceMoney } from '../lib/invoiceCalculations.mjs';
 import { adjustedInvoiceAmounts, derivedInvoiceStatus, taxNotesPeriodEffect } from '../lib/taxNotes.mjs';
 import { computeReceivables } from '../lib/managerDashboard.mjs';
@@ -45,6 +46,7 @@ const badgeTone = (status: string): 'in' | 'out' | 'ok' | 'draft' | 'neutral' =>
         : 'neutral';
 
 export const Dashboard: React.FC<{ setView?: (view: SystemView) => void }> = ({ setView }) => {
+  const confirmAction = useConfirm();
   const { currentUser, hasPermission } = useAuth();
   const { migrateAllLocalData } = useData();
   const { quotes, customers, invoices, receipts, taxNotes } = useSales();
@@ -165,7 +167,7 @@ export const Dashboard: React.FC<{ setView?: (view: SystemView) => void }> = ({ 
 
   const handleRestoreFromCloud = async () => {
     if (currentUser?.role !== 'admin') return;
-    if (!window.confirm('هل أنت متأكد؟ سيتم استبدال أي بيانات موجودة حالياً على هذا الجهاز بالنسخة المحفوظة في السحابة.')) return;
+    if (!(await confirmAction({ title: 'استبدال بيانات هذا الجهاز بالنسخة السحابية', message: 'سيتم استبدال أي بيانات موجودة حالياً على هذا الجهاز بالنسخة المحفوظة في السحابة.', confirmLabel: 'استبدال البيانات', danger: true }))) return;
     const passphrase = window.prompt('عبارة مرور فك تشفير النسخة الاحتياطية:');
     if (!passphrase) return;
     setIsRestoring(true);
@@ -190,7 +192,7 @@ export const Dashboard: React.FC<{ setView?: (view: SystemView) => void }> = ({ 
   };
 
   const handleMigrate = async () => {
-    if (!confirm('استيراد سجلات هذا المتصفح إلى الشركة الحالية قد يستبدل بيانات سحابية أحدث. لا يشمل الصيانة. هل تريد المتابعة؟')) return;
+    if (!(await confirmAction({ title: 'استيراد سجلات هذا المتصفح', message: 'استيراد سجلات هذا المتصفح إلى الشركة الحالية قد يستبدل بيانات سحابية أحدث. لا يشمل الصيانة.', confirmLabel: 'استيراد السجلات', danger: true }))) return;
     setIsMigrating(true);
     try {
       const result = await migrateAllLocalData();

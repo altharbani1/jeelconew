@@ -28,6 +28,7 @@ import {
 import { supabase } from '../lib/supabase';
 import { findLinkedContract, linkedContractClaims } from '../lib/contracts.mjs';
 import { useApprovalGate } from '../lib/useApprovalGate.ts';
+import { useConfirm } from './AppFeedback.tsx';
 
 const ROLES: Record<EmployeeRole, string> = {
     sales: 'مبيعات وتسويق',
@@ -102,6 +103,7 @@ const hrPrintAnchor = (
 );
 
 export const HRModule: React.FC = () => {
+    const confirmAction = useConfirm();
     const { hasPermission, currentUser, users } = useAuth();
     const { config } = useData();
     // Accountant sees and enters HR data; approval/payment stay manager-only.
@@ -295,7 +297,7 @@ export const HRModule: React.FC = () => {
         if (currentEmployee.iban && !isValidSaudiIban(currentEmployee.iban)) return reportFormError('الآيبان يجب أن يكون SA متبوعة بـ22 رقمًا.', 'hr-employee-iban');
         if (!(currentEmployee.basicSalary || 0) && normalizeEmployeeStatus(currentEmployee.status || 'active') !== 'terminated'
             && !currentEmployee.zeroSalaryReason?.trim()
-            && !window.confirm('تنبيه صريح: الراتب الأساسي صفر. هل تؤكد الحفظ براتب صفر؟ سجّل السبب في حقل «سبب الراتب الصفر» إن أمكن.')) return;
+            && !(await confirmAction({ title: 'الحفظ براتب أساسي صفر', message: 'تنبيه صريح: الراتب الأساسي صفر. سجّل السبب في حقل «سبب الراتب الصفر» إن أمكن.', confirmLabel: 'حفظ براتب صفر', danger: true }))) return;
         if ((currentEmployee.otherAllowances || 0) > 0 && !currentEmployee.otherAllowancesNote?.trim()) return reportFormError('فسّر «بدلات أخرى» في حقل التفسير.', 'hr-employee-other-note');
         const employeeAmounts = [currentEmployee.basicSalary, currentEmployee.housingAllowance,
             currentEmployee.transportAllowance, currentEmployee.otherAllowances, currentEmployee.annualLeaveBalance];
@@ -530,7 +532,7 @@ export const HRModule: React.FC = () => {
 
     const archiveEmployee = async (employee: Employee) => {
         if (!canManageHR || !hasPermission('delete_records') || normalizeEmployeeStatus(employee.status) === 'terminated') return;
-        if (!window.confirm(`هل تريد أرشفة ملف ${employee.name} مع الاحتفاظ بسجلاته؟`)) return;
+        if (!(await confirmAction({ title: `أرشفة ملف ${employee.name}`, message: 'سيُؤرشف ملف الموظف مع الاحتفاظ بسجلاته.', confirmLabel: 'أرشفة الملف', danger: true }))) return;
         const saved = await saveHRRecord('jilco_hr_employees', employee.id, {
             ...employee, status: 'terminated',
             ...({ terminationDate: (employee as any).terminationDate || riyadhDateString(),
@@ -754,7 +756,7 @@ export const HRModule: React.FC = () => {
         if (invalid) return setPayrollMessage(`أدخل مبلغ صرف صالحًا للموظف ${invalid.employeeName}، بدقة هللتين وبحد أقصى صافي راتبه.`);
         const gateError = checkApproval(pendingRecords.reduce((s, r) => s + r.netSalary, 0));
         if (gateError) return setPayrollMessage(gateError);
-        if (!window.confirm(`هل تعتمد مسير شهر ${approvalMonth} وتسجّل الدفعات الموضحة؟`)) return;
+        if (!(await confirmAction({ title: `اعتماد مسير شهر ${approvalMonth}`, message: 'سيُعتمد المسير وتُسجّل الدفعات الموضحة.', confirmLabel: 'اعتماد المسير وتسجيل الدفعات', danger: true }))) return;
         for (const record of pendingRecords) {
             const savedPending = await savePendingHRPayroll(record);
             if (!savedPending.success) return setPayrollMessage(savedPending.error || 'تعذر حفظ المسير المعلق قبل الاعتماد.');

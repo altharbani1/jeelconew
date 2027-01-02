@@ -4,6 +4,7 @@ import { Database, Plus, Trash2, Save, RefreshCw, CheckCircle2, Pencil, ArrowUp,
 import { TechnicalSpecs, SpecsDatabase } from '../types';
 import { DEFAULT_SPECS_DB, normalizeSpecsDatabase } from '../lib/specsDatabase';
 import { useData } from '../contexts/DataContext.tsx';
+import { useConfirm } from './AppFeedback.tsx';
 import { VoucherStats, voucherFontStyle, voucherInputClass, voucherBtnClass, voucherBtnPrimaryClass } from './VoucherPrint.tsx';
 
 const LABELS: Record<keyof TechnicalSpecs, string> = {
@@ -25,6 +26,7 @@ const LABELS: Record<keyof TechnicalSpecs, string> = {
 };
 
 export const SpecsManagerModule: React.FC = () => {
+  const confirmAction = useConfirm();
   const { specsDb, saveSpecsDb, specsError, reloadSpecsDb } = useData();
 
   const [db, setDb] = useState<SpecsDatabase>(DEFAULT_SPECS_DB);
@@ -90,7 +92,7 @@ export const SpecsManagerModule: React.FC = () => {
   };
 
   const deleteItem = async (index: number) => {
-    if (savingRef.current || !window.confirm('حذف الخيار من القائمة؟ تبقى قيمته في المستندات المحفوظة.')) return;
+    if (savingRef.current || !(await confirmAction({ title: 'حذف الخيار من القائمة', message: 'سيُحذف الخيار من القائمة، وتبقى قيمته في المستندات المحفوظة.', confirmLabel: 'حذف الخيار', danger: true })) || savingRef.current) return;
     await persistSpecs({ ...db, [selectedCategory]: db[selectedCategory].filter((_, itemIndex) => itemIndex !== index) });
   };
 
@@ -105,7 +107,7 @@ export const SpecsManagerModule: React.FC = () => {
 
   const resetToDefaults = async () => {
     if (savingRef.current) return;
-    if (window.confirm('استعادة الخيارات الافتراضية لجميع التصنيفات؟ سيستبدل ذلك القوائم الحالية.')) await persistSpecs(DEFAULT_SPECS_DB);
+    if ((await confirmAction({ title: 'استعادة الخيارات الافتراضية', message: 'ستُستعاد الخيارات الافتراضية لجميع التصنيفات، وسيستبدل ذلك القوائم الحالية.', confirmLabel: 'استعادة الافتراضية', danger: true })) && !savingRef.current) await persistSpecs(DEFAULT_SPECS_DB);
   };
 
   return (

@@ -7,6 +7,7 @@ import { useProject } from '../contexts/ProjectContext.tsx';
 import { useAuth } from '../contexts/AuthContext.tsx';
 import { ListPager, pageSlice, useListPage } from './PagedList.tsx';
 import { Modal, Field } from './ui.tsx';
+import { useConfirm } from './AppFeedback.tsx';
 import { useDebouncedValue } from '../lib/useDebouncedValue.ts';
 import { isDisplayableAssetUrl } from '../lib/companyAssets.mjs';
 import { VoucherStats, VoucherBadge, voucherFontStyle, voucherInputClass, voucherLabelClass, voucherBtnClass, voucherBtnPrimaryClass, voucherBtnNavyClass, voucherThClass, voucherTdClass } from './VoucherPrint.tsx';
@@ -25,6 +26,7 @@ const INITIAL_CONFIG: CompanyConfig = {
 };
 
 export const DocumentsModule: React.FC = () => {
+    const confirmAction = useConfirm();
     const { config: globalConfig } = useData();
     const { documents, saveProjectRecord, deleteProjectRecord } = useProject();
     const { currentUser } = useAuth();
@@ -154,7 +156,7 @@ export const DocumentsModule: React.FC = () => {
 
     const deleteDocument = async (id: string) => {
         if (!canWriteDocuments) return;
-        if (window.confirm('هل أنت متأكد من حذف هذه الوثيقة؟')) {
+        if (await confirmAction({ title: 'حذف الوثيقة', message: 'ستُحذف هذه الوثيقة من مستندات الشركة.', confirmLabel: 'حذف الوثيقة', danger: true })) {
             const deleted = await deleteProjectRecord('jilco_documents', id);
             if (!deleted) alert('تعذر حذف الوثيقة في السحابة؛ لم تُحذف. تحقق من الاتصال والصلاحية ثم أعد المحاولة.');
         }

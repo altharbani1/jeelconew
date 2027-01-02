@@ -15,6 +15,7 @@ import { QUOTE_STATUS_LABELS, appendQuoteHistory, canConvertQuote, displayQuoteS
 import { contractAmountsFromBeforeTax, nextContractNumber } from '../lib/contracts.mjs';
 import { supabase } from '../services/supabaseClient';
 import { cloudService } from '../services/cloudService.ts';
+import { useConfirm } from './AppFeedback.tsx';
 
 interface SavedQuote { id: string; details: QuoteDetails; items: QuoteItem[]; techSpecs: TechnicalSpecs; lastModified: string; }
 const money = (v:number)=>v.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
@@ -99,6 +100,7 @@ const localDateString = (date = new Date()) => new Intl.DateTimeFormat('en-CA', 
 
 
 export const QuoteModule: React.FC = () => {
+    const confirmAction = useConfirm();
     const { currentUser } = useAuth();
     const { quotes, customers, invoices, saveQuote, deleteQuote, reserveInvoiceNumber, setInvoices } = useSales();
     const { contracts, saveProjectRecord } = useProject();
@@ -241,7 +243,12 @@ export const QuoteModule: React.FC = () => {
         if (status === 'sent') { const error = validate(quote.details, quote.items); if (error) { alert(error); return; }
             if (effectiveQuoteStatus(quote.details, localDateString()) === 'expired') { alert('انتهت صلاحية العرض؛ حدّث تاريخه أو مدة صلاحيته في المحرر ثم أرسله، أو أنشئ إصدارًا جديدًا.'); return; } }
         const label = (QUOTE_STATUS_LABELS as Record<string, string>)[status] || status;
-        if (!window.confirm(`تغيير حالة العرض ${quote.details.number} إلى «${label}»؟ ${status==='sent'?'سيُقفل العرض عن التعديل.':''}`)) return;
+        if (!(await confirmAction({
+            title: `تغيير حالة العرض ${quote.details.number} إلى «${label}»`,
+            message: status === 'sent' ? 'سيُقفل العرض عن التعديل بعد الإرسال.' : `ستتغير حالة العرض إلى «${label}».`,
+            confirmLabel: `تغيير الحالة إلى «${label}»`,
+            danger: status === 'rejected',
+        }))) return;
         const now = new Date().toISOString();
         const d = (normalizeQuoteDetails as any)({ ...quote.details, status,
             sentAt: status==='sent'?now:quote.details.sentAt,
@@ -259,7 +266,12 @@ export const QuoteModule: React.FC = () => {
         const quote = freshQuote(rawQuote);
         const converted = quoteConversionState(quote.details, invoices, contracts, quote.id);
         if ((converted.invoiceNumber || converted.contractNumber)
-            && !window.confirm(`هذا العرض حُوّل مسبقًا${converted.invoiceNumber ? ` إلى فاتورة ${converted.invoiceNumber}` : ''}${converted.contractNumber ? ` إلى عقد ${converted.contractNumber}` : ''}. الإصدار الجديد مستقل، وتحويله مرة أخرى ينشئ مستندًا ثانيًا. متابعة؟`)) return;
+            && !(await confirmAction({
+                title: 'إنشاء إصدار جديد من عرض محوّل مسبقًا',
+                message: `هذا العرض حُوّل مسبقًا${converted.invoiceNumber ? ` إلى فاتورة ${converted.invoiceNumber}` : ''}${converted.contractNumber ? ` إلى عقد ${converted.contractNumber}` : ''}. الإصدار الجديد مستقل، وتحويله مرة أخرى ينشئ مستندًا ثانيًا.`,
+                confirmLabel: 'إنشاء إصدار جديد',
+                danger: true,
+            }))) return;
         const version = (quote.details.version||1)+1;
         const now = new Date().toISOString();
         const d = (normalizeQuoteDetails as any)({ ...quote.details, number: quoteVersionNumber(quote.details.number, version), version,
@@ -296,9 +308,18 @@ export const QuoteModule: React.FC = () => {
         }
         if (quoteAmounts(quote.items).grandTotal <= 0.005) { alert('لا يمكن تحويل عرض بإجمالي صفر إلى فاتورة.'); return; }
         const parentInvoice = parentConverted(quote, 'invoice');
-        if (!window.confirm(parentInvoice
-            ? `الإصدار السابق من هذا العرض حُوّل إلى فاتورة ${parentInvoice}. تحويل هذا الإصدار ينشئ فاتورة ثانية. متابعة؟`
-            : `تحويل العرض ${quote.details.number} إلى فاتورة ضريبية؟`)) return;
+        if (!(await confirmAction(parentInvoice
+            ? {
+                title: 'تحويل العرض إلى فاتورة ثانية',
+                message: `الإصدار السابق من هذا العرض حُوّل إلى فاتورة ${parentInvoice}. تحويل هذا الإصدار ينشئ فاتورة ثانية.`,
+                confirmLabel: 'إنشاء فاتورة ثانية',
+                danger: true,
+            }
+            : {
+                title: `تحويل العرض ${quote.details.number} إلى فاتورة ضريبية`,
+                message: 'سيُنشأ مستند فاتورة ضريبية من هذا العرض.',
+                confirmLabel: 'تحويل إلى فاتورة',
+            }))) return;
         try {
             const number = await reserveInvoiceNumber(Number(localDateString().slice(0, 4)));
             const amounts = quoteAmounts(quote.items);
@@ -342,9 +363,18 @@ export const QuoteModule: React.FC = () => {
         if (state.contractNumber) { alert(`حُوّل العرض مسبقًا إلى عقد ${state.contractNumber}.`); return; }
         if (!quote.details.customerId) { alert('العرض بلا عميل مسجل؛ اربطه بعميل قبل التحويل.'); return; }
         const parentContract = parentConverted(quote, 'contract');
-        if (!window.confirm(parentContract
-            ? `الإصدار السابق من هذا العرض حُوّل إلى عقد ${parentContract}. تحويل هذا الإصدار ينشئ عقدًا ثانيًا. متابعة؟`
-            : `تحويل العرض ${quote.details.number} إلى عقد مسودة؟`)) return;
+        if (!(await confirmAction(parentContract
+            ? {
+                title: 'تحويل العرض إلى عقد ثانٍ',
+                message: `الإصدار السابق من هذا العرض حُوّل إلى عقد ${parentContract}. تحويل هذا الإصدار ينشئ عقدًا ثانيًا.`,
+                confirmLabel: 'إنشاء عقد ثانٍ',
+                danger: true,
+            }
+            : {
+                title: `تحويل العرض ${quote.details.number} إلى عقد مسودة`,
+                message: 'سيُنشأ عقد مسودة من هذا العرض.',
+                confirmLabel: 'تحويل إلى عقد مسودة',
+            }))) return;
         const amounts = quoteAmounts(quote.items);
         const id = crypto.randomUUID();
         const number = await cloudService.reserveDocumentNumber(
@@ -411,7 +441,7 @@ export const QuoteModule: React.FC = () => {
                 <header className="sticky top-0 z-10 mb-3 flex flex-wrap items-center justify-between gap-2 rounded-md border border-slate-300 bg-white px-3 py-2">
                     <div><h1 className="text-base font-black text-brand-navy">عروض الأسعار</h1><p className="text-xs font-bold text-slate-500">جيلكو المالية | JEELCO Finance</p></div>
                     <div className="flex flex-wrap gap-2">
-                        {!migrated && <button className={voucherBtnClass} onClick={async()=>{ if(!window.confirm('ترحيل العروض القديمة للجدول الجديد؟'))return;
+                        {!migrated && <button className={voucherBtnClass} onClick={async()=>{ if(!(await confirmAction({ title: 'ترحيل العروض القديمة', message: 'سيتم ترحيل العروض القديمة إلى الجدول الجديد.', confirmLabel: 'ترحيل العروض' })))return;
                             try{const {cloudService}=await import('../services/cloudService');const r=await cloudService.migrateLegacyQuotes();
                             if(r.failed.length) alert(`رُحّل ${r.migrated} وتعذر ${r.failed.join('، ')}`);
                             else {localStorage.setItem('jilco_quotes_migrated','1');setMigrated(true);alert(`رُحّل ${r.migrated} عرض. حدّث الصفحة.`);}}
@@ -453,7 +483,7 @@ export const QuoteModule: React.FC = () => {
                                     {(q.details.status!=='draft' || eff==='expired') && <button title="إصدار جديد" aria-label={`إصدار جديد من ${q.details.number}`} className={voucherIconBtnClass} onClick={()=>newVersion(q)}><Copy size={14}/></button>}
                                     {conv.ok && !st.invoiceNumber && <button title="تحويل لفاتورة" aria-label={`تحويل ${q.details.number} لفاتورة`} className={voucherIconBtnClass} onClick={()=>convertToInvoice(q)}><ReceiptText size={14}/></button>}
                                     {conv.ok && !st.contractNumber && <button title="تحويل لعقد" aria-label={`تحويل ${q.details.number} لعقد`} className={voucherIconBtnClass} onClick={()=>convertToContract(q)}><FileSignature size={14}/></button>}
-                                    {q.details.status==='draft' && <button title={eff==='expired'?'عرض منتهٍ؛ يُحتفظ به للسجل ولا يُحذف':'حذف مسودة'} disabled={eff==='expired'} aria-label={`حذف مسودة ${q.details.number}`} className={`${voucherIconBtnClass} disabled:opacity-40`} onClick={async()=>{if(staleStatus(q))return; if(freshQuote(q).details.status!=='draft' || effOf(freshQuote(q))==='expired'){alert('لا تُحذف إلا مسودة سارية.');return;} if(!window.confirm(`حذف مسودة العرض ${q.details.number}؟`))return; if(!await deleteQuote(q.id))alert('تعذر حذف المسودة.');}}><Trash2 size={14}/></button>}
+                                    {q.details.status==='draft' && <button title={eff==='expired'?'عرض منتهٍ؛ يُحتفظ به للسجل ولا يُحذف':'حذف مسودة'} disabled={eff==='expired'} aria-label={`حذف مسودة ${q.details.number}`} className={`${voucherIconBtnClass} disabled:opacity-40`} onClick={async()=>{if(staleStatus(q))return; if(freshQuote(q).details.status!=='draft' || effOf(freshQuote(q))==='expired'){alert('لا تُحذف إلا مسودة سارية.');return;} if(!(await confirmAction({ title: `حذف مسودة العرض ${q.details.number}`, message: 'ستُحذف مسودة العرض نهائيًا.', confirmLabel: 'حذف المسودة', danger: true })))return; if(freshQuote(q).details.status!=='draft' || effOf(freshQuote(q))==='expired'){alert('لا تُحذف إلا مسودة سارية.');return;} if(!await deleteQuote(q.id))alert('تعذر حذف المسودة.');}}><Trash2 size={14}/></button>}
                                 </div></td></tr>);})}
                             {!visible.length && <tr><td colSpan={11} className="p-8 text-center font-bold text-slate-400">لا توجد عروض مطابقة</td></tr>}
                         </tbody>

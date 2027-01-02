@@ -6,6 +6,7 @@ import { cloudService } from '../services/cloudService.ts';
 import { useData } from '../contexts/DataContext.tsx';
 import { ShareButton } from './ShareButton';
 import { isDisplayableAssetUrl } from '../lib/companyAssets.mjs';
+import { useConfirm } from './AppFeedback.tsx';
 import {
     voucherFontStyle, voucherInputClass, voucherLabelClass, voucherSectionClass,
     voucherSectionTitleClass, voucherBtnClass, voucherBtnPrimaryClass, voucherBtnNavyClass,
@@ -32,6 +33,7 @@ const maskTail = (value?: string) => {
 };
 
 export const CompanyProfileModule: React.FC = () => {
+    const confirmAction = useConfirm();
     const { config: globalConfig, saveConfig, reloadConfig } = useData();
 
     const [config, setConfig] = useState<CompanyConfig>(INITIAL_CONFIG);
@@ -163,8 +165,8 @@ export const CompanyProfileModule: React.FC = () => {
         });
     };
 
-    const removeBankAccount = (index: number) => {
-        if (!window.confirm('هل تريد حذف هذا الحساب البنكي من ملف الشركة؟')) return;
+    const removeBankAccount = async (index: number) => {
+        if (!(await confirmAction({ title: 'حذف الحساب البنكي', message: 'سيُحذف هذا الحساب البنكي من ملف الشركة.', confirmLabel: 'حذف الحساب', danger: true }))) return;
         updateBankConfig({ ...config, bankAccounts: config.bankAccounts.filter((_, i) => i !== index) });
     };
 
@@ -212,7 +214,7 @@ export const CompanyProfileModule: React.FC = () => {
                     <input title={title} type="file" className="hidden" accept="image/*" onChange={e => handleImageUpload(e, type)} />
                 </label>
                 {(config[type] || config[`${type}Ref`]) && (
-                    <button title={`حذف ${title}`} onClick={() => { if (window.confirm(`هل تريد حذف ${title}؟`)) updateBankConfig({ ...config, [type]: null, [`${type}Ref`]: null }); }}
+                    <button title={`حذف ${title}`} onClick={async () => { if (await confirmAction({ title: `حذف ${title}`, message: `سيُحذف ${title} من ملف الشركة.`, confirmLabel: `حذف ${title}`, danger: true })) updateBankConfig({ ...config, [type]: null, [`${type}Ref`]: null }); }}
                         className={`${voucherBtnClass} border-red-300 text-red-700 hover:bg-red-50`}>
                         <Trash2 size={15} /> حذف
                     </button>
@@ -330,7 +332,7 @@ export const CompanyProfileModule: React.FC = () => {
                                             <b className="text-brand-navy">{bank.bankName || 'حساب بنكي'}</b>
                                             <VoucherBadge tone="neutral">آيبان {maskTail(bank.iban)}</VoucherBadge>
                                             <span className="flex-1" />
-                                            <button title="حذف الحساب البنكي" onClick={() => removeBankAccount(idx)} className={`${voucherIconBtnClass} text-red-700`}><Trash2 size={15} /></button>
+                                            <button title="حذف الحساب البنكي" onClick={() => void removeBankAccount(idx)} className={`${voucherIconBtnClass} text-red-700`}><Trash2 size={15} /></button>
                                         </div>
                                         <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
                                             {textField('اسم البنك', bank.bankName, v => handleBankChange(idx, 'bankName', v))}

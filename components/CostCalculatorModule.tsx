@@ -8,6 +8,7 @@ import { deleteCostEstimate, listCostEstimates, saveCostEstimate } from '../serv
 import type { CostEstimateRecord } from '../services/costEstimates';
 import { VoucherStats, VoucherBadge, voucherFontStyle, voucherInputClass, voucherLabelClass, voucherSectionTitleClass, voucherBtnClass, voucherBtnPrimaryClass, voucherBtnNavyClass, voucherThClass, voucherTdClass } from './VoucherPrint.tsx';
 import { Modal } from './ui.tsx';
+import { useConfirm } from './AppFeedback.tsx';
 
 type Line = CostLine & { unit?: string; productId?: string };
 type Comparison = { id: string; name: string; quantity: number; unit: string; chosenId: string; offers: SupplierOffer[] };
@@ -23,6 +24,7 @@ const primary = voucherBtnPrimaryClass;
 const categoryName: Record<CostLine['category'], string> = { material: 'مواد', labor: 'عمالة', overhead: 'مصاريف غير مباشرة', other: 'أخرى' };
 
 export const CostCalculatorModule: React.FC = () => {
+    const confirmAction = useConfirm();
     const { user } = useSupabaseAuth();
     const { supplierProducts } = useInventory();
     const [tab, setTab] = useState<Tab>('estimate');
@@ -99,23 +101,23 @@ export const CostCalculatorModule: React.FC = () => {
         } catch (e) { setNotice(e instanceof Error ? e.message : 'تعذر حفظ التقدير.'); }
         finally { lock.current = false; setBusy(false); }
     };
-    const open = (item: CostEstimateRecord) => {
-        if (dirty && !window.confirm('توجد تعديلات غير محفوظة. هل تريد فتح تقدير آخر وفقدها؟')) return;
+    const open = async (item: CostEstimateRecord) => {
+        if (dirty && !(await confirmAction({ title: 'فتح تقدير آخر', message: 'توجد تعديلات غير محفوظة ستفقدها عند فتح تقدير آخر.', confirmLabel: 'فقد التعديلات والفتح', danger: true }))) return;
         const data = item.data as Partial<Draft>;
         const loaded = { ...fresh(), ...data, lines: Array.isArray(data.lines) ? data.lines : [], comparisons: Array.isArray(data.comparisons) ? data.comparisons : [] };
         setDraft(loaded);
         setTitle(item.title); setRecord(item); setNotice(''); setTab('estimate'); setNegotiatedPrice('');
         baseline.current = JSON.stringify({ title: item.title, draft: loaded });
     };
-    const start = (force = false) => {
-        if (!force && dirty && !window.confirm('توجد تعديلات غير محفوظة. هل تريد بدء تقدير جديد وفقدها؟')) return;
+    const start = async (force = false) => {
+        if (!force && dirty && !(await confirmAction({ title: 'بدء تقدير جديد', message: 'توجد تعديلات غير محفوظة ستفقدها عند بدء تقدير جديد.', confirmLabel: 'فقد التعديلات والبدء', danger: true }))) return;
         setDraft(fresh()); setTitle('تقدير جديد'); setRecord(null); setNotice(''); setTab('estimate'); setNegotiatedPrice('');
         baseline.current = JSON.stringify({ title: 'تقدير جديد', draft: fresh() });
     };
     const remove = async (item: CostEstimateRecord) => {
-        if (lock.current || !window.confirm('حذف التقدير «' + item.title + '» نهائياً؟')) return;
+        if (lock.current || !(await confirmAction({ title: 'حذف التقدير', message: 'سيُحذف التقدير «' + item.title + '» نهائياً ولا يمكن استعادته.', confirmLabel: 'حذف التقدير', danger: true })) || lock.current) return;
         lock.current = true; setBusy(true); setNotice('');
-        try { await deleteCostEstimate(item.id, item.updatedAt); setRecords(previous => previous.filter(row => row.id !== item.id)); if (record?.id === item.id) start(true); setNotice('حُذف التقدير.'); }
+        try { await deleteCostEstimate(item.id, item.updatedAt); setRecords(previous => previous.filter(row => row.id !== item.id)); if (record?.id === item.id) void start(true); setNotice('حُذف التقدير.'); }
         catch (e) { setNotice(e instanceof Error ? e.message : 'تعذر حذف التقدير.'); }
         finally { lock.current = false; setBusy(false); }
     };
@@ -134,7 +136,7 @@ export const CostCalculatorModule: React.FC = () => {
             <header className="sticky top-0 z-20 flex flex-wrap items-center gap-2.5 border-b border-slate-300 bg-white px-3 py-2">
                 <h1 className="m-0 flex items-center gap-2 text-[15px] font-black text-brand-navy"><Calculator size={17} className="text-brand-teal" /> حاسبة التكاليف والأسعار</h1>
                 <div className="ms-auto flex flex-wrap gap-1.5">
-                    <button type="button" onClick={() => start()} className={voucherBtnClass}><Plus size={15}/> تقدير جديد</button>
+                    <button type="button" onClick={() => void start()} className={voucherBtnClass}><Plus size={15}/> تقدير جديد</button>
                     {tab !== 'saved' && <>
                         <button type="button" title={dirty || !record ? 'احفظ التقدير أولًا لتفعيل الطباعة' : 'طباعة التقرير'} disabled={dirty || busy || !record || !estimate || !draft.lines.length || Boolean(error)} onClick={() => window.print()} className={voucherBtnNavyClass}><Printer size={15}/> طباعة التقرير</button>
                         <button type="button" disabled={busy || loading} onClick={() => void save()} className={voucherBtnPrimaryClass}><Save size={15}/>{busy ? 'جارٍ الحفظ…' : 'حفظ التقدير'}</button>
@@ -245,7 +247,7 @@ export const CostCalculatorModule: React.FC = () => {
                                 <td className={`${voucherTdClass} tabular-nums`}>{new Date(item.updatedAt).toLocaleString('ar-SA')}</td>
                                 <td className={voucherTdClass}><VoucherBadge tone={record?.id === item.id ? 'ok' : 'neutral'}>{record?.id === item.id ? 'مفتوح الآن' : 'محفوظ'}</VoucherBadge></td>
                                 <td className={`${voucherTdClass} whitespace-normal`}><div className="flex flex-wrap gap-1.5">
-                                    <button type="button" onClick={() => open(item)} className={voucherBtnNavyClass}>فتح</button>
+                                    <button type="button" onClick={() => void open(item)} className={voucherBtnNavyClass}>فتح</button>
                                     <button type="button" disabled={busy} onClick={() => void remove(item)} className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded border border-red-200 bg-white px-3 py-1.5 text-[13px] font-extrabold text-red-700 transition hover:bg-red-50 disabled:opacity-45 sm:min-h-8"><Trash2 size={15}/> حذف</button>
                                 </div></td>
                             </tr>))}
@@ -255,7 +257,7 @@ export const CostCalculatorModule: React.FC = () => {
                             <b className="break-words text-brand-navy">{item.title}</b>
                             <p className="text-xs font-bold text-slate-500">{new Date(item.updatedAt).toLocaleString('ar-SA')}</p>
                             <div className="flex flex-wrap gap-1.5">
-                                <button type="button" onClick={() => open(item)} className={voucherBtnNavyClass}>فتح</button>
+                                <button type="button" onClick={() => void open(item)} className={voucherBtnNavyClass}>فتح</button>
                                 <button type="button" disabled={busy} onClick={() => void remove(item)} className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded border border-red-200 bg-white px-3 py-1.5 text-[13px] font-extrabold text-red-700 disabled:opacity-45"><Trash2 size={15}/> حذف</button>
                             </div>
                         </article>))}

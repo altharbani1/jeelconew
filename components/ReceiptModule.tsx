@@ -13,6 +13,7 @@ import { adjustedInvoiceAmounts as adjustedInvoiceAmountsRaw } from '../lib/taxN
 import { amountInArabicWords } from '../lib/invoiceCalculations.mjs';
 import { validateReceiptAllocations } from '../lib/governance.mjs';
 import { cloudService } from '../services/cloudService.ts';
+import { useConfirm } from './AppFeedback.tsx';
 import { ListPager, pageSlice, useListPage } from './PagedList.tsx';
 import { useDebouncedValue } from '../lib/useDebouncedValue.ts';
 import { VoucherPrint, VoucherSaveNotice, VoucherPage, VoucherTabs, VoucherStats, VoucherBadge, paymentMethodLabels, voucherFontStyle, voucherInputClass, voucherLabelClass, voucherSectionClass, voucherSectionTitleClass, voucherBtnClass, voucherBtnPrimaryClass, voucherBtnNavyClass, voucherIconBtnClass, voucherThClass, voucherTdClass } from './VoucherPrint.tsx';
@@ -38,6 +39,7 @@ const adjustedInvoiceAmounts = (invoice: any, notes: any[]) =>
     adjustedInvoiceAmountsRaw({ ...invoice, openingPaidAmount: 0 }, notes);
 
 export const ReceiptModule: React.FC<{ initialView?: 'list' | 'editor' | 'statement'; onSwitchVoucher?: (kind: 'receipt' | 'payment') => void }> = ({ initialView = 'list', onSwitchVoucher }) => {
+    const confirmAction = useConfirm();
     const { config: companyConfig } = useData();
     const { currentUser } = useAuth();
     const {
@@ -248,7 +250,7 @@ export const ReceiptModule: React.FC<{ initialView?: 'list' | 'editor' | 'statem
 
     const handleDelete = async (receipt: any) => {
         const number = receipt.number;
-        if (window.confirm("هل أنت متأكد من حذف هذا السند؟")) {
+        if (await confirmAction({ title: 'حذف سند القبض', message: `سيُحذف سند القبض ${number} نهائيًا.`, confirmLabel: 'حذف السند', danger: true })) {
             const deleted = await deleteSalesRecord('jilco_receipts_archive', receipt.id || receipt.number);
             if (!deleted) {
                 alert('تعذر حذف سند القبض أو تحديث رصيد الفاتورة في السحابة. لم تُعتمد العملية؛ يرجى المحاولة مرة أخرى.');

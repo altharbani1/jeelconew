@@ -25,6 +25,7 @@ import {
   voucherSectionTitleClass, voucherTdClass, voucherThClass,
 } from './VoucherPrint.tsx';
 import { ListPager, pageSlice } from './PagedList.tsx';
+import { useConfirm } from './AppFeedback.tsx';
 
 /* Approved JEELCO Finance customers design: same layout language as the
    approved vouchers/purchases (Al Amana structure, JEELCO identity). */
@@ -153,6 +154,7 @@ function withDefaults(customer: Customer): Customer {
 }
 
 export const CustomerModule: React.FC<{ statementOnly?: boolean }> = ({ statementOnly = false }) => {
+  const confirmAction = useConfirm();
   const { config: globalConfig } = useData();
   const { customers: rawCustomers, quotes, invoices: allInvoices, receipts: allReceipts, taxNotes: allTaxNotes, saveSalesRecord, deleteSalesRecord } = useSales();
   const { contracts: maintenanceContracts, tickets, assets } = useMaintenance();
@@ -400,7 +402,7 @@ export const CustomerModule: React.FC<{ statementOnly?: boolean }> = ({ statemen
     const existing = (customers as Customer[]).find(c => c.id === formData.id) || null;
     if (!existing) {
       const duplicate = (customers as Customer[]).find(c => isDuplicate(c, formData));
-      if (duplicate && !window.confirm(`يوجد ملف مشابه باسم ${duplicate.fullName} (${duplicate.phone}). هل تريد إنشاء ملف مستقل؟`)) return;
+      if (duplicate && !(await confirmAction({ title: 'إنشاء ملف عميل مستقل', message: `يوجد ملف مشابه باسم ${duplicate.fullName} (${duplicate.phone}). سيُنشأ ملف مستقل رغم التشابه.`, confirmLabel: 'إنشاء ملف مستقل' }))) return;
     }
     const finalData: Customer = {
       ...formData,
@@ -423,7 +425,7 @@ export const CustomerModule: React.FC<{ statementOnly?: boolean }> = ({ statemen
       alert(`لا يمكن حذف ${customer.fullName} لوجود مستندات مرتبطة: ${linked.map(([label, count]) => `${count} ${label}`).join('، ')}. احذف المستندات أو اربطها بعميل آخر أولًا.`);
       return;
     }
-    if (!window.confirm(`حذف العميل ${customer.fullName}؟ لا توجد مستندات مرتبطة به.`)) return;
+    if (!(await confirmAction({ title: `حذف العميل ${customer.fullName}`, message: 'لا توجد مستندات مرتبطة بهذا العميل، وسيُحذف ملفه.', confirmLabel: 'حذف العميل', danger: true }))) return;
     const deleted = await deleteSalesRecord('jilco_customers', customer.id);
     if (!deleted) { alert('تعذر تأكيد الحذف. تحقق من الاتصال ثم أعد المحاولة.'); return; }
     setViewMode('list');
@@ -775,7 +777,7 @@ export const CustomerModule: React.FC<{ statementOnly?: boolean }> = ({ statemen
           <div className="ms-auto flex flex-wrap gap-2">
             <button onClick={exportCsv} className={voucherBtnClass}><Download size={16} /> تصدير</button>
             <button title="ترحيل العملاء من قاعدة البيانات القديمة" onClick={async () => {
-              if (window.confirm('هل أنت متأكد من نقل العملاء من قاعدة البيانات القديمة للجديدة؟ لن تفقد أي بيانات.')) {
+              if (await confirmAction({ title: 'نقل العملاء إلى قاعدة البيانات الجديدة', message: 'سيتم نقل العملاء من قاعدة البيانات القديمة إلى الجديدة، ولن تفقد أي بيانات.', confirmLabel: 'نقل العملاء' })) {
                 const m = await import('../services/cloudService');
                 const count = await m.cloudService.migrateLegacyCustomers();
                 alert(`تم ترحيل ${count} ملف عميل بنجاح للجدول الجديد. يرجى تحديث الصفحة.`);
@@ -1281,7 +1283,7 @@ export const CustomerModule: React.FC<{ statementOnly?: boolean }> = ({ statemen
                       </small>
                       <button title="حذف الملاحظة" className={`${voucherIconBtnClass} ms-auto h-7 w-7 text-red-600`}
                         onClick={async () => {
-                          if (window.confirm('حذف هذه الملاحظة؟')) {
+                          if (await confirmAction({ title: 'حذف الملاحظة', message: 'ستُحذف هذه الملاحظة من ملف العميل.', confirmLabel: 'حذف الملاحظة', danger: true })) {
                             await updateSelected({ ...customer, notes: customer.notes.filter(n => n.id !== note.id) });
                           }
                         }}><Trash2 size={14} /></button>

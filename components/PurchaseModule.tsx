@@ -11,6 +11,7 @@ import { usePurchase } from '../contexts/PurchaseContext.tsx';
 import { useProject } from '../contexts/ProjectContext.tsx';
 import { useManager } from '../contexts/ManagerContext.tsx';
 import { ShareButton } from './ShareButton';
+import { useConfirm } from './AppFeedback.tsx';
 import { useAuth } from '../contexts/AuthContext.tsx';
 import {
   derivedPurchaseStatus, matchPurchaseProduct, purchaseDueAmount,
@@ -37,6 +38,7 @@ const INITIAL_CONFIG: CompanyConfig = {
 
 
 export const PurchaseModule: React.FC<{ initialTab?: PurchaseTab; reportOnly?: boolean }> = ({ initialTab = 'invoices', reportOnly = false }) => {
+  const confirmAction = useConfirm();
   const {
     suppliers,
     purchaseInvoices: invoices,
@@ -140,7 +142,7 @@ export const PurchaseModule: React.FC<{ initialTab?: PurchaseTab; reportOnly?: b
     const linked = invoices.filter(inv => inv.supplierId === id).length
       + payments.filter(pay => pay.supplierId === id).length;
     if (linked) return alert('لا يمكن حذف مورد له فواتير أو دفعات مرتبطة؛ أرشفه بدل الحذف حتى لا تنكسر الذمم.');
-    if (window.confirm('حذف المورد؟')) {
+    if (await confirmAction({ title: 'حذف المورد', message: 'سيُحذف المورد نهائيًا.', confirmLabel: 'حذف المورد', danger: true })) {
       if (!await deleteRecordLocallyAndCloud('jilco_suppliers', id)) {
         alert('تعذر حذف المورد في السحابة؛ لم يُحذف. تحقق من الاتصال ثم أعد المحاولة.');
       }
@@ -338,7 +340,7 @@ export const PurchaseModule: React.FC<{ initialTab?: PurchaseTab; reportOnly?: b
     if (linkedPayments.length) {
       return alert(`لا يمكن حذف فاتورة لها ${linkedPayments.length} دفعة مورد مرتبطة؛ احذف/عالج الدفعات أولًا حتى لا تبقى يتيمة.`);
     }
-    if (!window.confirm('حذف فاتورة الشراء؟ سيُعكس مخزونها إن كانت معتمدة.')) return;
+    if (!(await confirmAction({ title: 'حذف فاتورة الشراء', message: 'ستُحذف فاتورة الشراء وسيُعكس مخزونها إن كانت معتمدة.', confirmLabel: 'حذف الفاتورة', danger: true }))) return;
     const snapshot = stockSnapshotOf(inv);
     const reversal = new Map([...snapshot].map(([productId, quantity]) => [productId, -quantity]));
     if (!await applyStockDelta(inv, reversal, `${inv.id}:delete:${JSON.stringify([...snapshot])}`)) {
@@ -667,7 +669,7 @@ setCurrentInvoice(prev => ({ ...prev, attachments: (prev.attachments || []).filt
                   <td dir="ltr" className={`${voucherTdClass} text-right tabular-nums`}>{product.currentQuantity || 0}</td>
                   <td className={voucherTdClass}><div className="flex gap-1">
                     <button title="تعديل المنتج" onClick={() => { setCurrentProduct(product); setShowProductModal(true); }} className={voucherIconBtnClass}><Edit size={15} /></button>
-                    <button title="حذف المنتج" disabled={!canDeletePurchases} onClick={async () => { if (deny(canDeletePurchases)) return; if (window.confirm('حذف المنتج؟')) { if (!await deleteRecordLocallyAndCloud('jilco_supplier_products', product.id)) alert('تعذر حذف المنتج في السحابة؛ لم يُحذف.'); } }} className={`${voucherIconBtnClass} text-red-600 disabled:opacity-40`}><Trash2 size={15} /></button>
+                    <button title="حذف المنتج" disabled={!canDeletePurchases} onClick={async () => { if (deny(canDeletePurchases)) return; if (await confirmAction({ title: 'حذف المنتج', message: 'سيُحذف المنتج نهائيًا.', confirmLabel: 'حذف المنتج', danger: true })) { if (!await deleteRecordLocallyAndCloud('jilco_supplier_products', product.id)) alert('تعذر حذف المنتج في السحابة؛ لم يُحذف.'); } }} className={`${voucherIconBtnClass} text-red-600 disabled:opacity-40`}><Trash2 size={15} /></button>
                   </div></td>
                 </tr>
               ))}

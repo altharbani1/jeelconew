@@ -11,6 +11,7 @@ import {
   voucherSectionClass, voucherSectionTitleClass, voucherTdClass, voucherThClass,
 } from './VoucherPrint.tsx';
 import { fetchAllKeysetPages } from '../lib/syncGuards.mjs';
+import { useConfirm } from './AppFeedback.tsx';
 import { ListPager, pageSlice } from './PagedList.tsx';
 import { useAuth } from '../contexts/AuthContext.tsx';
 import { loggerService } from '../services/loggerService.ts';
@@ -89,6 +90,7 @@ const NOTE_REASONS = [
 ];
 
 export const InvoiceModule: React.FC = () => {
+  const confirmAction = useConfirm();
   const { language, direction } = useLanguage();
   const copy = (ar: string, en: string) => language === 'en' ? en : ar;
   const { config: companyConfig } = useData();
@@ -271,7 +273,13 @@ export const InvoiceModule: React.FC = () => {
   // legacy cache can hold expired signed URLs and must not override it.
 
   const handleCreateNew = async (source?: InvoiceData) => {
-    if (hasDraft && !window.confirm(copy('توجد مسودة فاتورة محفوظة. هل تريد استبدالها بفاتورة جديدة؟', 'Replace the saved draft with a new invoice?'))) return;
+    if (hasDraft && !(await confirmAction({
+      title: copy('استبدال مسودة الفاتورة المحفوظة', 'Replace the saved invoice draft'),
+      message: copy('توجد مسودة فاتورة محفوظة ستُستبدل بفاتورة جديدة.', 'A saved invoice draft will be replaced with a new invoice.'),
+      confirmLabel: copy('استبدال المسودة', 'Replace draft'),
+      cancelLabel: copy('إلغاء', 'Cancel'),
+      danger: true,
+    }))) return;
     if (creatingInvoiceRef.current) return;
     creatingInvoiceRef.current = true;
     setCreatingInvoice(true);
@@ -472,7 +480,7 @@ export const InvoiceModule: React.FC = () => {
     setAvailableQuotes(customerQuotes);
   };
 
-  const handleImportQuote = (quote: SavedQuote) => {
+  const handleImportQuote = async (quote: SavedQuote) => {
     if (quote.details.status !== 'accepted'
       || (quote.details.expiryDate && quote.details.expiryDate < today)) {
       alert(copy('لا يُستورد إلا عرض مقبول ساري الصلاحية.', 'Only an accepted, unexpired quote can be imported.'));
@@ -482,7 +490,12 @@ export const InvoiceModule: React.FC = () => {
       alert(copy('هذا العرض حُوّل مسبقًا إلى فاتورة.', 'This quote was already invoiced.'));
       return;
     }
-    if (window.confirm(copy('استيراد بنود عرض السعر؟ أسعار العرض قبل الضريبة وستُضاف 15%.', 'Import quotation items? Quote prices are before VAT; 15% will be added.') + ' ' + quote.details.number)) {
+    if (await confirmAction({
+      title: copy('استيراد بنود عرض السعر', 'Import quotation items'),
+      message: copy('أسعار العرض قبل الضريبة وستُضاف 15%.', 'Quote prices are before VAT; 15% will be added.') + ' ' + quote.details.number,
+      confirmLabel: copy('استيراد البنود', 'Import items'),
+      cancelLabel: copy('إلغاء', 'Cancel'),
+    })) {
       setCurrentInvoice(prev => ({
         ...prev,
         items: quote.items.map(item => ({ ...item })),
@@ -626,7 +639,7 @@ export const InvoiceModule: React.FC = () => {
 
   const deleteDraftNote = async () => {
     if (!currentNote || currentNote.status === 'issued') return;
-    if (!window.confirm('حذف مسودة الإشعار؟')) return;
+    if (!(await confirmAction({ title: 'حذف مسودة الإشعار', message: 'ستُحذف مسودة الإشعار نهائيًا.', confirmLabel: 'حذف المسودة', danger: true }))) return;
     if (!await deleteSalesRecord(TAX_NOTES_COLLECTION, currentNote.id)) {
       setNoteError('تعذر حذف المسودة. تحقق من الاتصال ثم أعد المحاولة.');
       return;
@@ -1004,7 +1017,12 @@ export const InvoiceModule: React.FC = () => {
     };
 
     const migrate = async () => {
-      if (!window.confirm(copy('ترحيل الفواتير من قاعدة البيانات القديمة؟', 'Migrate invoices from the legacy database?'))) return;
+      if (!(await confirmAction({
+        title: copy('ترحيل الفواتير', 'Migrate invoices'),
+        message: copy('سيتم ترحيل الفواتير من قاعدة البيانات القديمة.', 'Invoices will be migrated from the legacy database.'),
+        confirmLabel: copy('ترحيل الفواتير', 'Migrate invoices'),
+        cancelLabel: copy('إلغاء', 'Cancel'),
+      }))) return;
       const module = await import('../services/cloudService');
       const result = await module.cloudService.migrateLegacyInvoices();
       if (!result.failed) {
@@ -1298,7 +1316,7 @@ export const InvoiceModule: React.FC = () => {
                     <select title="استيراد من عرض سعر" value="" className={voucherInputClass}
                       onChange={e => {
                         const quote = availableQuotes.find(q => q.id === e.target.value);
-                        if (quote) handleImportQuote(quote);
+                        if (quote) void handleImportQuote(quote);
                       }}>
                       <option value="">— عرض سعر —</option>
                       {availableQuotes.map(q => <option key={q.id} value={q.id}>{q.details.number}</option>)}

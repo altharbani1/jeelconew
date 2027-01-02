@@ -10,6 +10,7 @@ import { useData } from '../contexts/DataContext.tsx';
 import { ListPager, pageSlice, useListPage } from './PagedList.tsx';
 import { useDebouncedValue } from '../lib/useDebouncedValue.ts';
 import { isDisplayableAssetUrl } from '../lib/companyAssets.mjs';
+import { useConfirm } from './AppFeedback.tsx';
 import { VoucherStats, VoucherBadge, voucherFontStyle, voucherInputClass, voucherLabelClass, voucherBtnClass, voucherBtnPrimaryClass, voucherBtnNavyClass, voucherThClass, voucherTdClass } from './VoucherPrint.tsx';
 
 const INITIAL_CONFIG: CompanyConfig = {
@@ -25,6 +26,7 @@ const INITIAL_CONFIG: CompanyConfig = {
 };
 
 export const FormsModule: React.FC = () => {
+  const confirmAction = useConfirm();
   const [selectedForm, setSelectedForm] = useState<string | null>(null);
   const [config, setConfig] = useState<CompanyConfig>(INITIAL_CONFIG);
   const { customers } = useSales();
@@ -551,7 +553,7 @@ export const FormsModule: React.FC = () => {
 
   const printDisabled = dirty || busy || sharing;
   const deleteRecord = async (record: FormRecord) => {
-    if (!window.confirm('حذف المسودة نهائياً؟ لن يمكن استعادتها.')) return;
+    if (!(await confirmAction({ title: 'حذف المسودة نهائياً', message: 'ستُحذف المسودة نهائياً ولن يمكن استعادتها.', confirmLabel: 'حذف المسودة', danger: true }))) return;
     setDeletingId(record.id); setError('');
     try { await deleteFormRecord(record.id); setRecords(previous => previous.filter(item => item.id !== record.id)); }
     catch (cause) { setError(cause instanceof Error ? cause.message : 'تعذر حذف المسودة. حدّث الأرشيف وأعد المحاولة.'); }
@@ -676,7 +678,7 @@ export const FormsModule: React.FC = () => {
             <div className="print:block">
                 <header className="no-print sticky top-0 z-20 border-b border-slate-300 bg-white px-3 py-2">
                     <div className="mx-auto flex max-w-[1100px] flex-wrap items-center gap-2">
-                        <button type="button" onClick={() => { if (dirty && !window.confirm('توجد تعديلات غير محفوظة. هل تريد الرجوع وفقدها؟')) return; setSelectedForm(null); }} className={voucherBtnClass}>
+                        <button type="button" onClick={async () => { if (dirty && !(await confirmAction({ title: 'الرجوع إلى القائمة', message: 'توجد تعديلات غير محفوظة ستفقدها عند الرجوع.', confirmLabel: 'فقد التعديلات والرجوع', danger: true }))) return; setSelectedForm(null); }} className={voucherBtnClass}>
                             <ArrowLeft size={15} /> رجوع للقائمة
                         </button>
                         <h1 className="m-0 min-w-0 flex-1 truncate text-[15px] font-black text-brand-navy">{currentRecord?.title || forms.find(f => f.id === selectedForm)?.title}</h1>
@@ -724,7 +726,7 @@ export const FormsModule: React.FC = () => {
                     </div>
                 </div>
                 <nav aria-label="تنقل النموذج" className="no-print fixed inset-x-0 bottom-0 z-30 flex bg-brand-navy sm:hidden">
-                    <button type="button" onClick={() => { if (dirty && !window.confirm('توجد تعديلات غير محفوظة. هل تريد الرجوع وفقدها؟')) return; setSelectedForm(null); }} className="flex-1 px-1 py-3 text-xs font-extrabold text-brand-navy-pale">القائمة</button>
+                    <button type="button" onClick={async () => { if (dirty && !(await confirmAction({ title: 'الرجوع إلى القائمة', message: 'توجد تعديلات غير محفوظة ستفقدها عند الرجوع.', confirmLabel: 'فقد التعديلات والرجوع', danger: true }))) return; setSelectedForm(null); }} className="flex-1 px-1 py-3 text-xs font-extrabold text-brand-navy-pale">القائمة</button>
                     {currentRecord?.status !== 'approved'
                         ? <button type="button" disabled={busy} onClick={() => void saveCurrent()} className="flex-1 bg-brand-teal/40 px-1 py-3 text-xs font-extrabold text-white disabled:opacity-50">{busy ? 'جارٍ الحفظ…' : 'حفظ'}</button>
                         : <span className="flex-1 bg-brand-teal/40 px-1 py-3 text-center text-xs font-extrabold text-white">معتمد</span>}

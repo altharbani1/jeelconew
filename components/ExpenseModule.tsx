@@ -15,6 +15,7 @@ import { riyadhDateString } from '../lib/projectFinance.mjs';
 import { useManager } from '../contexts/ManagerContext.tsx';
 import { cloudService } from '../services/cloudService.ts';
 import { ShareButton } from './ShareButton.tsx';
+import { useConfirm } from './AppFeedback.tsx';
 import {
     expenseVatSplit, isDerivedExpenseCategory, nextDocumentNumber, validateDocumentDate,
 } from '../lib/governance.mjs';
@@ -55,6 +56,7 @@ const DEFAULT_CATEGORIES: ExpenseCategory[] = [
 ];
 
 export const ExpenseModule: React.FC<{ initialView?: 'list' | 'editor' | 'report'; onSwitchVoucher?: (kind: 'receipt' | 'payment') => void }> = ({ initialView = 'list', onSwitchVoucher }) => {
+    const confirmAction = useConfirm();
     const { currentUser } = useAuth();
     const {
         suppliers,
@@ -199,7 +201,7 @@ export const ExpenseModule: React.FC<{ initialView?: 'list' | 'editor' | 'report
             alert('لا يمكن حذف هذا السند المولد تلقائياً.');
             return;
         }
-        if (window.confirm('هل أنت متأكد من حذف سند الصرف؟')) {
+        if (await confirmAction({ title: 'حذف سند الصرف', message: 'سيُحذف سند الصرف هذا نهائيًا.', confirmLabel: 'حذف السند', danger: true })) {
             const deleted = await deleteProjectRecord('jilco_expenses_archive', id);
             if (!deleted) alert('تعذر حذف سند الصرف في السحابة؛ لم يُحذف. تحقق من الاتصال ثم أعد المحاولة.');
         }
@@ -211,7 +213,7 @@ export const ExpenseModule: React.FC<{ initialView?: 'list' | 'editor' | 'report
         const periodError = validateDocumentDate(accountingPeriods, currentExpense.date);
         if (periodError) return alert(periodError);
         if (isDerivedExpenseCategory(currentExpense.categoryId)
-            && !window.confirm('هذا التصنيف مشتق آليًا من الرواتب/الموردين/المواد؛ الإدخال اليدوي قد يكرر التكلفة في التقارير. متابعة؟')) return;
+            && !(await confirmAction({ title: 'حفظ سند بتصنيف مشتق آليًا', message: 'هذا التصنيف مشتق آليًا من الرواتب/الموردين/المواد؛ الإدخال اليدوي قد يكرر التكلفة في التقارير.', confirmLabel: 'حفظ السند يدويًا', danger: true }))) return;
 
         // Auto-set category name
         const cat = categories.find(c => c.id === currentExpense.categoryId);

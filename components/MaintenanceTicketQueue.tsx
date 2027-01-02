@@ -1,6 +1,7 @@
 import { CalendarPlus, Plus, Printer, Search, Share2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { MaintenanceTicket, TicketPriority, TicketStatus } from '../types';
+import { useConfirm } from './AppFeedback.tsx';
 
 export const ticketStatusLabels: Record<TicketStatus, string> = {
     open: 'مفتوحة', in_progress: 'قيد التنفيذ', on_hold: 'معلّقة', awaiting_parts: 'بانتظار القطع',
@@ -37,6 +38,7 @@ interface Props {
 }
 
 export function MaintenanceTicketQueue({ initialQueue = 'active', tickets, customer, technician, dueDate, overdue, responseOverdue, onCreate, onEdit, onDispatch, canDispatch, onDelete, onPrint, onShare, onSharePdf }: Props) {
+    const confirmAction = useConfirm();
     const [queue, setQueue] = useState<Queue>(initialQueue);
     const [query, setQuery] = useState('');
     const [priority, setPriority] = useState('all');
@@ -64,7 +66,7 @@ export function MaintenanceTicketQueue({ initialQueue = 'active', tickets, custo
         Number(overdue(b)) - Number(overdue(a)) || dueDate(a).localeCompare(dueDate(b)) || b.reportedDate.localeCompare(a.reportedDate));
 
     async function remove(ticket: MaintenanceTicket) {
-        if (!onDelete || deleting || !window.confirm(`حذف التذكرة ${ticket.number}؟`)) return;
+        if (!onDelete || deleting || !(await confirmAction({ title: `حذف التذكرة ${ticket.number}`, message: 'ستُحذف التذكرة نهائيًا.', confirmLabel: 'حذف التذكرة', danger: true }))) return;
         setDeleting(ticket.id);
         setFeedback('');
         try { await onDelete(ticket); }

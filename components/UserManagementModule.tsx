@@ -9,6 +9,7 @@ import { supabase } from '../services/supabaseClient';
 import { ListPager, pageSlice, useListPage } from './PagedList.tsx';
 import { useDebouncedValue } from '../lib/useDebouncedValue.ts';
 import { maskPhone } from '../lib/companyAssets.mjs';
+import { useConfirm } from './AppFeedback.tsx';
 
 import {
     voucherFontStyle, voucherInputClass, voucherLabelClass, voucherSectionClass,
@@ -35,6 +36,7 @@ const effectivePermissions = (user: User): Permission[] =>
             : (ROLE_PERMISSIONS[user.role] || []);
 
 export const UserManagementModule: React.FC<{ onTechnicianClose?: (created: boolean, accountId?: string, employeeId?: string) => void; technicianEmployees?: { id: string; name: string }[] }> = ({ onTechnicianClose, technicianEmployees = [] }) => {
+    const confirmAction = useConfirm();
     const { language } = useLanguage();
     const t = (ar: string, en: string, ur: string) => onTechnicianClose ? ({ ar, en, ur }[language] || ar) : ar;
     const { users, addUser, updateUser, deleteUser, currentUser } = useAuth();
@@ -182,9 +184,9 @@ export const UserManagementModule: React.FC<{ onTechnicianClose?: (created: bool
             : user.role === 'admin' && adminCount <= 1 ? 'لا يمكن حذف آخر مدير نظام نشط'
                 : '';
 
-    const handleDelete = (user: User) => {
+    const handleDelete = async (user: User) => {
         if (deleteBlockReason(user)) return;
-        if (window.confirm(`سيتم تعطيل حساب ${user.name} ومنعه من الدخول مع حفظ سجلاته. هل تريد المتابعة؟`)) {
+        if (await confirmAction({ title: `تعطيل حساب ${user.name}`, message: 'سيتم تعطيل الحساب ومنعه من الدخول مع حفظ سجلاته.', confirmLabel: 'تعطيل الحساب', danger: true })) {
             deleteUser(user.id).catch((error: any) => alert(error?.message || 'تعذر تعطيل المستخدم'));
         }
     };
@@ -283,7 +285,7 @@ export const UserManagementModule: React.FC<{ onTechnicianClose?: (created: bool
                     <button title="تعديل المستخدم" onClick={() => { setEditingUser({ ...user, phone: loginPhones[user.id] || '' }); setPassword(''); setShowPassword(false); setShowForm(true); }} className={`${voucherBtnClass} flex-1`}>
                         <Edit size={14} /> تعديل
                     </button>
-                    <button title={blocked || 'حذف المستخدم'} disabled={Boolean(blocked)} onClick={() => handleDelete(user)}
+                    <button title={blocked || 'حذف المستخدم'} disabled={Boolean(blocked)} onClick={() => void handleDelete(user)}
                         className={`${voucherBtnClass} flex-1 border-red-300 text-red-700 hover:bg-red-50`}>
                         <Trash2 size={14} /> حذف
                     </button>

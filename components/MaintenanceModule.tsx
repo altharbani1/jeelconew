@@ -1,6 +1,7 @@
 import { TechnicianManagement } from './TechnicianManagement';
 import { visitPeriod } from '../lib/maintenanceSchedule';
 import { FieldReview } from './FieldReview';
+import { useConfirm } from './AppFeedback.tsx';
 import cairoArabic from '@fontsource-variable/cairo/files/cairo-arabic-wght-normal.woff2?url';
 import cairoLatin from '@fontsource-variable/cairo/files/cairo-latin-wght-normal.woff2?url';
 import { createPortal } from 'react-dom';
@@ -55,6 +56,7 @@ const addDays = (date: string, days: number) => {
 const ticketSlaDueDate = (reportedDate: string, priority: TicketPriority) => addDays(reportedDate, SLA_DAYS[priority] ?? SLA_DAYS.medium);
 
 export const MaintenanceModule: React.FC = () => {
+    const confirmAction = useConfirm();
     const { assets, saveAsset, contracts, tickets, visits, addContract, updateContract, deleteContract, saveLinkedTicket, deleteTicket, saveLinkedVisit, getTicketEvents } = useMaintenance();
     const { warranties } = useProject();
     const { config } = useData();
@@ -268,9 +270,10 @@ ${share ? '' : '<div class="toolbar no-print"><button type="button" onclick="win
         const random = Array.from(crypto.getRandomValues(new Uint8Array(12)), byte => byte.toString(16).padStart(2, '0')).join('');
         return { id: 'MC-' + random, number: '' };
     };
-    const closeContract = () => {
+    const closeContract = async () => {
         if (savingContract) return;
-        if (contractSnapshot !== JSON.stringify(currentContract) && !window.confirm('توجد تغييرات غير محفوظة. هل تريد الخروج؟')) return;
+        if (contractSnapshot !== JSON.stringify(currentContract) && !(await confirmAction({ title: 'الخروج دون حفظ', message: 'توجد تغييرات غير محفوظة ستفقدها عند الخروج.', confirmLabel: 'فقد التغييرات والخروج', danger: true }))) return;
+        if (savingContractRef.current) return;
         setShowContractCreator(false);
     };
     const [showContractCreator, setShowContractCreator] = useState(false);
@@ -953,7 +956,7 @@ ${printOnLoad ? '<script>window.addEventListener("load", function () { window.pr
                                 <button onClick={() => handlePrintContract(contract as MaintenanceContract)} className="p-1.5 text-gray-600 hover:bg-gray-50 rounded" title="طباعة العقد"><Printer size={16} /></button>
                                 <button type="button" onClick={() => handlePrintContract(contract, true)} className="p-1.5 text-emerald-700 hover:bg-emerald-50 rounded" title="مشاركة عقد الصيانة PDF" aria-label="مشاركة عقد الصيانة PDF"><Share2 size={16} /></button>
                                 {canManageSchedule && <button onClick={() => { setRegisterContractAssets(false); setContractAssetPlan({}); setCurrentContract(contract); setContractSnapshot(JSON.stringify(contract)); setContractError(''); setShowContractCreator(true); }} className="p-1.5 text-blue-600 hover:bg-blue-50 rounded" title="تعديل"><Edit size={16} /></button>}
-                                {canManageSchedule && hasPermission('delete_records') && <button onClick={() => { if (window.confirm('هل تريد حذف العقد؟ سيُحفظ تاريخ الزيارات المنجزة.')) { void deleteContract(contract.id).catch(error => window.alert(error instanceof Error ? error.message : 'تعذر حذف العقد')); } }} className="p-1.5 text-red-500 hover:bg-red-50 rounded" title="حذف"><Trash2 size={16} /></button>}
+                                {canManageSchedule && hasPermission('delete_records') && <button onClick={async () => { if (await confirmAction({ title: 'حذف العقد', message: 'سيُحذف العقد وسيُحفظ تاريخ الزيارات المنجزة.', confirmLabel: 'حذف العقد', danger: true })) { void deleteContract(contract.id).catch(error => window.alert(error instanceof Error ? error.message : 'تعذر حذف العقد')); } }} className="p-1.5 text-red-500 hover:bg-red-50 rounded" title="حذف"><Trash2 size={16} /></button>}
                             </td>
                         </tr>
                     ))}
@@ -1161,7 +1164,7 @@ ${printOnLoad ? '<script>window.addEventListener("load", function () { window.pr
                     <div ref={contractDialog} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="maintenance-contract-title" className="bg-white rounded-xl shadow-2xl w-full max-w-4xl h-[94dvh] sm:h-[90dvh] max-h-[94dvh] min-w-0 flex flex-col overflow-hidden animate-in zoom-in-95">
                         <div className="shrink-0 bg-jilco-900 px-5 py-4 flex justify-between items-center gap-3 text-white">
                             <h2 id="maintenance-contract-title" className="text-lg sm:text-xl font-bold flex items-center gap-2"><FileText /> {contracts.some(contract => contract.id === currentContract.id) ? 'تعديل عقد' : 'إنشاء عقد صيانة جديد'}</h2>
-                            <button title="إغلاق" aria-label="إغلاق نافذة العقد" disabled={savingContract} onClick={closeContract} className="hover:bg-white/10 disabled:opacity-50 p-2 rounded-full"><Plus className="rotate-45" /></button>
+                            <button title="إغلاق" aria-label="إغلاق نافذة العقد" disabled={savingContract} onClick={() => void closeContract()} className="hover:bg-white/10 disabled:opacity-50 p-2 rounded-full"><Plus className="rotate-45" /></button>
                         </div>
                         <fieldset disabled={savingContract} className="flex-1 min-h-0 min-w-0 w-full overflow-y-auto overflow-x-hidden bg-slate-50 p-4 sm:p-5 space-y-4">
                             <legend className="sr-only">بيانات عقد الصيانة</legend>
@@ -1226,7 +1229,7 @@ ${printOnLoad ? '<script>window.addEventListener("load", function () { window.pr
                         </fieldset>
                         {contractError && <p role="alert" className="shrink-0 border-t border-red-200 bg-red-50 px-4 py-3 text-sm font-bold text-red-800">{contractError}</p>}
                         <div className="shrink-0 border-t border-gray-200 bg-white px-4 py-3 sm:px-5 flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
-                            <button disabled={savingContract} onClick={closeContract} className="px-6 py-3 border border-gray-300 rounded-xl font-bold text-sm hover:bg-gray-50 disabled:opacity-50">إلغاء</button>
+                            <button disabled={savingContract} onClick={() => void closeContract()} className="px-6 py-3 border border-gray-300 rounded-xl font-bold text-sm hover:bg-gray-50 disabled:opacity-50">إلغاء</button>
                             <button disabled={savingContract} onClick={handleSaveContract} className="w-full sm:w-auto sm:min-w-48 px-6 bg-jilco-600 hover:bg-jilco-700 disabled:opacity-50 disabled:cursor-wait text-white font-bold py-3.5 rounded-xl shadow-lg transition-all active:scale-95">{savingContract ? 'جارٍ حفظ العقد...' : 'حفظ بيانات العقد'}</button>
                         </div>
                     </div>

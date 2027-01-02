@@ -1,7 +1,11 @@
 /* JEELCO Finance service worker (C-15): app-shell assets only.
    Financial data and API responses are NEVER cached: Supabase and
    Netlify-function requests always go to the network. */
-const CACHE = 'jeelco-finance-shell-v1';
+// Bump on every shell-affecting fix: activate() deletes older caches and
+// skipWaiting/clients.claim hand control to this worker, which fires
+// controllerchange in open tabs so index.tsx can offer the update
+// instead of a tab silently staying on the previous bundle.
+const CACHE = 'jeelco-finance-shell-v2';
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(['/icon.svg', '/manifest.webmanifest'])));
   self.skipWaiting();

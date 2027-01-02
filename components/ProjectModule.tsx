@@ -18,6 +18,7 @@ import {
 import { openProjectDocument, uploadProjectDocument } from '../services/projectDocuments';
 import { projectContractWarning, resolveProjectContract } from '../lib/consistency.mjs';
 import { supabase } from '../services/supabaseClient';
+import { useConfirm } from './AppFeedback.tsx';
 import { cloudService } from '../services/cloudService.ts';
 import type { Project, ProjectActivityEntry, ProjectLaborAllocation, ProjectPhase } from '../types';
 import {
@@ -49,6 +50,7 @@ const unwrap = (record: any): any => {
 const unwrapAll = (records: any[] = []) => records.map(unwrap).filter(Boolean);
 
 export function ProjectModule() {
+  const confirmAction = useConfirm();
   const projectContext = useProject();
   const { currentUser, users, hasPermission } = useAuth();
   const { user } = useSupabaseAuth();
@@ -365,7 +367,7 @@ export function ProjectModule() {
 
   const deleteProject = async () => {
     if (!canApprove || !project) return;
-    if (!window.confirm(`حذف المشروع «${project.name}»؟ لا يتم الحذف إلا إذا لم يبدأ وغير مرتبط بمستندات.`)) return;
+    if (!(await confirmAction({ title: `حذف المشروع «${project.name}»`, message: 'لا يتم الحذف إلا إذا لم يبدأ المشروع وغير مرتبط بمستندات.', confirmLabel: 'حذف المشروع', danger: true }))) return;
     setWriteStatus('saving'); setMessage('');
     const { data, error } = await trackRpc(supabase.rpc('delete_project_execution', {
       p_id: project.id, p_expected: project,

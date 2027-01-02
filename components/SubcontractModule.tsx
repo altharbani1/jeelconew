@@ -12,9 +12,11 @@ import { SubcontractRegister } from './SubcontractRegister';
 import { riyadhDateString, subcontractAdvanceRecoveryCap, subcontractRemaining, subcontractStats } from '../lib/projectFinance.mjs';
 import { ListPager, pageSlice, useListPage } from './PagedList.tsx';
 import { useDebouncedValue } from '../lib/useDebouncedValue.ts';
+import { useConfirm } from './AppFeedback.tsx';
 import { VoucherStats, VoucherBadge, voucherFontStyle, voucherInputClass, voucherLabelClass, voucherBtnClass, voucherBtnPrimaryClass, voucherBtnNavyClass, voucherThClass, voucherTdClass } from './VoucherPrint.tsx';
 
 export const SubcontractModule: React.FC = () => {
+    const confirmAction = useConfirm();
     const {
         subcontractors,
         subcontracts,
@@ -178,7 +180,9 @@ export const SubcontractModule: React.FC = () => {
 
         if (payment.archived) { await setArchive('certificate', paymentId, false); return; }
         const protectedPayment = payment.status !== 'pending' || !!payment.engineerApprovedAt;
-        if (!window.confirm(protectedPayment ? 'إزالة الدفعة من القائمة وأرشفتها؟ ستبقى الحركة المالية في كشف الحساب ويمكن استعادتها.' : 'حذف مسودة الدفعة نهائيًا؟')) return;
+        if (!(await confirmAction(protectedPayment
+            ? { title: 'أرشفة الدفعة', message: 'ستُزال الدفعة من القائمة وتُؤرشف. ستبقى الحركة المالية في كشف الحساب ويمكن استعادتها.', confirmLabel: 'أرشفة الدفعة', danger: true }
+            : { title: 'حذف مسودة الدفعة', message: 'ستُحذف مسودة الدفعة نهائيًا.', confirmLabel: 'حذف المسودة', danger: true }))) return;
         if (protectedPayment) await setArchive('certificate', paymentId, true);
         else await deletePayment(paymentId);
     };
@@ -186,7 +190,9 @@ export const SubcontractModule: React.FC = () => {
     const handleRemoveContract = async (contract: Subcontract) => {
         if (contract.archived) { await setArchive('contract', contract.id, false); return; }
         const linked = contract.status !== 'draft' || !!contract.payments?.length || !!contract.attachments?.length || [...workOrders, ...receipts, ...vouchers].some(d => d.subcontractId === contract.id);
-        if (!window.confirm(linked ? 'أرشفة العقد وإزالته من القائمة؟ ستبقى قيوده وكشف حسابه محفوظة ويمكن استعادته.' : 'حذف مسودة العقد غير المرتبطة نهائيًا؟')) return;
+        if (!(await confirmAction(linked
+            ? { title: 'أرشفة العقد', message: 'سيُؤرشف العقد ويُزال من القائمة. ستبقى قيوده وكشف حسابه محفوظة ويمكن استعادته.', confirmLabel: 'أرشفة العقد', danger: true }
+            : { title: 'حذف مسودة العقد', message: 'ستُحذف مسودة العقد غير المرتبطة نهائيًا.', confirmLabel: 'حذف المسودة', danger: true }))) return;
         const ok = linked ? await setArchive('contract', contract.id, true) : await deleteSubcontract(contract.id);
         if (ok) setExpandedContractId(null);
     };
@@ -592,6 +598,16 @@ export const SubcontractModule: React.FC = () => {
                 {/* Dashboard Tab Content */}
                 {activeTab === 'dashboard' && (
                     <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+                        {/* In-body actions: the header buttons can sit off-screen
+                            (wrapped header / scrolled tab), so the dashboard
+                            body carries the same create actions. Header
+                            buttons stay as they are. */}
+                        {canManage && (
+                            <div className="no-print flex flex-wrap items-center gap-1.5 lg:col-span-2">
+                                <button data-action="dashboard-new-contract" disabled={busy} onClick={() => { setCurrentSubcontract({ status: 'draft', progressPercentage: 0, payments: [], date: riyadhDateString() }); setShowSubcontractForm(true); }} className={voucherBtnPrimaryClass}><Plus size={15} /> عقد جديد</button>
+                                <button data-action="dashboard-new-subcontractor" disabled={busy} onClick={() => { setCurrentSubcontractor({ status: 'active', rating: 3 }); setShowSubcontractorForm(true); }} className={voucherBtnPrimaryClass}><Plus size={15} /> مقاول جديد</button>
+                            </div>
+                        )}
                         {/* Recent Contracts Content */}
                         <div className="overflow-hidden rounded-md border border-slate-300 bg-white">
                             <div className="border-b border-slate-300 bg-slate-100 px-3 py-2">
@@ -693,7 +709,7 @@ export const SubcontractModule: React.FC = () => {
                                             <div className="flex flex-wrap gap-1.5">
                                                 <button title="تعديل المقاول" onClick={() => { setCurrentSubcontractor(sub); setShowSubcontractorForm(true); }} className={voucherBtnClass}><Edit size={16} /></button>
                                                 <button title="كشف حساب" onClick={() => setStatementSubcontractor(sub)} className={voucherBtnNavyClass}><FileText size={16} /></button>
-                                                <button disabled={busy || !canManage} title="حذف المقاول" onClick={() => { const linked = subcontracts.some(c => c.subcontractorId === sub.id); if (linked) { window.alert('لا يمكن حذف مقاول مرتبط بعقود؛ عطّله من تعديل بياناته بدل الحذف.'); return; } if (window.confirm(`حذف المقاول «${sub.name}» نهائيًا؟`)) deleteSubcontractor(sub.id); }} className="inline-flex min-h-10 items-center justify-center rounded border border-red-200 bg-white px-2.5 py-1.5 text-red-700 transition hover:bg-red-50 disabled:opacity-45 sm:min-h-8"><Trash2 size={16} /></button>
+                                                <button disabled={busy || !canManage} title="حذف المقاول" onClick={async () => { const linked = subcontracts.some(c => c.subcontractorId === sub.id); if (linked) { window.alert('لا يمكن حذف مقاول مرتبط بعقود؛ عطّله من تعديل بياناته بدل الحذف.'); return; } if (await confirmAction({ title: `حذف المقاول «${sub.name}»`, message: 'سيُحذف المقاول نهائيًا.', confirmLabel: 'حذف المقاول', danger: true })) void deleteSubcontractor(sub.id); }} className="inline-flex min-h-10 items-center justify-center rounded border border-red-200 bg-white px-2.5 py-1.5 text-red-700 transition hover:bg-red-50 disabled:opacity-45 sm:min-h-8"><Trash2 size={16} /></button>
                                             </div>
                                         </td>
                                     </tr>
