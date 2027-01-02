@@ -42,7 +42,7 @@ export const ProjectProvider: React.FC<{ children: ReactNode; enabled?: boolean 
         { collection: 'jilco_phases', stateSetter: setPhases, permissions: ['view_projects', 'view_reports', 'view_manager_dashboard'] },
         { collection: 'jilco_contracts_archive', stateSetter: setContracts, permissions: ['view_contracts', 'view_claims', 'view_projects', 'view_reports', 'view_manager_dashboard', 'view_approvals', 'view_hr', 'view_warranties'] },
         { collection: 'jilco_expenses_archive', stateSetter: setExpenses, permissions: ['view_expenses', 'view_projects', 'view_reports', 'view_manager_dashboard', 'view_approvals'] },
-        { collection: 'jilco_claims_archive', stateSetter: setClaims, permissions: ['view_claims', 'view_reports', 'view_manager_dashboard', 'view_approvals', 'view_projects', 'view_hr'] },
+        { collection: 'jilco_claims_archive', stateSetter: setClaims, permissions: ['view_claims', 'view_contracts', 'view_reports', 'view_manager_dashboard', 'view_approvals', 'view_projects', 'view_hr'] },
         { collection: 'jilco_documents', stateSetter: setDocuments, permissions: ['view_documents', 'view_projects', 'view_reports', 'view_manager_dashboard'] },
         { collection: 'jilco_warranties_archive', stateSetter: setWarranties, permissions: ['view_warranties', 'view_maintenance', 'view_reports', 'view_manager_dashboard'] }
     ]);

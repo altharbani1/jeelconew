@@ -65,12 +65,8 @@ export const FinancialClaimModule: React.FC = () => {
   useEffect(() => {
     if (companyConfig) setConfig({ ...INITIAL_CONFIG, ...companyConfig });
   }, [companyConfig]);
-  useEffect(() => {
-    try {
-      const parsed = JSON.parse(localStorage.getItem('jilco_quote_data') || '{}');
-      if (parsed.config) setConfig(prev => ({ ...prev, ...parsed.config }));
-    } catch { /* Company config from DataContext stays authoritative. */ }
-  }, []);
+  // DataContext config is authoritative (resolved logo/stamp); the
+  // legacy cache can hold expired signed URLs and must not override it.
 
   // Print requested from the list runs only after the saved claim is rendered.
   useEffect(() => {

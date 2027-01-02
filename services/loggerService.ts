@@ -50,15 +50,33 @@ export const loggerService = {
     }
   },
 
-  /** Server audit history (admin/manager with view_activity_log). */
-  getServerLogs: async (limit = 500): Promise<UserLog[] | null> => {
-    const { data, error } = await supabase
-      .from('activity_log')
-      .select('id, user_id, actor_role, action, module, entity_kind, entity_ref, details, created_at')
-      .order('created_at', { ascending: false })
-      .limit(limit);
-    if (error || !data) return null;
-    return data.map((row: any) => ({
+  /**
+   * Server audit history (admin/manager with view_activity_log).
+   * Reads through the get_activity_log RPC (company + permission checked
+   * server-side) and falls back to the RLS-guarded table read. Errors are
+   * returned, never swallowed as an empty log: a failed read used to
+   * render «السجلات» as zero with no explanation.
+   */
+  getServerLogs: async (limit = 500): Promise<{ logs: UserLog[] | null; error: string | null }> => {
+    let data: any[] | null = null;
+    let error: any = null;
+    const rpc = await supabase.rpc('get_activity_log', { p_limit: limit });
+    if (!rpc.error && Array.isArray(rpc.data)) {
+      data = rpc.data;
+    } else {
+      const table = await supabase
+        .from('activity_log')
+        .select('id, user_id, actor_role, action, module, entity_kind, entity_ref, details, created_at')
+        .order('created_at', { ascending: false })
+        .limit(limit);
+      data = table.data;
+      error = table.error || rpc.error;
+    }
+    if (error || !data) {
+      console.error('Server activity log read failed:', error?.message || error);
+      return { logs: null, error: error?.message || 'تعذر قراءة سجل النشاط من الخادم' };
+    }
+    return { error: null, logs: data.map((row: any) => ({
       id: row.id,
       userId: row.user_id || '',
       userName: row.details?.actor_name || (row.user_id ? 'مستخدم' : 'النظام'),
@@ -69,7 +87,7 @@ export const loggerService = {
         : [row.entity_kind, row.entity_ref].filter(Boolean).join(' · '),
       module: row.module || row.entity_kind || '',
       timestamp: row.created_at,
-    }));
+    })) };
   },
 
   /** Clears only this device's display cache; server history is append-only. */

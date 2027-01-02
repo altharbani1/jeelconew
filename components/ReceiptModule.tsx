@@ -89,15 +89,9 @@ export const ReceiptModule: React.FC<{ initialView?: 'list' | 'editor' | 'statem
         if (companyConfig) setConfig({ ...INITIAL_CONFIG, ...companyConfig });
     }, [companyConfig]);
 
-    useEffect(() => {
-        const savedConfig = localStorage.getItem('jilco_quote_data');
-        if (savedConfig) {
-            try {
-                const parsed = JSON.parse(savedConfig);
-                if (parsed.config) setConfig(prev => ({ ...prev, ...parsed.config }));
-            } catch (e) { console.error(e); }
-        }
-    }, []);
+    // Company config comes only from DataContext (cloud, logo/stamp
+    // resolved to fresh signed URLs). The legacy localStorage cache may
+    // hold expired signed URLs and must never override it in prints.
 
 
     useEffect(() => {

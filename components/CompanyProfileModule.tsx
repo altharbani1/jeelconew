@@ -31,7 +31,7 @@ const maskTail = (value?: string) => {
 };
 
 export const CompanyProfileModule: React.FC = () => {
-    const { config: globalConfig, saveConfig } = useData();
+    const { config: globalConfig, saveConfig, reloadConfig } = useData();
 
     const [config, setConfig] = useState<CompanyConfig>(INITIAL_CONFIG);
     const latestConfig = useRef(config);
@@ -80,6 +80,14 @@ export const CompanyProfileModule: React.FC = () => {
             setDirty(false);
         }
     }, [globalConfig]);
+
+    // A preview that failed on a stale/expired URL must retry when a
+    // fresh signed URL arrives; the broken flag is per-src, not forever.
+    useEffect(() => { setBrokenImages(new Set()); }, [config.logo, config.stamp]);
+
+    // Opening the profile re-reads the cloud config (fresh signed URLs)
+    // instead of trusting whatever the session started with.
+    useEffect(() => { void reloadConfig(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
     // Save Data
     const handleSave = async () => {

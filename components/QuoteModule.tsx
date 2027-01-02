@@ -14,6 +14,7 @@ import { voucherBtnClass, voucherBtnNavyClass, voucherBtnPrimaryClass, voucherFo
 import { QUOTE_STATUS_LABELS, appendQuoteHistory, canConvertQuote, displayQuoteStatus, effectiveQuoteStatus, isQuoteLocked, nextQuoteNumber, normalizeQuoteDetails, normalizeQuoteItems, quoteAmounts, quoteConversionState, quoteExpiryDate, quoteVersionNumber } from '../lib/quotes.mjs';
 import { contractAmountsFromBeforeTax, nextContractNumber } from '../lib/contracts.mjs';
 import { supabase } from '../services/supabaseClient';
+import { cloudService } from '../services/cloudService.ts';
 
 interface SavedQuote { id: string; details: QuoteDetails; items: QuoteItem[]; techSpecs: TechnicalSpecs; lastModified: string; }
 const money = (v:number)=>v.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
@@ -122,7 +123,8 @@ export const QuoteModule: React.FC = () => {
 
     const normalizedQuotes: SavedQuote[] = useMemo(()=>quotes.map((q:any)=>({ ...q, details: (normalizeQuoteDetails as any)(q.details||{}), items: (normalizeQuoteItems as any)(q.items||[]), techSpecs: q.techSpecs||EMPTY_SPECS })),[quotes]);
     const dirty = snapshot !== '' && JSON.stringify({details,items,techSpecs}) !== snapshot;
-    const locked = isQuoteLocked(details);
+    const currentEff = effectiveQuoteStatus(details, localDateString());
+    const locked = isQuoteLocked(details) || currentEff === 'expired' || currentEff === 'converted';
     const canPrint = Boolean(currentQuoteId) && !dirty;
 
     // Ctrl+P must not print an unsaved draft preview.
@@ -149,11 +151,16 @@ export const QuoteModule: React.FC = () => {
         return false;
     };
 
-    const openEditor = (quote: SavedQuote|null) => {
+    const openEditor = async (quote: SavedQuote|null) => {
         setItemError(null);
         if (!quote) {
-            draftId.current=null; setCurrentQuoteId(null); setItems([]); setTechSpecs(EMPTY_SPECS);
-            const d = (normalizeQuoteDetails as any)({ number: nextQuoteNumber(normalizedQuotes), date: localDateString(), customerName:'',customerAddress:'',projectName:'',validityDays:15,status:'draft',version:1,history:[],warrantyInstallation:'2',warrantyMotor:'5',
+            const newDraftId = crypto.randomUUID();
+            draftId.current=newDraftId; setCurrentQuoteId(null); setItems([]); setTechSpecs(EMPTY_SPECS);
+            // Server reservation first (sequential across sessions); the
+            // local max-sequence is only a fallback when the RPC is absent.
+            const reserved = await cloudService.reserveDocumentNumber(
+                'quote', Number(localDateString().slice(0, 4)), newDraftId).catch(() => null);
+            const d = (normalizeQuoteDetails as any)({ number: reserved || nextQuoteNumber(normalizedQuotes), date: localDateString(), customerName:'',customerAddress:'',projectName:'',validityDays:15,status:'draft',version:1,history:[],warrantyInstallation:'2',warrantyMotor:'5',
                 paymentTerms:[{name:'الدفعة الأولى (عند توقيع العقد)',percentage:40},{name:'الدفعة الثانية (عند تركيب السكك والأبواب)',percentage:30},{name:'الدفعة الثالثة (قبل تركيب الكهرباء والمحرك)',percentage:20},{name:'الدفعة الرابعة (عند التسليم والتشغيل)',percentage:10}],
                 termsAndConditions:DEFAULT_TERMS,features:DEFAULT_FEATURES,handoverAndWarranty:DEFAULT_HANDOVER,firstPartyObligations:DEFAULT_FIRST_PARTY,secondPartyObligations:DEFAULT_SECOND_PARTY,worksDuration:DEFAULT_DURATION });
             setDetails(d); setSnapshot(JSON.stringify({details:d,items:[],techSpecs:EMPTY_SPECS}));
@@ -190,7 +197,7 @@ export const QuoteModule: React.FC = () => {
 
     const handleSave = async () => {
         if (saveInProgress.current) return;
-        if (locked) { alert('العرض مقفل بعد الإرسال؛ أنشئ إصدارًا جديدًا للتعديل.'); return; }
+        if (locked) { alert(currentEff === 'expired' ? 'انتهت صلاحية العرض؛ أنشئ إصدارًا جديدًا بدل تعديله.' : currentEff === 'converted' ? 'العرض محوَّل لعقد/فاتورة؛ أنشئ إصدارًا جديدًا للتعديل.' : 'العرض مقفل بعد الإرسال؛ أنشئ إصدارًا جديدًا للتعديل.'); return; }
         const error = validate(details, items); if (error) { alert(error); return; }
         // Safe numbering: reserve at first save from the highest existing
         // number and retry on collision instead of trusting the draft label.
@@ -339,8 +346,10 @@ export const QuoteModule: React.FC = () => {
             ? `الإصدار السابق من هذا العرض حُوّل إلى عقد ${parentContract}. تحويل هذا الإصدار ينشئ عقدًا ثانيًا. متابعة؟`
             : `تحويل العرض ${quote.details.number} إلى عقد مسودة؟`)) return;
         const amounts = quoteAmounts(quote.items);
-        const number = nextContractNumber(contracts.map((c:any)=>c.data||c));
         const id = crypto.randomUUID();
+        const number = await cloudService.reserveDocumentNumber(
+            'contract', Number(localDateString().slice(0, 4)), id).catch(() => null)
+            || nextContractNumber(contracts.map((c:any)=>c.data||c));
         const contract = { id, number, date: localDateString(), status:'draft', quoteNumber: quote.details.number, quoteId: quote.id,
             firstPartyName:'شركة الجيل الحديث للأمن والسلامة', secondPartyName: quote.details.customerName,
             secondPartyId: quote.details.customerId||'', customerId: quote.details.customerId,
@@ -437,14 +446,14 @@ export const QuoteModule: React.FC = () => {
                                 <td className={voucherTdClass}><VoucherBadge tone={eff==='accepted'||eff==='converted'?'ok':eff==='rejected'||eff==='expired'?'out':eff==='sent'?'in':'draft'}>{(QUOTE_STATUS_LABELS as Record<string, string>)[eff] || eff}</VoucherBadge></td>
                                 <td className={voucherTdClass+' text-xs font-bold'}>{[st.invoiceNumber&&`فاتورة ${st.invoiceNumber}`,st.contractNumber&&`عقد ${st.contractNumber}`].filter(Boolean).join(' · ')||'—'}</td>
                                 <td className={voucherTdClass}><div className="flex gap-1">
-                                    <button title={q.details.status==='draft'?'تعديل':'عرض مقفل'} aria-label={`${q.details.status==='draft'?'تعديل':'عرض'} ${q.details.number}`} className={voucherIconBtnClass} onClick={()=>openEditor(q)}><Edit size={14}/></button>
+                                    <button title={eff==='expired'?'عرض منتهٍ مقفل — أنشئ إصدارًا جديدًا':eff==='converted'?'عرض محوَّل مقفل':q.details.status==='draft'?'تعديل':'عرض مقفل'} aria-label={`${q.details.status==='draft'&&eff!=='expired'?'تعديل':'عرض'} ${q.details.number}`} className={voucherIconBtnClass} onClick={()=>openEditor(q)}><Edit size={14}/></button>
                                     <button title="معاينة وطباعة" aria-label={`معاينة وطباعة ${q.details.number}`} className={voucherIconBtnClass} onClick={()=>{openEditor(q);setViewMode('preview');}}><Printer size={14}/></button>
-                                    {q.details.status==='draft' && <button title="إرسال وقفل" aria-label={`إرسال وقفل ${q.details.number}`} className={voucherIconBtnClass} onClick={()=>transition(q,'sent')}><Send size={14}/></button>}
+                                    {q.details.status==='draft' && <button title={eff==='expired'?'انتهت الصلاحية؛ لا يُرسل — أنشئ إصدارًا جديدًا':'إرسال وقفل'} disabled={eff==='expired'} aria-label={`إرسال وقفل ${q.details.number}`} className={`${voucherIconBtnClass} disabled:opacity-40`} onClick={()=>transition(q,'sent')}><Send size={14}/></button>}
                                     {q.details.status==='sent' && eff!=='expired' && <><button title="قبول" aria-label={`قبول ${q.details.number}`} className={voucherIconBtnClass} onClick={()=>transition(q,'accepted')}><CheckCircle2 size={14}/></button><button title="رفض" aria-label={`رفض ${q.details.number}`} className={voucherIconBtnClass} onClick={()=>transition(q,'rejected')}><XCircle size={14}/></button></>}
-                                    {q.details.status!=='draft' && <button title="إصدار جديد" aria-label={`إصدار جديد من ${q.details.number}`} className={voucherIconBtnClass} onClick={()=>newVersion(q)}><Copy size={14}/></button>}
+                                    {(q.details.status!=='draft' || eff==='expired') && <button title="إصدار جديد" aria-label={`إصدار جديد من ${q.details.number}`} className={voucherIconBtnClass} onClick={()=>newVersion(q)}><Copy size={14}/></button>}
                                     {conv.ok && !st.invoiceNumber && <button title="تحويل لفاتورة" aria-label={`تحويل ${q.details.number} لفاتورة`} className={voucherIconBtnClass} onClick={()=>convertToInvoice(q)}><ReceiptText size={14}/></button>}
                                     {conv.ok && !st.contractNumber && <button title="تحويل لعقد" aria-label={`تحويل ${q.details.number} لعقد`} className={voucherIconBtnClass} onClick={()=>convertToContract(q)}><FileSignature size={14}/></button>}
-                                    {q.details.status==='draft' && <button title="حذف مسودة" aria-label={`حذف مسودة ${q.details.number}`} className={voucherIconBtnClass} onClick={async()=>{if(staleStatus(q))return; if(freshQuote(q).details.status!=='draft'){alert('لا تُحذف إلا مسودة.');return;} if(!window.confirm(`حذف مسودة العرض ${q.details.number}؟`))return; if(!await deleteQuote(q.id))alert('تعذر حذف المسودة.');}}><Trash2 size={14}/></button>}
+                                    {q.details.status==='draft' && <button title={eff==='expired'?'عرض منتهٍ؛ يُحتفظ به للسجل ولا يُحذف':'حذف مسودة'} disabled={eff==='expired'} aria-label={`حذف مسودة ${q.details.number}`} className={`${voucherIconBtnClass} disabled:opacity-40`} onClick={async()=>{if(staleStatus(q))return; if(freshQuote(q).details.status!=='draft' || effOf(freshQuote(q))==='expired'){alert('لا تُحذف إلا مسودة سارية.');return;} if(!window.confirm(`حذف مسودة العرض ${q.details.number}؟`))return; if(!await deleteQuote(q.id))alert('تعذر حذف المسودة.');}}><Trash2 size={14}/></button>}
                                 </div></td></tr>);})}
                             {!visible.length && <tr><td colSpan={11} className="p-8 text-center font-bold text-slate-400">لا توجد عروض مطابقة</td></tr>}
                         </tbody>
@@ -466,13 +475,13 @@ export const QuoteModule: React.FC = () => {
             <button className={voucherBtnClass} onClick={()=>setViewMode('list')}><ArrowRight size={15}/> العروض</button>
             <span className="text-[13px] font-black text-brand-navy">{details.number} · {(QUOTE_STATUS_LABELS as Record<string, string>)[displayQuoteStatus(details, invoices, contracts, currentQuoteId || '', localDateString())] || effectiveQuoteStatus(details)}{dirty?' · تعديلات غير محفوظة':''}</span>
             <span className="flex-1"/>
-            {currentQuote?.details.status==='draft' && !dirty && <button className={voucherBtnNavyClass} onClick={()=>transition(currentQuote,'sent')}><Send size={15}/> إرسال وقفل</button>}
+            {currentQuote?.details.status==='draft' && !dirty && <button className={`${voucherBtnNavyClass} disabled:opacity-40`} disabled={currentEff==='expired'} title={currentEff==='expired'?'انتهت الصلاحية؛ لا يُرسل — أنشئ إصدارًا جديدًا':'إرسال وقفل'} onClick={()=>transition(currentQuote,'sent')}><Send size={15}/> إرسال وقفل</button>}
             {currentQuote?.details.status==='sent' && effectiveQuoteStatus(details)!=='expired' && <><button className={voucherBtnPrimaryClass} onClick={()=>transition(currentQuote,'accepted')}><CheckCircle2 size={15}/> قبول</button><button className={voucherBtnClass} onClick={()=>transition(currentQuote,'rejected')}><XCircle size={15}/> رفض</button></>}
-            {currentQuote && currentQuote.details.status!=='draft' && <button className={voucherBtnClass} onClick={()=>newVersion(currentQuote)}><Copy size={15}/> إصدار جديد</button>}
+            {currentQuote && (currentQuote.details.status!=='draft' || currentEff==='expired') && <button className={voucherBtnClass} onClick={()=>newVersion(currentQuote)}><Copy size={15}/> إصدار جديد</button>}
             {currentQuote && canConvertQuote(details).ok && <><button className={voucherBtnClass} onClick={()=>convertToInvoice(currentQuote)}><ReceiptText size={15}/> تحويل لفاتورة</button><button className={voucherBtnClass} onClick={()=>convertToContract(currentQuote)}><FileSignature size={15}/> تحويل لعقد</button></>}
             {!locked && <button className={voucherBtnPrimaryClass} disabled={isSaving} onClick={handleSave}><Save size={15}/> {isSaving?'جارٍ الحفظ…':'حفظ العرض'}</button>}
             <button className={voucherBtnClass} disabled={!canPrint} title={canPrint?'طباعة':'احفظ العرض أولًا'} onClick={handlePrint}><Printer size={15}/> طباعة</button>
-            <ShareButton elementId="printable-area" fileName={`عرض_سعر_${details.number}`} documentTitle={`عرض السعر رقم ${details.number}`} recipientName={details.customerName||''} recipientPhone={details.customerPhone||''} documentType="quote" documentLabel="عرض السعر" documentNumber={details.number} disabled={!canPrint} disabledTitle="احفظ العرض أولًا"/>
+            <ShareButton elementId="printable-area" fileName={`عرض_سعر_${details.number}`} documentTitle={`عرض السعر رقم ${details.number}`} recipientName={details.customerName||''} recipientPhone={details.customerPhone||''} documentType="quote" documentLabel="عرض السعر" documentNumber={details.number} disabled={!canPrint || currentEff==='expired' || currentEff==='converted'} disabledTitle={currentEff==='expired'?'انتهت صلاحية العرض؛ أنشئ إصدارًا جديدًا قبل الإرسال':currentEff==='converted'?'العرض محوَّل؛ لا يُرسل من جديد':'احفظ العرض أولًا'}/>
         </div>
     );
 
@@ -485,13 +494,13 @@ export const QuoteModule: React.FC = () => {
     return (
         <div className="flex h-full w-full flex-col overflow-hidden print:block">
             {toolbar}
-            {locked && <div role="status" className="shrink-0 border-b border-amber-200 bg-amber-50 px-4 py-2 text-[13px] font-bold text-amber-900 print:hidden">العرض مقفل بعد الإرسال. للتعديل أنشئ إصدارًا جديدًا.</div>}
+            {locked && <div role="status" className="shrink-0 border-b border-amber-200 bg-amber-50 px-4 py-2 text-[13px] font-bold text-amber-900 print:hidden">{currentEff==='expired'?'انتهت صلاحية هذا العرض؛ وهو مقفل عن التعديل والإرسال والحذف. أنشئ إصدارًا جديدًا.':currentEff==='converted'?'هذا العرض محوَّل لعقد/فاتورة؛ وهو مقفل. للتعديل أنشئ إصدارًا جديدًا.':'العرض مقفل بعد الإرسال. للتعديل أنشئ إصدارًا جديدًا.'}</div>}
             {hasUnspecified && <div role="status" className="shrink-0 border-b border-amber-200 bg-amber-50 px-4 py-2 text-[13px] font-bold text-amber-900 print:hidden">توجد مواصفات فنية غير محددة؛ ستظهر في المستند المواصفات المدخلة فقط.</div>}
             <div className="flex min-h-0 flex-1 flex-col overflow-hidden lg:flex-row print:block">
                 <Sidebar items={items} setItems={locked ? () => undefined : setItems} itemError={itemError}
                     details={details} setDetails={locked ? () => undefined : setDetails}
                     techSpecs={techSpecs} setTechSpecs={locked ? () => undefined : setTechSpecs} config={config} setConfig={setConfig}
-                    onPrint={handlePrint} onSave={handleSave} isSaving={isSaving} locked={locked} canPrint={canPrint}/>
+                    onPrint={handlePrint} onSave={handleSave} isSaving={isSaving} locked={locked} canPrint={canPrint} shareBlockedTitle={currentEff==='expired'?'انتهت صلاحية العرض؛ أنشئ إصدارًا جديدًا قبل الإرسال':currentEff==='converted'?'العرض محوَّل؛ لا يُرسل من جديد':undefined}/>
                 <QuotePreview items={items} details={details} techSpecs={techSpecs} config={config}/>
             </div>
         </div>

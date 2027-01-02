@@ -427,7 +427,7 @@ export const ManagerDashboard: React.FC<{ setView?: (view: SystemView) => void }
 
   const maxSeries = Math.max(1, ...data.series.flatMap((row: any) => [row.inflow, row.outflow]));
   const statCard = (label: string, value: string, hint: string, view: SystemView, tone = 'text-brand-navy') => (
-    <button key={label} type="button" onClick={() => go(view)} disabled={!canOpen(view)}
+    <button key={label} type="button" onClick={() => go(view)} disabled={!canOpen(view)} title={canOpen(view) ? label : 'لا تملك صلاحية فتح هذا القسم'}
       className="rounded-md border border-slate-300 bg-white p-3 text-start disabled:cursor-not-allowed disabled:opacity-60">
       <span className="block text-[11px] font-extrabold text-slate-500">{label}</span>
       <span dir="ltr" className={`mt-1 block text-right text-[22px] font-black tabular-nums ${tone}`}>{value}</span>
@@ -654,12 +654,13 @@ export const ManagerDashboard: React.FC<{ setView?: (view: SystemView) => void }
               </li>
               <li>
                 <button type="button" onClick={() => go('contracts')} className="w-full rounded border border-slate-200 px-2.5 py-2 text-start">
-                  عقود تنتهي خلال 60 يومًا: <b>{data.expiringContracts.length}</b>
+                  عقود تنتهي خلال 60 يومًا (لا يشمل المنتهية أصلًا): <b>{data.expiringContracts.length}</b>
                 </button>
               </li>
               <li>
                 <button type="button" onClick={() => go('documents')} className="w-full rounded border border-slate-200 px-2.5 py-2 text-start">
-                  وثائق تنتهي خلال 90 يومًا أو منتهية: <b className={data.expiringDocuments.length ? 'text-amber-700' : ''}>{data.expiringDocuments.length}</b>
+                  وثائق منتهية أو تنتهي خلال 90 يومًا: <b className={data.expiringDocuments.length ? 'text-amber-700' : ''}>{data.expiringDocuments.length}</b>
+                  <span className="block text-[11px] text-slate-500">منها منتهية فعلًا: {data.expiringDocuments.filter((doc: any) => String(doc.expiryDate).slice(0, 10) < today).length} · تنتهي قريبًا: {data.expiringDocuments.filter((doc: any) => String(doc.expiryDate).slice(0, 10) >= today).length}</span>
                   {data.expiringDocuments[0] && <span className="block text-[11px] text-slate-500">
                     {data.expiringDocuments[0].title} · {String(data.expiringDocuments[0].expiryDate).slice(0, 10)}
                   </span>}
@@ -797,10 +798,14 @@ export const ManagerDashboard: React.FC<{ setView?: (view: SystemView) => void }
                 <dd dir="ltr" className="tabular-nums">{money(data.payables.payrollDue)}</dd></div>
               <div className="flex justify-between"><dt>إجازات اليوم</dt><dd>{data.leavesToday.length}</dd></div>
               <div className="flex justify-between"><dt>غياب هذا الشهر (يوم)</dt><dd>{data.absenceThisMonth}</dd></div>
-              <div className="flex justify-between"><dt>نهاية خدمة متراكمة</dt>
+              <div className="flex justify-between"><dt>نهاية الخدمة المتراكمة حتى اليوم</dt>
                 <dd dir="ltr" className="tabular-nums">{money(data.eos.totalAccrued)}</dd></div>
-              <div className="flex justify-between"><dt>استحقاقها الشهري</dt>
+              <div className="flex justify-between"><dt>معدل استحقاقها الشهري الجاري (يُضاف كل شهر)</dt>
                 <dd dir="ltr" className="tabular-nums">{money(data.eos.monthlyAccrual)}</dd></div>
+              <p className="m-0 text-[11px] font-bold text-slate-500">
+                الشهري معدل جارٍ (نصف شهر/سنة لأول خمس سنوات ÷ 12) والمتراكمة بسنوات الخدمة الفعلية؛
+                قد يتجاوز الشهري المتراكمة عند تعيين حديث أو راتب مرتفع.
+              </p>
             </dl>
           </section>
         </div>
@@ -1021,7 +1026,7 @@ export const ManagerDashboard: React.FC<{ setView?: (view: SystemView) => void }
               </ul>
             )}
             <h3 className="mb-1 mt-3 text-xs font-black text-brand-navy">
-              <Users size={13} className="me-1 inline" /> نهاية الخدمة المتراكمة
+              <Users size={13} className="me-1 inline" /> نهاية الخدمة المتراكمة حتى اليوم (أعلى خمسة)
             </h3>
             {data.eos.rows.length === 0 ? empty('لا موظفين نشطين بتاريخ تعيين.') : (
               <ul className="grid gap-1 text-[11px] font-bold text-slate-600">

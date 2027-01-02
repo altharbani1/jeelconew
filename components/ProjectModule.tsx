@@ -18,6 +18,7 @@ import {
 import { openProjectDocument, uploadProjectDocument } from '../services/projectDocuments';
 import { projectContractWarning, resolveProjectContract } from '../lib/consistency.mjs';
 import { supabase } from '../services/supabaseClient';
+import { cloudService } from '../services/cloudService.ts';
 import type { Project, ProjectActivityEntry, ProjectLaborAllocation, ProjectPhase } from '../types';
 import {
   voucherBtnClass, voucherBtnNavyClass, voucherBtnPrimaryClass,
@@ -235,6 +236,11 @@ export function ProjectModule() {
     // Delivery date comes from the contract when the form left it empty.
     if (linkedContract && !draft.endDate) draft = { ...draft, endDate: contractDeliveryDate(linkedContract) };
     setWriteStatus('saving'); setMessage('');
+    // Server reservation first; the form's local number is only a
+    // preview/fallback when the RPC is absent.
+    const reservedNumber = await cloudService.reserveDocumentNumber(
+      'project', Number(riyadhDate().slice(0, 4)), draft.id).catch(() => null);
+    if (reservedNumber) draft = { ...draft, number: reservedNumber };
     const projectDraft: Project = {
       ...draft,
       activityLog: draft.activityLog?.length ? draft.activityLog : [activityEntry('إنشاء المشروع', draft.number)],

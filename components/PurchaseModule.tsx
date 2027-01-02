@@ -46,6 +46,7 @@ export const PurchaseModule: React.FC<{ initialTab?: PurchaseTab; reportOnly?: b
   } = usePurchase();
 
   const { projects } = useProject();
+  const { config: globalConfig } = useData();
   const { bankAccounts: ledgerAccounts } = useManager();
   const { supplierProducts: products, inventoryTransactions, saveInventoryRecord } = useInventory();
   const { currentUser, hasPermission } = useAuth();
@@ -112,15 +113,11 @@ export const PurchaseModule: React.FC<{ initialTab?: PurchaseTab; reportOnly?: b
   const [reportEndDate, setReportEndDate] = useState(riyadhDateString());
 
   // --- PERSISTENCE ---
+  // Resolved cloud config only; the legacy cache may hold expired
+  // signed logo/stamp URLs.
   useEffect(() => {
-    try {
-      const conf = localStorage.getItem('jilco_quote_data');
-      if (conf) {
-        const parsedConf = JSON.parse(conf);
-        if (parsedConf.config) setConfig(parsedConf.config);
-      }
-    } catch (e) { console.error(e); }
-  }, []);
+    if (globalConfig) setConfig({ ...INITIAL_CONFIG, ...globalConfig });
+  }, [globalConfig]);
 
   // --- ACTIONS ---
 
@@ -144,7 +141,9 @@ export const PurchaseModule: React.FC<{ initialTab?: PurchaseTab; reportOnly?: b
       + payments.filter(pay => pay.supplierId === id).length;
     if (linked) return alert('لا يمكن حذف مورد له فواتير أو دفعات مرتبطة؛ أرشفه بدل الحذف حتى لا تنكسر الذمم.');
     if (window.confirm('حذف المورد؟')) {
-      await deleteRecordLocallyAndCloud('jilco_suppliers', id);
+      if (!await deleteRecordLocallyAndCloud('jilco_suppliers', id)) {
+        alert('تعذر حذف المورد في السحابة؛ لم يُحذف. تحقق من الاتصال ثم أعد المحاولة.');
+      }
     }
   };
 
@@ -152,16 +151,11 @@ export const PurchaseModule: React.FC<{ initialTab?: PurchaseTab; reportOnly?: b
   const handleSaveProduct = async () => {
     if (deny(canEditPurchases)) return;
     if (!currentProduct.name) return;
-    if (currentProduct.id) {
-      await saveRecord('jilco_supplier_products', currentProduct.id, currentProduct);
-    } else {
-      const newProd: SupplierProduct = {
-        ...currentProduct as SupplierProduct,
-        id: Date.now().toString(),
-        supplierId: currentProduct.supplierId || ''
-      };
-      await saveRecord('jilco_supplier_products', newProd.id, newProd);
-    }
+    const productToSave: SupplierProduct = currentProduct.id
+      ? currentProduct as SupplierProduct
+      : { ...currentProduct as SupplierProduct, id: Date.now().toString(), supplierId: currentProduct.supplierId || '' };
+    const savedProduct = await saveRecord('jilco_supplier_products', productToSave.id, productToSave);
+    if (!savedProduct) return alert('تعذر حفظ المنتج في السحابة. بقيت البيانات في النموذج؛ تحقق من الاتصال ثم أعد المحاولة.');
     setShowProductModal(false);
     setCurrentProduct({});
   };
@@ -600,7 +594,7 @@ setCurrentInvoice(prev => ({ ...prev, attachments: (prev.attachments || []).filt
             <Search className="absolute right-3 top-2.5 text-slate-400" size={16} />
             <input title="بحث الموردين" type="text" placeholder="بحث بالاسم أو المسؤول أو الهاتف أو الرقم الضريبي…" value={supplierSearch} onChange={e => setSupplierSearch(e.target.value)} className={voucherInputClass + " pr-9"} />
           </div>
-          <button disabled={!canEditPurchases} onClick={() => { setCurrentSupplier({}); setShowSupplierModal(true); }} className={`${voucherBtnPrimaryClass} disabled:opacity-40`}><Plus size={15} /> إضافة مورد</button>
+          <button title={canEditPurchases ? 'إضافة مورد' : 'صلاحيتك للعرض فقط في المشتريات'} disabled={!canEditPurchases} onClick={() => { setCurrentSupplier({}); setShowSupplierModal(true); }} className={`${voucherBtnPrimaryClass} disabled:opacity-40`}><Plus size={15} /> إضافة مورد</button>
         </div>
         <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
           {pageSlice<any>(filtered, listPage).map(supplier => (
@@ -656,7 +650,7 @@ setCurrentInvoice(prev => ({ ...prev, attachments: (prev.attachments || []).filt
                 <option value="">كل الموردين</option>{suppliers.map(sup => <option key={sup.id} value={sup.id}>{sup.name}</option>)}
               </select></div>
             <button onClick={() => { setProductSearch(''); setProductSupplierFilter(''); }} className={voucherBtnClass}>تصفية</button>
-            <button disabled={!canEditPurchases} onClick={() => { setCurrentProduct({}); setShowProductModal(true); }} className={`${voucherBtnPrimaryClass} disabled:opacity-40`}><Plus size={15} /> إضافة منتج</button>
+            <button title={canEditPurchases ? 'إضافة منتج' : 'صلاحيتك للعرض فقط في المشتريات'} disabled={!canEditPurchases} onClick={() => { setCurrentProduct({}); setShowProductModal(true); }} className={`${voucherBtnPrimaryClass} disabled:opacity-40`}><Plus size={15} /> إضافة منتج</button>
           </div>
         </div>
         <div className="overflow-hidden rounded-md border border-slate-300 bg-white">
@@ -673,7 +667,7 @@ setCurrentInvoice(prev => ({ ...prev, attachments: (prev.attachments || []).filt
                   <td dir="ltr" className={`${voucherTdClass} text-right tabular-nums`}>{product.currentQuantity || 0}</td>
                   <td className={voucherTdClass}><div className="flex gap-1">
                     <button title="تعديل المنتج" onClick={() => { setCurrentProduct(product); setShowProductModal(true); }} className={voucherIconBtnClass}><Edit size={15} /></button>
-                    <button title="حذف المنتج" disabled={!canDeletePurchases} onClick={async () => { if (deny(canDeletePurchases)) return; if (window.confirm('حذف المنتج؟')) await deleteRecordLocallyAndCloud('jilco_supplier_products', product.id); }} className={`${voucherIconBtnClass} text-red-600 disabled:opacity-40`}><Trash2 size={15} /></button>
+                    <button title="حذف المنتج" disabled={!canDeletePurchases} onClick={async () => { if (deny(canDeletePurchases)) return; if (window.confirm('حذف المنتج؟')) { if (!await deleteRecordLocallyAndCloud('jilco_supplier_products', product.id)) alert('تعذر حذف المنتج في السحابة؛ لم يُحذف.'); } }} className={`${voucherIconBtnClass} text-red-600 disabled:opacity-40`}><Trash2 size={15} /></button>
                   </div></td>
                 </tr>
               ))}
@@ -960,7 +954,7 @@ setCurrentInvoice(prev => ({ ...prev, attachments: (prev.attachments || []).filt
       <div className="grid min-w-0 gap-3 [&>*]:min-w-0">
         <div className="flex flex-wrap items-center gap-2">
           <span className="flex-1" />
-          <button disabled={!canApprovePurchases} onClick={() => { setCurrentPayment({ method: 'transfer', date: riyadhDateString() }); setShowPaymentModal(true); }} className={`${voucherBtnNavyClass} disabled:opacity-40`}><Plus size={15} /> تسجيل دفعة جديدة</button>
+          <button title={canApprovePurchases ? 'تسجيل دفعة جديدة' : 'تسجيل الدفعات يتطلب صلاحية اعتماد الصرف'} disabled={!canApprovePurchases} onClick={() => { setCurrentPayment({ method: 'transfer', date: riyadhDateString() }); setShowPaymentModal(true); }} className={`${voucherBtnNavyClass} disabled:opacity-40`}><Plus size={15} /> تسجيل دفعة جديدة</button>
         </div>
         <VoucherStats items={[
           { label: 'مدفوعات هذا الشهر', value: money(payments.filter(pay => (pay.date || '').startsWith(monthPrefix)).reduce((sum, pay) => sum + (pay.amount || 0), 0)), tone: 'teal' },

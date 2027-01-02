@@ -26,6 +26,7 @@ import {
     HR_DEFAULT_RULES,
 } from '../lib/governance.mjs';
 import { supabase } from '../lib/supabase';
+import { findLinkedContract, linkedContractClaims } from '../lib/contracts.mjs';
 import { useApprovalGate } from '../lib/useApprovalGate.ts';
 
 const ROLES: Record<EmployeeRole, string> = {
@@ -106,7 +107,7 @@ export const HRModule: React.FC = () => {
     // Accountant sees and enters HR data; approval/payment stay manager-only.
     const canManageHR = currentUser?.role === 'admin' || currentUser?.role === 'manager';
     const canEnterHR = canManageHR || currentUser?.role === 'accountant';
-    const { contracts, claims } = useProject();
+    const { contracts, claims, projects } = useProject();
     const { checkApproval, recordApproval } = useApprovalGate();
     const { bankAccounts: ledgerAccounts } = useManager();
     const {
@@ -117,7 +118,7 @@ export const HRModule: React.FC = () => {
         hrLoans: rawLoans,
         hrAttendance: rawAttendance,
         hrLeaves: rawLeaves,
-        setHrCommissions, setHrAttendance,
+        setHrCommissions, setHrAttendance, syncStatus: hrSyncStatus,
         saveHRRecord, approveHRPayrollBatch, recordHRPayrollPayment, resolveHRLeave, getHRPayrollRules, savePendingHRPayroll, decideHRPayroll
     } = useHR();
     // Soft-deleted HR records stay in the database with an audit trail.
@@ -605,14 +606,25 @@ export const HRModule: React.FC = () => {
                 // Calculate unpaid commissions for this month
                 const empCommissions = commissions
                     .filter(c => c.employeeId === emp.id && c.status === 'approved' && Boolean(c.date || c.approvalDate) && (c.date || c.approvalDate || '').slice(0, 7) <= payrollMonth
-                        && commissionEligible(c, {
-                            contractStatus: contracts.find((row: any) => (row.data?.number || row.id) === c.contractNumber)?.data?.status,
-                            // Paid claims linked to the contract, before VAT.
-                            collectedBeforeVat: roundMoney((claims || [])
-                                .filter((claim: any) => (claim.data?.contractNumber || claim.contractNumber) === c.contractNumber
-                                    && (claim.data?.status || claim.status) === 'paid')
-                                .reduce((sum: number, claim: any) => sum + ((claim.data?.paidAmount ?? claim.paidAmount ?? claim.data?.claimAmount ?? claim.claimAmount) || 0), 0) / 1.15),
-                        }))
+                        && commissionEligible(c, (() => {
+                            // Resolve by contract id first, then normalized
+                            // number (legacy commissions carry only the
+                            // number, sometimes with stray spaces/case).
+                            // Collection evidence = paid claims explicitly
+                            // linked to that same contract, before VAT.
+                            const contractRecord = findLinkedContract(contracts, c as any);
+                            const contractRef = contractRecord
+                                || { id: (c as any).contractId, number: c.contractNumber };
+                            return {
+                                contractStatus: contractRecord?.data?.status
+                                    ?? (contractRecord as any)?.status,
+                                collectedBeforeVat: roundMoney(
+                                    linkedContractClaims(claims || [], contractRef, projects)
+                                        .filter((claim: any) => claim.status === 'paid')
+                                        .reduce((sum: number, claim: any) => sum
+                                            + (Number(claim.paidAmount ?? claim.claimAmount) || 0), 0) / 1.15),
+                            };
+                        })()))
                     .reduce((sum, c) => sum + c.commissionAmount, 0);
 
                 // Apply the policy effective for the selected payroll month.
@@ -1616,8 +1628,11 @@ export const HRModule: React.FC = () => {
                     )}
                 </div>
                 <p className="m-0 font-bold text-slate-600">إدارة شؤون الموظفين والرواتب والسلف والحضور والإجازات والعمولات والعهد.</p>
+                {(hrSyncStatus === 'syncing' || hrSyncStatus === 'idle') && employees.length === 0 && (
+                    <p role="status" className="m-0 rounded border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-900">جارٍ تحميل بيانات الموظفين من السحابة… الأعداد تظهر بعد اكتمال التحميل، ولا تعني صفر موظفين.</p>
+                )}
                 <VoucherStats items={[
-                    { label: 'الموظفون على رأس العمل', value: String(stats.activeCount) },
+                    { label: 'الموظفون على رأس العمل', value: (hrSyncStatus === 'syncing' || hrSyncStatus === 'idle') && employees.length === 0 ? '…' : String(stats.activeCount) },
                     { label: 'إجمالي الرواتب الأساسية الشهرية', value: money(stats.totalSalaries), tone: 'teal' },
                     { label: 'عمولات مدفوعة', value: money(stats.paidCommissions) },
                     { label: 'عمولات قيد الانتظار', value: money(stats.pendingCommissions), tone: 'red' },
@@ -1674,7 +1689,7 @@ export const HRModule: React.FC = () => {
                             <p role="status" className="mb-0 mt-2 font-bold text-slate-500">الموظفون المعروضون: {visibleEmployees.length} من {employees.length}</p>
                         </section>
 
-                        {visibleEmployees.length === 0 && <p role="status" className="m-0 rounded-md border border-slate-300 bg-white p-10 text-center font-bold text-slate-400">لا يوجد موظفون يطابقون البحث أو التصفية.</p>}
+                        {visibleEmployees.length === 0 && <p role="status" className="m-0 rounded-md border border-slate-300 bg-white p-10 text-center font-bold text-slate-400">{(hrSyncStatus === 'syncing' || hrSyncStatus === 'idle') && employees.length === 0 ? 'جارٍ تحميل الموظفين…' : 'لا يوجد موظفون يطابقون البحث أو التصفية.'}</p>}
                         {/* Grid */}
                         <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
                             {pageSlice<any>(visibleEmployees, listPage).map(emp => (
@@ -2080,6 +2095,7 @@ export const HRModule: React.FC = () => {
                                             <Printer size={15} /> طباعة المسير
                                         </button>
                                         {canApprovePayroll && generatedPayrolls.some(record => record.status === 'pending') && <button
+                                            title={generatedPayrolls.some(record => record.status === 'pending' && record.generatedBy === currentUser?.id) ? 'ولّدت هذا المسير؛ يعتمده مدير آخر (فصل الاعتماد)' : paymentDraft ? 'أكمل الدفعة الإضافية المفتوحة أولًا' : 'اعتماد المسير'}
                                             disabled={approvingPayroll || Boolean(paymentDraft) || generatedPayrolls.some(record => record.status === 'pending' && record.generatedBy === currentUser?.id)}
                                             onClick={handleApprovePayroll}
                                             className={voucherBtnPrimaryClass}
@@ -2087,6 +2103,7 @@ export const HRModule: React.FC = () => {
                                             <Save size={15} /> {approvingPayroll ? 'جارٍ الاعتماد…' : 'اعتماد المسير وتسجيل الدفعات'}
                                         </button>}
                                         {canApprovePayroll && generatedPayrolls.some(record => record.status === 'pending') && <button
+                                            title={generatedPayrolls.some(record => record.status === 'pending' && record.generatedBy === currentUser?.id) ? 'ولّدت هذا المسير؛ يعتمده مدير آخر (فصل الاعتماد)' : paymentDraft ? 'أكمل الدفعة الإضافية المفتوحة أولًا' : 'اعتماد المسير'}
                                             disabled={approvingPayroll || Boolean(paymentDraft) || generatedPayrolls.some(record => record.status === 'pending' && record.generatedBy === currentUser?.id)}
                                             onClick={handleApprovePayrollOnly}
                                             className={voucherBtnClass}

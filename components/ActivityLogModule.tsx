@@ -37,19 +37,42 @@ export const ActivityLogModule: React.FC = () => {
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
   const [printView, setPrintView] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
   const debouncedSearch = useDebouncedValue(searchTerm);
   const { page: listPage, setPage: setListPage } = useListPage([debouncedSearch, filterUser, filterModule, fromDate, toDate]);
 
   const loadLogs = () => {
     const localLogs = loggerService.getLogs();
     setLogs(localLogs);
-    void loggerService.getServerLogs().then(serverLogs => {
+    setLoading(true);
+    void loggerService.getServerLogs().then(({ logs: serverLogs, error }) => {
+      setLoading(false);
+      if (error) {
+        // A failed server read is not an empty log: say so and keep the
+        // device cache visible instead of rendering zero counters.
+        setLoadError('تعذر تحميل سجل النشاط من الخادم. المعروض نسخة هذا الجهاز فقط؛ اضغط تحديث للمحاولة مجددًا.');
+        return;
+      }
+      setLoadError('');
       // An empty/filtered server response must not erase recorded
       // activity; merge server history with this device's cache.
       if (serverLogs) setLogs(mergeActivityLogs(serverLogs, localLogs));
     });
   };
   useEffect(loadLogs, []);
+  // Returning to the tab/section re-reads the server log; a session that
+  // was still restoring on first mount must not pin the screen at zero.
+  useEffect(() => {
+    const onFocus = () => { if (!document.hidden) loadLogs(); };
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onFocus);
+    return () => {
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onFocus);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const handleClearLogs = () => {
     if (window.confirm('سيتم مسح نسخة العرض على هذا الجهاز فقط؛ سجل التدقيق الخادمي محفوظ ولا يُمسح. هل تريد المتابعة؟')) {
@@ -196,6 +219,13 @@ export const ActivityLogModule: React.FC = () => {
           )}
         </div>
 
+        {loading && <p role="status" className="m-0 font-bold text-slate-500">جارٍ تحميل سجل النشاط من الخادم…</p>}
+        {loadError && (
+          <p role="alert" className="flex flex-wrap items-center gap-2 rounded-md border border-red-300 bg-red-50 px-3 py-2 font-bold text-red-800">
+            {loadError}
+            <button title="إعادة تحميل السجل" onClick={loadLogs} className={voucherBtnClass}><RefreshCw size={15} /> إعادة المحاولة</button>
+          </p>
+        )}
         <VoucherStats items={stats} />
 
         <section className={voucherSectionClass}>

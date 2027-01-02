@@ -58,14 +58,16 @@ export const ExpenseModule: React.FC<{ initialView?: 'list' | 'editor' | 'report
     const { currentUser } = useAuth();
     const {
         suppliers,
-        supplierPayments
+        supplierPayments,
+        syncStatus: purchaseSync
     } = usePurchase();
     const {
         expenses: rawExpenses,
         projects,
-        saveProjectRecord, deleteProjectRecord
+        saveProjectRecord, deleteProjectRecord,
+        syncStatus: projectSync
     } = useProject();
-    const { hrEmployeePayments } = useHR();
+    const { hrEmployeePayments, syncStatus: hrSync } = useHR();
     const { bankAccounts: ledgerAccounts, accountingPeriods } = useManager();
     const { config: companyConfig } = useData();
 
@@ -134,7 +136,7 @@ export const ExpenseModule: React.FC<{ initialView?: 'list' | 'editor' | 'report
           .map(p => ({
             id: `HR-${p.id}`,
             number: `HRV-${p.id.slice(-6)}`,
-            date: p.date || riyadhDateString(),
+            date: p.date || '', // undated stays undated — never silently today
             categoryId: 'salary',
             categoryName: 'رواتب وأجور',
             paidTo: p.employeeName,
@@ -147,12 +149,9 @@ export const ExpenseModule: React.FC<{ initialView?: 'list' | 'editor' | 'report
 
         setExpenses([...rawExpenses, ...convertedPayments, ...convertedHR]);
 
+        // DataContext config only: resolved logo/stamp. Merging the
+        // legacy cache over it reintroduced expired signed URLs.
         if (companyConfig) setConfig({ ...INITIAL_CONFIG, ...companyConfig });
-        const savedConfig = localStorage.getItem('jilco_quote_data');
-        if (savedConfig) try {
-            const parsed = JSON.parse(savedConfig);
-            if (parsed.config) setConfig(prev => ({ ...prev, ...parsed.config }));
-        } catch (e) { }
     }, [rawExpenses, supplierPayments, suppliers, hrEmployeePayments, companyConfig]);
 
     // Actions
@@ -201,7 +200,8 @@ export const ExpenseModule: React.FC<{ initialView?: 'list' | 'editor' | 'report
             return;
         }
         if (window.confirm('هل أنت متأكد من حذف سند الصرف؟')) {
-            await deleteProjectRecord('jilco_expenses_archive', id);
+            const deleted = await deleteProjectRecord('jilco_expenses_archive', id);
+            if (!deleted) alert('تعذر حذف سند الصرف في السحابة؛ لم يُحذف. تحقق من الاتصال ثم أعد المحاولة.');
         }
     };
 
@@ -308,17 +308,17 @@ export const ExpenseModule: React.FC<{ initialView?: 'list' | 'editor' | 'report
     };
 
     // --- Filtered Data for Report ---
-    const filteredExpenses = useMemo(() => {
-        return expenses.filter(e => {
-            const matchesSearch = (e.number || '').includes(debouncedSearch) ||
-                (e.paidTo || '').includes(debouncedSearch) ||
-                (e.description || '').includes(debouncedSearch);
-            const matchesDate = (e.date || '') >= startDate && (e.date || '') <= endDate;
-            const matchesCategory = categoryFilter === 'all' || e.categoryId === categoryFilter;
-            const matchesMethod = methodFilter === 'all' || e.paymentMethod === methodFilter;
-            return matchesSearch && matchesDate && matchesCategory && matchesMethod;
-        });
-    }, [expenses, debouncedSearch, startDate, endDate, categoryFilter, methodFilter]);
+    const matchesNonDateFilters = (e: Expense) => {
+        const matchesSearch = (e.number || '').includes(debouncedSearch) ||
+            (e.paidTo || '').includes(debouncedSearch) ||
+            (e.description || '').includes(debouncedSearch);
+        const matchesCategory = categoryFilter === 'all' || e.categoryId === categoryFilter;
+        const matchesMethod = methodFilter === 'all' || e.paymentMethod === methodFilter;
+        return matchesSearch && matchesCategory && matchesMethod;
+    };
+    const filteredExpenses = useMemo(() => expenses.filter(e =>
+        matchesNonDateFilters(e) && (e.date || '') >= startDate && (e.date || '') <= endDate
+    ), [expenses, debouncedSearch, startDate, endDate, categoryFilter, methodFilter]);
 
     const stats = useMemo(() => {
         const total = filteredExpenses.reduce((sum, e) => sum + e.amount, 0);
@@ -371,7 +371,7 @@ export const ExpenseModule: React.FC<{ initialView?: 'list' | 'editor' | 'report
                             {filteredExpenses.map((exp, idx) => (
                                 <tr key={exp.id}>
                                     <td dir="ltr" className={`${voucherTdClass} text-right tabular-nums`}>{idx + 1}</td>
-                                    <td dir="ltr" className={`${voucherTdClass} text-right tabular-nums`}>{exp.date}</td>
+                                    <td dir="ltr" className={`${voucherTdClass} text-right tabular-nums`}>{exp.date || 'بلا تاريخ'}</td>
                                     <td dir="ltr" className={`${voucherTdClass} text-right font-black tabular-nums`}>{exp.number}</td>
                                     <td className={voucherTdClass}><b>{exp.paidTo}</b>{exp.description ? <span className="block text-xs font-bold text-slate-500">{exp.description}</span> : null}</td>
                                     <td className={voucherTdClass}>{exp.projectName || '—'}</td>
@@ -422,7 +422,14 @@ export const ExpenseModule: React.FC<{ initialView?: 'list' | 'editor' | 'report
     if (viewMode === 'list') {
         const monthPrefix = riyadhDateString().slice(0, 7);
         const monthTotal = expenses.filter(e => (e.date || '').startsWith(monthPrefix)).reduce((sum, e) => sum + e.amount, 0);
-        const outsidePeriod = expenses.filter(e => (e.date || '') < startDate || (e.date || '') > endDate).length;
+        // Outside-period count respects the search/category/method filters
+        // and separates manual vouchers from generated ones; undated
+        // generated payments are named, not dated today.
+        const outsideMatches = expenses.filter(e => matchesNonDateFilters(e) && e.date && (e.date < startDate || e.date > endDate));
+        const outsideManual = outsideMatches.filter(e => !/^(SP|HR|SUB)-/.test(e.id)).length;
+        const outsideGenerated = outsideMatches.length - outsideManual;
+        const undatedCount = expenses.filter(e => matchesNonDateFilters(e) && !e.date).length;
+        const outsidePeriod = outsideMatches.length;
         const money = (value: number) => `${value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ر.س`;
         return (
             <VoucherPage title="السندات" searchTerm={searchTerm} onSearch={setSearchTerm} userName={currentUser?.name || currentUser?.username} activeKind="payment" onSwitchKind={onSwitchVoucher}>
@@ -447,11 +454,22 @@ export const ExpenseModule: React.FC<{ initialView?: 'list' | 'editor' | 'report
                         <div><label className={voucherLabelClass}>إلى تاريخ</label><input title="إلى تاريخ" type="date" value={endDate} onChange={e => setEndDate(e.target.value)} className={voucherInputClass} /></div>
                     </div>
                 </div>
-                {outsidePeriod > 0 && (
+                {(projectSync === 'syncing' || purchaseSync === 'syncing' || hrSync === 'syncing') && (
+                    <p role="status" className="rounded-md border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-600">
+                        جارٍ تحميل السندات من الخادم… الأعداد المعروضة الآن جزئية حتى اكتمال المزامنة.
+                    </p>
+                )}
+                {(projectSync === 'error' || purchaseSync === 'error' || hrSync === 'error') && (
+                    <p role="alert" className="rounded-md border border-red-300 bg-red-50 px-3 py-2 text-xs font-bold text-red-800">
+                        تعذر تحميل بعض السندات من الخادم؛ الأعداد قد تكون ناقصة. حدّث الصفحة للمحاولة مجددًا.
+                    </p>
+                )}
+                {(outsidePeriod > 0 || undatedCount > 0) && (
                     <p role="status" className="flex flex-wrap items-center gap-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-900">
-                        المعروض سندات الفترة <b dir="ltr" className="tabular-nums">{startDate} — {endDate}</b> فقط؛
-                        يوجد {outsidePeriod} سند خارج هذه الفترة (بياناتك محفوظة وليست ضائعة).
-                        <button type="button" className={voucherBtnClass} onClick={() => { setStartDate(`${riyadhDateString().slice(0, 4)}-01-01`); setEndDate(`${riyadhDateString().slice(0, 4)}-12-31`); }}>عرض كل السنة</button>
+                        المعروض سندات الفترة <b dir="ltr" className="tabular-nums">{startDate} — {endDate}</b> المطابقة للتصفية الحالية فقط؛
+                        {outsidePeriod > 0 && <>خارجها {outsidePeriod} سند ({outsideManual} يدوي، {outsideGenerated} مولّد تلقائيًا) وبياناتك محفوظة وليست ضائعة.</>}
+                        {undatedCount > 0 && <>ويوجد {undatedCount} دفعة مولّدة <b>بلا تاريخ</b> لا تظهر في أي فترة — صحّح تاريخها من مصدرها (الموارد البشرية).</>}
+                        {outsidePeriod > 0 && <button type="button" className={voucherBtnClass} onClick={() => { setStartDate(`${riyadhDateString().slice(0, 4)}-01-01`); setEndDate(`${riyadhDateString().slice(0, 4)}-12-31`); }}>عرض كل السنة</button>}
                     </p>
                 )}
                 <div className="overflow-hidden rounded-md border border-slate-300 bg-white">
@@ -467,7 +485,7 @@ export const ExpenseModule: React.FC<{ initialView?: 'list' | 'editor' | 'report
                                     <tr key={exp.id} className="hover:bg-[#f4f8f8]">
                                         <td className={`${voucherTdClass} font-black text-slate-800`} dir="ltr">{exp.number}</td>
                                         <td className={voucherTdClass}><VoucherBadge tone="out">صرف</VoucherBadge></td>
-                                        <td className={`${voucherTdClass} tabular-nums text-slate-500`} dir="ltr">{exp.date}</td>
+                                        <td className={`${voucherTdClass} tabular-nums text-slate-500`} dir="ltr">{exp.date || 'بلا تاريخ'}</td>
                                         <td className={`${voucherTdClass} font-black`}>{exp.paidTo}</td>
                                         <td className={`${voucherTdClass} max-w-[220px] truncate`} title={exp.description}>{exp.description || '—'}{exp.categoryName ? <span className="mr-1"><VoucherBadge tone="neutral">{exp.categoryName}</VoucherBadge></span> : null}</td>
                                         <td className={voucherTdClass}>{paymentMethodLabels[exp.paymentMethod] || exp.paymentMethod}</td>

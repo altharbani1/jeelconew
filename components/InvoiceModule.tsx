@@ -267,15 +267,8 @@ export const InvoiceModule: React.FC = () => {
     if (saved) setHasDraft(true);
   }, [draftInvoice, viewMode, draftKey]);
 
-  useEffect(() => {
-    const savedConfig = localStorage.getItem('jilco_quote_data');
-    if (savedConfig) {
-      try {
-        const parsed = JSON.parse(savedConfig);
-        if (parsed.config) setConfig(prev => ({ ...prev, ...parsed.config }));
-      } catch { /* keep defaults */ }
-    }
-  }, []);
+  // DataContext config is authoritative (resolved logo/stamp); the
+  // legacy cache can hold expired signed URLs and must not override it.
 
   const handleCreateNew = async (source?: InvoiceData) => {
     if (hasDraft && !window.confirm(copy('توجد مسودة فاتورة محفوظة. هل تريد استبدالها بفاتورة جديدة؟', 'Replace the saved draft with a new invoice?'))) return;

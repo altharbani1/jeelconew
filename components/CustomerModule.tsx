@@ -10,6 +10,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { useSales } from '../contexts/SalesContext.tsx';
 import { useMaintenance } from '../contexts/MaintenanceContext';
 import { useProject } from '../contexts/ProjectContext';
+import { useData } from '../contexts/DataContext.tsx';
 import { getSalesInvoiceTotal } from '../lib/financialCalculations';
 import { belongsToCustomer } from '../lib/customerMatching.mjs';
 import { adjustedInvoiceAmounts, derivedInvoiceStatus } from '../lib/taxNotes.mjs';
@@ -152,6 +153,7 @@ function withDefaults(customer: Customer): Customer {
 }
 
 export const CustomerModule: React.FC<{ statementOnly?: boolean }> = ({ statementOnly = false }) => {
+  const { config: globalConfig } = useData();
   const { customers: rawCustomers, quotes, invoices: allInvoices, receipts: allReceipts, taxNotes: allTaxNotes, saveSalesRecord, deleteSalesRecord } = useSales();
   const { contracts: maintenanceContracts, tickets, assets } = useMaintenance();
   const { contracts: projectContracts, claims, warranties, projects } = useProject();
@@ -204,13 +206,11 @@ export const CustomerModule: React.FC<{ statementOnly?: boolean }> = ({ statemen
   const [statementTo, setStatementTo] = useState('');
   const customerSaving = useRef(false);
 
+  // Resolved cloud config only; the legacy cache may hold expired
+  // signed logo/stamp URLs.
   useEffect(() => {
-    const savedGlobal = localStorage.getItem('jilco_quote_data');
-    if (savedGlobal) try {
-      const parsed = JSON.parse(savedGlobal);
-      if (parsed.config) setConfig(parsed.config);
-    } catch { /* keep defaults */ }
-  }, []);
+    if (globalConfig) setConfig(globalConfig);
+  }, [globalConfig]);
 
   const persistCustomer = async (customer: Customer, previous: Customer | null) => {
     if (customerSaving.current) return false;

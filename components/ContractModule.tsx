@@ -348,7 +348,7 @@ const ContractPrintDocument: React.FC<{
 
 export const ContractModule: React.FC = () => {
   const { config: globalConfig, specsDb: globalSpecsDb } = useData();
-  const { contracts, claims, saveProjectRecord, deleteProjectRecord } = useProject();
+  const { contracts, claims, projects, saveProjectRecord, deleteProjectRecord } = useProject();
   const { customers, quotes: savedQuotes } = useSales();
   const { checkApproval, recordApproval } = useApprovalGate();
   const { hasPermission } = useAuth();
@@ -398,7 +398,7 @@ export const ContractModule: React.FC = () => {
       specs: { ...EMPTY_SPECS, ...(record.specs || {}) } as TechnicalSpecs,
     })), [contracts]);
 
-  const totalsFor = (data: ContractData) => contractClaimTotals(claims, { ...data, id: data.id });
+  const totalsFor = (data: ContractData) => contractClaimTotals(claims, { ...data, id: data.id }, projects);
   const stats = useMemo(() => {
     const live = records.filter(r => r.data.status === 'approved' || r.data.status === 'active');
     return {
@@ -410,7 +410,7 @@ export const ContractModule: React.FC = () => {
       remaining: live.reduce((sum, r) => sum + totalsFor(r.data).remainingAmount, 0),
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [records, claims]);
+  }, [records, claims, projects]);
 
   const elevatorTypes = useMemo(() => Array.from(new Set(
     records.map(r => r.specs.elevatorType).filter(Boolean))), [records]);
@@ -460,6 +460,13 @@ export const ContractModule: React.FC = () => {
   const persist = async (data: ContractData, nextSpecs: TechnicalSpecs): Promise<ContractData | null> => {
     let id = recordId || data.id || crypto.randomUUID();
     let candidate = { ...data, id };
+    // Server reservation first; local sequence only when the RPC is absent.
+    if (!recordId && !candidate.number) {
+      const { cloudService } = await import('../services/cloudService');
+      const reserved = await cloudService.reserveDocumentNumber(
+        'contract', new Date().getFullYear(), id).catch(() => null);
+      if (reserved) candidate = { ...candidate, number: reserved };
+    }
     for (let attempt = 0; attempt < 5; attempt++) {
       if (!candidate.number) candidate = { ...candidate, number: nextContractNumber(records) };
       if (attempt > 0) {
@@ -739,7 +746,7 @@ export const ContractModule: React.FC = () => {
   };
 
   const shell = (children: React.ReactNode) => (
-    <div className="flex-1 overflow-auto bg-[#eef1f4] text-[13px] text-brand-ink" style={voucherFontStyle}>
+    <div className="min-h-0 min-w-0 flex-1 overflow-auto bg-[#eef1f4] text-[13px] text-brand-ink" style={voucherFontStyle}>
       <header className="no-print sticky top-0 z-20 flex items-center gap-3 border-b border-slate-300 bg-white px-4 py-2.5 sm:px-6">
         <h1 className="whitespace-nowrap text-lg font-black text-brand-navy">عقود التوريد والتركيب</h1>
         <div className="relative ms-auto w-full max-w-md">
@@ -1335,6 +1342,22 @@ export const ContractModule: React.FC = () => {
               {!totals.claims.length && (
                 <tr><td colSpan={5} className="p-6 text-center font-bold text-slate-400">لا مطالبات مرتبطة بهذا العقد بعد.</td></tr>
               )}
+              {(() => {
+                const unlinked = (claims || []).filter((claim: any) => {
+                  const row = claim?.data || claim;
+                  return row && row.status !== 'cancelled'
+                    && !row.contractId && !row.contractNumber && !row.projectId;
+                });
+                if (!unlinked.length) return null;
+                const total = unlinked.reduce((sum: number, claim: any) =>
+                  sum + (Number((claim?.data || claim)?.claimAmount) || 0), 0);
+                return (
+                  <tr><td colSpan={5} className="bg-amber-50 p-3 text-center text-xs font-bold text-amber-900">
+                    يوجد {unlinked.length} مطالبة غير مربوطة بأي عقد ({money(total)}).
+                    لا تُربط تلقائيًا؛ اربط كل مطالبة بعقدها من قسم «المطالبات المالية» حتى تظهر هنا.
+                  </td></tr>
+                );
+              })()}
             </tbody>
           </table>
         </div>

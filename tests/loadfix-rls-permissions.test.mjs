@@ -129,7 +129,11 @@ const seed = (collection, id, data) => db.query(
 await seed('jilco_expenses_archive', 'EXP-1', { amount: 500, date: '2027-01-05' });
 await seed('jilco_projects', 'PRJ-1', { number: 'PRJ-2027-001', name: 'Project', status: 'in_progress' });
 await seed('jilco_claims_archive', 'CLM-1', { number: 'CLM-1', claimAmount: 100, status: 'pending' });
-await seed('jilco_purchase_invoices', 'PINV-1', { amount: 700 });
+await seed('jilco_suppliers', 'SUP-1', { name: 'Supplier' });
+await seed('jilco_purchase_invoices', 'PINV-1', {
+  supplierId: 'SUP-1', status: 'approved',
+  items: [{ quantity: 1, unitPrice: 700, total: 700 }],
+});
 await seed('jilco_hr_employees', 'EMP-1', { name: 'Employee', salary: 5000, status: 'active' });
 await seed('jilco_bank_accounts', 'BANK-1', { name: 'Main', type: 'bank', status: 'active', openingBalance: 1000 });
 await db.query(`insert into public.jilco_realtime_data(collection,record_id,company_id,data)

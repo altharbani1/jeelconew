@@ -9,6 +9,7 @@ interface DataContextType {
     setConfig: React.Dispatch<React.SetStateAction<any>>;
     saveSpecsDb: (data: any) => Promise<boolean>;
     saveConfig: (data: any) => Promise<boolean>;
+    reloadConfig: () => Promise<void>;
     saveRecord: (collection: string, id: string, data: any) => Promise<boolean>;
     deleteRecordLocallyAndCloud: (collection: string, id: string) => Promise<boolean>;
     migrateAllLocalData: () => Promise<boolean>;
@@ -34,26 +35,40 @@ export const DataProvider: React.FC<{ children: ReactNode; specsEnabled?: boolea
     const [specsError, setSpecsError] = useState('');
     const [specsDb, setSpecsDb] = useState<any>({});
 
+    // Reload whenever the signed-in identity appears/changes: the first
+    // mount can race session restore, and a config read that failed then
+    // must not leave the whole session on a stale local cache (expired
+    // signed logo/stamp URLs rendered as blank previews and prints).
     useEffect(() => {
-        // Config only — module data is handled by specialized contexts (SalesContext, ProjectContext, etc.)
-        loadConfig();
-
-    }, []);
+        if (!identity) return;
+        void loadConfig();
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [identity]);
 
     const loadConfig = async () => {
-        // 1. Local first (fast)
+        const capturedIdentity = identityRef.current;
+        // 1. Local first (fast), but resolve logo/stamp before showing:
+        // the cache may hold an expired signed URL or a durable
+        // `storage:` reference, neither of which an <img> can load.
         const localConfig = localStorage.getItem('jilco_quote_data');
         if (localConfig) {
-            try { setConfig(JSON.parse(localConfig).config); } catch (e) { }
+            try {
+                const cachedConfig = JSON.parse(localConfig).config;
+                if (cachedConfig) {
+                    const resolved = await cloudService.resolveConfigImages(cachedConfig)
+                        .catch(() => cachedConfig);
+                    if (identityRef.current === capturedIdentity) setConfig(resolved);
+                }
+            } catch (e) { }
         }
-        // 2. Sync from cloud
+        // 2. Sync from cloud (authoritative)
         try {
             const cloudConfig = await cloudService.loadCompanyConfig();
+            if (!cloudConfig || identityRef.current !== capturedIdentity) return;
             // A cloud read that started before the user edited the profile must
             // not replace that newer local draft when it finally resolves.
-            if (cloudConfig && localStorage.getItem('jilco_quote_data') === localConfig) {
+            if (localStorage.getItem('jilco_quote_data') === localConfig) {
                 setConfig(cloudConfig);
-                // Legacy document modules read this cache when they open.
                 const cached = JSON.parse(localConfig || '{}');
                 localStorage.setItem('jilco_quote_data', JSON.stringify({ ...cached, config: cloudConfig }));
             }
@@ -225,7 +240,7 @@ export const DataProvider: React.FC<{ children: ReactNode; specsEnabled?: boolea
             config, setConfig,
             specsDb, specsError, reloadSpecsDb: loadSpecsDb,
             saveRecord, deleteRecordLocallyAndCloud,
-            saveConfig, saveSpecsDb,
+            saveConfig, reloadConfig: loadConfig, saveSpecsDb,
             migrateAllLocalData, syncStatus
         }}>
             {children}
