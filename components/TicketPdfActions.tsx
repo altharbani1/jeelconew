@@ -21,7 +21,7 @@ export function TicketPdfActions({ source, number, phone, message }: { message: 
             objectUrl = URL.createObjectURL(pdf);
             setUrl(objectUrl);
             setFile(pdf);
-            try { setNative(Boolean(navigator.share && navigator.canShare?.({ files: [pdf] }))); }
+            try { setNative(Boolean(navigator.canShare?.({ files: [pdf] }))); }
             catch { setNative(false); }
         }).catch(() => { if (active) setFailed(true); });
         return () => { active = false; if (objectUrl) URL.revokeObjectURL(objectUrl); };

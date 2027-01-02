@@ -20,7 +20,7 @@ export async function listCloudUsers(): Promise<User[]> {
 }
 
 export async function resetTechnicianPassword(id: string, password: string) {
-  if (password.trim().length < 8) throw new Error('كلمة المرور يجب أن تكون 8 أحرف على الأقل');
+  if (password.trim().length < 12 || !/[A-Za-z]/.test(password) || !/\d/.test(password)) throw new Error('كلمة المرور يجب أن تكون 12 حرفًا على الأقل مع أحرف وأرقام');
   const { data, error } = await supabase.functions.invoke('user-admin', { body: { action: 'password', id, password } });
   if (error || !data?.ok) throw new Error('تعذّر تغيير كلمة مرور الفني. تحقق من الصلاحيات ومتطلبات كلمة المرور.');
 }

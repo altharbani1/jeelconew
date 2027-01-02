@@ -1,55 +1,27 @@
-
-import { GoogleGenAI } from "@google/genai";
+import { supabase } from './supabaseClient';
 
 /**
- * خدمة توليد المواصفات الفنية باستخدام الذكاء الاصطناعي
- * يتم سحب مفتاح API حصرياً من متغير البيئة process.env.API_KEY
+ * خدمة توليد المواصفات الفنية عبر بوابة خادمية (B-06).
+ * مفتاح Gemini لا يصل إلى المتصفح أبدًا؛ الدالة الخادمية تتحقق من
+ * جلسة المستخدم وصلاحيته وحد المعدل وتسجل الاستخدام.
  */
 export const generateTechnicalDescription = async (shortPrompt: string): Promise<string> => {
   try {
-    const apiKey = process.env.API_KEY;
-
-    if (!apiKey) {
-      return "⚠️ خطأ: مفتاح الـ API غير معرف. يرجى التأكد من إضافته في إعدادات Vercel باسم API_KEY.";
-    }
-
-    // إنشاء مثيل جديد للذكاء الاصطناعي عند كل طلب لضمان تحديث المفتاح
-    const ai = new GoogleGenAI({ apiKey });
-    
-    // استخدام موديل Gemini 3 Flash للأداء الفائق والسرعة في المهام النصية
-    const model = 'gemini-3-flash-preview';
-    
-    const prompt = `
-      السياق: أنت مهندس فني خبير في شركة "جيلكو للمصاعد" (Jilco Elevators).
-      المهمة: اكتب وصفاً فنياً مفصلاً واحترافياً باللغة العربية للبند التالي في عرض السعر: "${shortPrompt}".
-      
-      المتطلبات:
-      - استخدم لغة هندسية دقيقة.
-      - اجعل الوصف على شكل نقاط (Bulleted List).
-      - ركز على معايير الجودة والسلامة (مثل المواصفات الأوروبية EN81).
-      - لا تضف أي مقدمات مثل "بناءً على طلبك" أو "إليك الوصف"، ابدأ بالنقاط مباشرة.
-      
-      مثال للنتيجة المتوقعة:
-      - ماكينة سحب إيطالية الصنع جيرليس عالية الكفاءة.
-      - نظام توفير الطاقة المتطور مع هدوء تام أثناء التشغيل.
-      - مطابقة لأعلى معايير السلامة والأمان العالمية.
-    `;
-
-    const response = await ai.models.generateContent({
-      model: model,
-      contents: prompt,
+    const { data: sessionData } = await supabase.auth.getSession();
+    const token = sessionData.session?.access_token;
+    if (!token) return '⚠️ سجل الدخول أولًا ثم أعد المحاولة.';
+    const res = await fetch('/.netlify/functions/gemini-spec', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ prompt: shortPrompt }),
     });
-
-    // الوصول المباشر لخاصية text حسب التحديث الأخير لـ SDK
-    return response.text ?? "تعذر توليد الوصف، حاول صياغة الطلب بشكل آخر.";
-
-  } catch (error: any) {
-    console.error("Gemini AI Error:", error);
-    
-    if (error.message?.includes("API_KEY_INVALID")) {
-      return "❌ خطأ: مفتاح الـ API المستخدم غير صالح.";
+    const data = await res.json().catch(() => null);
+    if (!res.ok || !data?.ok) {
+      return `⚠️ ${data?.error || 'حدث خطأ أثناء الاتصال بمحرك الذكاء الاصطناعي. يرجى المحاولة لاحقاً.'}`;
     }
-    
-    return "⚠️ حدث خطأ أثناء الاتصال بمحرك الذكاء الاصطناعي. يرجى المحاولة لاحقاً.";
+    return data.text || 'تعذر توليد الوصف، حاول صياغة الطلب بشكل آخر.';
+  } catch (error) {
+    console.error('Gemini gateway error:', error);
+    return '⚠️ حدث خطأ أثناء الاتصال بمحرك الذكاء الاصطناعي. يرجى المحاولة لاحقاً.';
   }
 };

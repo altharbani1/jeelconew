@@ -1,4 +1,5 @@
 import React from 'react';
+import { reportError } from '../lib/errorReporting.ts';
 
 interface Props {
   children: React.ReactNode;
@@ -14,10 +15,6 @@ interface State { error: Error | null }
  * with an unexpected shape must never white-screen the whole system.
  */
 export class ErrorBoundary extends React.Component<Props, State> {
-  // Declared explicitly: this repo has no @types/react, so the base class
-  // is untyped and tsc cannot see props/setState otherwise.
-  declare props: Props;
-  declare setState: (partial: Partial<State>) => void;
   state: State = { error: null };
 
   static getDerivedStateFromError(error: Error): State {
@@ -25,7 +22,7 @@ export class ErrorBoundary extends React.Component<Props, State> {
   }
 
   componentDidCatch(error: Error, info: React.ErrorInfo) {
-    console.error('Screen error contained by ErrorBoundary:', error, info.componentStack);
+    reportError(`ErrorBoundary:${this.props.label || this.props.resetKey || 'section'}`, error);
   }
 
   componentDidUpdate(previous: Props) {
@@ -48,7 +45,7 @@ export class ErrorBoundary extends React.Component<Props, State> {
         <button
           type="button"
           onClick={() => this.setState({ error: null })}
-          className="mt-4 inline-flex min-h-10 items-center justify-center rounded bg-[#1b2b5b] px-4 py-2 text-sm font-extrabold text-white"
+          className="mt-4 inline-flex min-h-10 items-center justify-center rounded bg-brand-navy px-4 py-2 text-sm font-extrabold text-white"
         >
           إعادة عرض القسم
         </button>

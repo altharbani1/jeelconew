@@ -1,9 +1,60 @@
 [build]
-  command = "npm run build"
+  # Gate: build-env check + typecheck + every test + build + bundle budget (C-01/B-08).
+  command = "node scripts/check-build-env.mjs && npm run verify"
   publish = "dist"
 
 [build.environment]
+  NODE_VERSION = "22"
+  # Publishable (public, RLS-guarded) key only. Move to Netlify env vars and
+  # remove from here as an operational step; never put a secret key in this file.
   VITE_SUPABASE_PUBLISHABLE_KEY = "sb_publishable_mQyQAuYLYFal7k-cObdDFQ_8UtXo3b-"
 
 [functions]
   directory = "netlify/functions"
+
+# B-17: web security headers for the finance app.
+[[headers]]
+  for = "/*"
+  [headers.values]
+    Content-Security-Policy = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.supabase.co; font-src 'self' data:; connect-src 'self' https://*.supabase.co wss://*.supabase.co; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'"
+    Strict-Transport-Security = "max-age=31536000; includeSubDomains"
+    X-Frame-Options = "DENY"
+    X-Content-Type-Options = "nosniff"
+    Referrer-Policy = "no-referrer"
+    Permissions-Policy = "camera=(), microphone=(), geolocation=(), payment=()"
+    Cross-Origin-Opener-Policy = "same-origin"
+
+# Cache policy (C-05/C-15): hashed assets are immutable; HTML and the
+# service worker must revalidate so a deploy is picked up immediately.
+[[headers]]
+  for = "/assets/*"
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"
+    X-Content-Type-Options = "nosniff"
+
+[[headers]]
+  for = "/index.html"
+  [headers.values]
+    Cache-Control = "no-cache"
+    X-Content-Type-Options = "nosniff"
+
+[[headers]]
+  for = "/portal/*"
+  [headers.values]
+    Cache-Control = "no-cache"
+    X-Content-Type-Options = "nosniff"
+
+[[headers]]
+  for = "/portal/*.woff2"
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"
+
+[[headers]]
+  for = "/sw.js"
+  [headers.values]
+    Cache-Control = "no-cache"
+
+[[headers]]
+  for = "/manifest.webmanifest"
+  [headers.values]
+    Cache-Control = "no-cache"

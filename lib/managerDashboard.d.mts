@@ -23,3 +23,5 @@ export function endOfServiceAccrual(employee?: any, today?: string): any;
 export function endOfServiceSummary(employees?: any[], today?: string): any;
 export function latePhases(phases?: any[], projects?: any[], today?: string): any[];
 export function monthlyCashSeries(input?: any, today?: string, months?: number): any[];
+export function documentFingerprint(record: any): string;
+export function riyadhToday(now?: Date): string;

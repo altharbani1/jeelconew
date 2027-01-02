@@ -13,15 +13,3 @@ export const browserSession = createBrowserSession(supabaseUrl);
 export const supabase = createClient(supabaseUrl, supabaseKey, {
   auth: { storageKey: browserSession.authKey, storage: browserSession.storage },
 });
-
-// دالة لاختبار الاتصال بقاعدة البيانات
-export async function testConnection() {
-	const { data, error } = await supabase.from('app_users').select('*').limit(1);
-	if (error) {
-		console.error('Supabase connection error:', error.message);
-		return false;
-	} else {
-		console.log('Supabase connection success:', data);
-		return true;
-	}
-}

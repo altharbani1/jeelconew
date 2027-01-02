@@ -1,1 +1,1 @@
-export { supabase, testConnection } from '../services/supabaseClient';
+export { supabase } from '../services/supabaseClient';
