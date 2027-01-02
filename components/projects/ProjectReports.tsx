@@ -34,12 +34,12 @@ export function ProjectPrintDocument({ project, phases, finance, config, kind, t
   ];
   return (
     <div id="printable-area" lang="ar" dir="rtl" style={voucherFontStyle}
-      className="print-document jf-print-doc jf-project-document relative mx-auto w-full max-w-[860px] rounded-md border border-slate-400 bg-white p-3.5 text-[#14202e] print:max-w-none print:border-0 print:p-0">
-      <header className="flex flex-wrap items-center justify-between gap-4 rounded border-b-[3px] border-[#087474] bg-[#1b2b5b] px-3.5 py-2.5 text-white print:py-1.5">
+      className="print-document jf-print-doc jf-project-document relative mx-auto w-full max-w-[860px] rounded-md border border-slate-400 bg-white p-3.5 text-brand-ink print:max-w-none print:border-0 print:p-0">
+      <header className="flex flex-wrap items-center justify-between gap-4 rounded border-b-[3px] border-brand-teal bg-brand-navy px-3.5 py-2.5 text-white print:py-1.5">
         <div className="flex items-center gap-3">
           {config?.logo
             ? <img src={config.logo} alt="" className="h-11 w-11 rounded bg-white object-contain p-1" />
-            : <span className="grid h-11 w-11 place-items-center rounded bg-white text-lg font-black italic text-[#1b2b5b]">J</span>}
+            : <span className="grid h-11 w-11 place-items-center rounded bg-white text-lg font-black italic text-brand-navy">J</span>}
           <div>
             <p className="text-base font-black">{config?.headerTitle || 'جيلكو للمصاعد'}</p>
             <p className="text-[11px] font-bold text-teal-100">جيلكو المالية | JEELCO Finance</p>
@@ -51,7 +51,7 @@ export function ProjectPrintDocument({ project, phases, finance, config, kind, t
           <p>تاريخ التقرير {fmtDate(today)}</p>
         </div>
       </header>
-      <h2 className="my-3 text-center text-[22px] font-black text-[#1b2b5b]">{title}</h2>
+      <h2 className="my-3 text-center text-[22px] font-black text-brand-navy">{title}</h2>
       <dl className="overflow-hidden rounded border border-slate-300">
         {info.map(([label, value]) => (
           <div key={label} className="grid grid-cols-[118px_1fr] border-b border-slate-200 last:border-b-0 sm:grid-cols-[170px_1fr]">
@@ -63,7 +63,7 @@ export function ProjectPrintDocument({ project, phases, finance, config, kind, t
 
       {kind === 'statement' ? (
         <>
-          <h3 className="mb-2 mt-4 border-b-2 border-[#087474] pb-1.5 text-sm font-black text-[#1b2b5b]">الإيراد والتحصيل</h3>
+          <h3 className="mb-2 mt-4 border-b-2 border-brand-teal pb-1.5 text-sm font-black text-brand-navy">الإيراد والتحصيل</h3>
           <table className="w-full border-collapse text-[13px]">
             <tbody>
               {[
@@ -82,7 +82,7 @@ export function ProjectPrintDocument({ project, phases, finance, config, kind, t
               ))}
             </tbody>
           </table>
-          <h3 className="mb-2 mt-4 border-b-2 border-[#087474] pb-1.5 text-sm font-black text-[#1b2b5b]">التكاليف حسب البند ومصدرها</h3>
+          <h3 className="mb-2 mt-4 border-b-2 border-brand-teal pb-1.5 text-sm font-black text-brand-navy">التكاليف حسب البند ومصدرها</h3>
           <table className="w-full table-fixed border-collapse text-[12px] [&_td]:px-1.5 [&_th]:px-1.5">
             <colgroup><col className="w-[24%]" /><col className="w-[19%]" /><col className="w-[19%]" /><col className="w-[19%]" /><col className="w-[19%]" /></colgroup>
             <thead><tr>
@@ -111,7 +111,7 @@ export function ProjectPrintDocument({ project, phases, finance, config, kind, t
               <td className={`${voucherTdClass} tabular-nums`} dir="ltr">{finance.budgetTotal ? fmtMoney(finance.budgetVariance) : '—'}</td>
             </tr></tfoot>
           </table>
-          <h3 className="mb-2 mt-4 border-b-2 border-[#087474] pb-1.5 text-sm font-black text-[#1b2b5b]">سجل المستندات المرتبطة</h3>
+          <h3 className="mb-2 mt-4 border-b-2 border-brand-teal pb-1.5 text-sm font-black text-brand-navy">سجل المستندات المرتبطة</h3>
           <table className="w-full table-fixed border-collapse text-[12px] [&_td]:px-1.5 [&_th]:px-1.5">
             <colgroup><col className="w-[13%]" /><col className="w-[13%]" /><col className="w-[13%]" /><col className="w-[33%]" /><col className="w-[14%]" /><col className="w-[14%]" /></colgroup>
             <thead><tr>
@@ -143,7 +143,7 @@ export function ProjectPrintDocument({ project, phases, finance, config, kind, t
         </>
       ) : (
         <>
-          <h3 className="mb-2 mt-4 border-b-2 border-[#087474] pb-1.5 text-sm font-black text-[#1b2b5b]">مراحل الإنجاز</h3>
+          <h3 className="mb-2 mt-4 border-b-2 border-brand-teal pb-1.5 text-sm font-black text-brand-navy">مراحل الإنجاز</h3>
           <table className="w-full table-fixed border-collapse text-[12px] [&_td]:px-1.5 [&_th]:px-1.5">
             <colgroup><col className="w-[6%]" /><col className="w-[30%]" /><col className="w-[19%]" /><col className="w-[19%]" /><col className="w-[12%]" /><col className="w-[14%]" /></colgroup>
             <thead><tr>
@@ -167,7 +167,7 @@ export function ProjectPrintDocument({ project, phases, finance, config, kind, t
               {!phases.length && <tr><td colSpan={6} className="p-6 text-center font-bold text-slate-400">لا مراحل مسجلة.</td></tr>}
             </tbody>
           </table>
-          <p className="jf-keep mt-4 text-center text-sm font-black text-[#1b2b5b]">نلتزم بتقديم أعلى معايير الجودة والسلامة. شكرًا لتعاملكم مع جيلكو للمصاعد.</p>
+          <p className="jf-keep mt-4 text-center text-sm font-black text-brand-navy">نلتزم بتقديم أعلى معايير الجودة والسلامة. شكرًا لتعاملكم مع جيلكو للمصاعد.</p>
         </>
       )}
       <footer className="mt-4 border-t border-slate-300 pt-2 text-center text-[11px] font-bold text-slate-500">

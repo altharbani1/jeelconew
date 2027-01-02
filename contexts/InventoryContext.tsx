@@ -1,6 +1,8 @@
 import { useSupabaseAuth } from './SupabaseAuthContext';
 import React, { createContext, useContext, useState, ReactNode } from 'react';
 import { useCloudSync } from '../lib/useCloudSync';
+import { gateModules } from '../lib/permissionGate';
+import { cacheScope } from '../lib/cachePolicy.mjs';
 import { SupplierProduct, InventoryTransaction } from '../types';
 
 interface InventoryContextType {
@@ -15,17 +17,18 @@ interface InventoryContextType {
 
 const InventoryContext = createContext<InventoryContextType | undefined>(undefined);
 
-export const InventoryProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
+export const InventoryProvider: React.FC<{ children: ReactNode; enabled?: boolean }> = ({ children, enabled }) => {
     const [supplierProducts, setSupplierProducts] = useState<SupplierProduct[]>([]);
     const [inventoryTransactions, setInventoryTransactions] = useState<InventoryTransaction[]>([]);
 
     const { user: cloudUser } = useSupabaseAuth();
-    const modules = [
-        { collection: 'jilco_supplier_products', stateSetter: setSupplierProducts as React.Dispatch<React.SetStateAction<any[]>> },
-        { collection: 'jilco_inventory_transactions', stateSetter: setInventoryTransactions as React.Dispatch<React.SetStateAction<any[]>> }
-    ];
+    const permissions = ['view_inventory', 'view_purchases', 'view_maintenance', 'view_reports', 'view_manager_dashboard', 'view_projects'];
+    const modules = gateModules(cloudUser, [
+        { collection: 'jilco_supplier_products', stateSetter: setSupplierProducts as React.Dispatch<React.SetStateAction<any[]>>, permissions },
+        { collection: 'jilco_inventory_transactions', stateSetter: setInventoryTransactions as React.Dispatch<React.SetStateAction<any[]>>, permissions }
+    ]);
 
-    const { syncStatus, saveRecord, deleteRecord } = useCloudSync(modules, cloudUser?.id);
+    const { syncStatus, saveRecord, deleteRecord } = useCloudSync(modules, cacheScope(cloudUser?.company_id, cloudUser?.id), { enabled });
 
     return (
         <InventoryContext.Provider value={{

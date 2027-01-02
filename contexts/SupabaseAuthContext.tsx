@@ -2,6 +2,7 @@ import React, { createContext, useContext, useState, useEffect, useRef, ReactNod
 import { Permission } from '../types';
 import { browserSession, supabase } from '../services/supabaseClient';
 import { SESSION_WARNING } from '../lib/browserSession';
+import { clearLocalCompanyData } from '../lib/localDataCleanup.mjs';
 
 interface SupabaseUser {
   id: string;
@@ -87,6 +88,7 @@ export const SupabaseAuthProvider: React.FC<{ children: ReactNode }> = ({ childr
         setSessionWarning(false);
         setSessionExpired(true);
         browserSession.expire();
+        clearLocalCompanyData(window.localStorage);
         void supabase.auth.signOut({ scope: 'local' });
         return;
       }
@@ -129,7 +131,7 @@ export const SupabaseAuthProvider: React.FC<{ children: ReactNode }> = ({ childr
       if (error) throw error;
       if (!data) throw new Error('تعذر تحميل بيانات المستخدم.');
       if (data.status !== 'active') throw new Error('حسابك موقوف. تواصل مع مدير النظام.');
-      const role = data.role || (await fetchUserRole(id, data.company_id));
+      const role = data.role; // app_users.role is the single source of truth (B-20)
       if (version !== requestVersion.current) return;
       setUser({
         status: data.status,
@@ -152,17 +154,6 @@ export const SupabaseAuthProvider: React.FC<{ children: ReactNode }> = ({ childr
     }
   };
 
-  const fetchUserRole = async (userId: string, companyId: string) => {
-    const { data } = await supabase.from('user_roles').select('role_id, roles(name)').eq('user_id', userId).eq('company_id', companyId).single();
-    if (!data || !data.roles) return null;
-    if (Array.isArray(data.roles)) {
-      return data.roles.length > 0 && data.roles[0] && typeof data.roles[0].name === 'string' ? data.roles[0].name : null;
-    }
-    if (typeof data.roles === 'object' && data.roles !== null && 'name' in data.roles) {
-      return (data.roles as any).name;
-    }
-    return null;
-  };
 
   const signIn = async (email: string, password: string) => {
     setLoadingAuth(true);
@@ -186,6 +177,7 @@ export const SupabaseAuthProvider: React.FC<{ children: ReactNode }> = ({ childr
     try {
       await supabase.auth.signOut({ scope: 'global' });
     } finally {
+      clearLocalCompanyData(window.localStorage);
       setUser(null);
       setError(null);
     }

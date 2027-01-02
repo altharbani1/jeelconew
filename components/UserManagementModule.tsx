@@ -6,6 +6,9 @@ import { useAuth } from '../contexts/AuthContext.tsx';
 import { User, UserRole, ROLE_PERMISSIONS, Permission, ALL_PERMISSIONS } from '../types';
 import { Plus, Edit, Trash2, ShieldCheck, Check, X, Key, Eye, EyeOff, Save, Search, Smartphone } from 'lucide-react';
 import { supabase } from '../services/supabaseClient';
+import { ListPager, pageSlice, useListPage } from './PagedList.tsx';
+import { useDebouncedValue } from '../lib/useDebouncedValue.ts';
+
 import {
     voucherFontStyle, voucherInputClass, voucherLabelClass, voucherSectionClass,
     voucherSectionTitleClass, voucherBtnClass, voucherBtnPrimaryClass,
@@ -39,6 +42,8 @@ export const UserManagementModule: React.FC<{ onTechnicianClose?: (created: bool
     const [technicianEmployee, setTechnicianEmployee] = useState('');
     const [saveError, setSaveError] = useState('');
     const [searchTerm, setSearchTerm] = useState('');
+    const debouncedSearch = useDebouncedValue(searchTerm);
+    const { page: listPage, setPage: setListPage } = useListPage([debouncedSearch]);
     const [roleFilter, setRoleFilter] = useState<UserRole | 'all'>('all');
     const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'inactive'>('all');
     const [showPassword, setShowPassword] = useState(false);
@@ -130,8 +135,8 @@ export const UserManagementModule: React.FC<{ onTechnicianClose?: (created: bool
                 setLoginPhones(prev => ({ ...prev, [editingUser.id as string]: saved.phone || '' }));
             }
         } else {
-            if (password.trim().length < 8) {
-                setSaveError(t('يجب أن تتكون كلمة المرور المؤقتة من 8 أحرف على الأقل', 'Use at least 8 characters', 'کم از کم 8 حروف درج کریں'));
+            if (password.trim().length < 12 || !/[A-Za-z]/.test(password) || !/\d/.test(password)) {
+                setSaveError(t('يجب أن تتكون كلمة المرور المؤقتة من 12 حرفًا على الأقل مع أحرف وأرقام', 'Use at least 12 characters with letters and digits', 'کم از کم 12 حروف مع حروف و اعداد'));
                 return;
             }
             const newUser: User = {
@@ -163,8 +168,8 @@ export const UserManagementModule: React.FC<{ onTechnicianClose?: (created: bool
 
     const handleDelete = (user: User) => {
         if (deleteBlockReason(user)) return;
-        if (window.confirm(`هل أنت متأكد من حذف المستخدم ${user.name}؟`)) {
-            deleteUser(user.id).catch((error: any) => alert(error?.message || 'تعذر حذف المستخدم'));
+        if (window.confirm(`سيتم تعطيل حساب ${user.name} ومنعه من الدخول مع حفظ سجلاته. هل تريد المتابعة؟`)) {
+            deleteUser(user.id).catch((error: any) => alert(error?.message || 'تعذر تعطيل المستخدم'));
         }
     };
 
@@ -182,8 +187,8 @@ export const UserManagementModule: React.FC<{ onTechnicianClose?: (created: bool
     const filteredUsers = useMemo(() => users.filter(user =>
         (roleFilter === 'all' || user.role === roleFilter)
         && (statusFilter === 'all' || user.status === statusFilter)
-        && (!searchTerm || user.name.includes(searchTerm) || user.username.toLowerCase().includes(searchTerm.toLowerCase()))
-    ), [users, roleFilter, statusFilter, searchTerm]);
+        && (!debouncedSearch || user.name.includes(debouncedSearch) || user.username.toLowerCase().includes(debouncedSearch.toLowerCase()))
+    ), [users, roleFilter, statusFilter, debouncedSearch]);
 
     const permissionGroup = (title: string, perms: typeof ALL_PERMISSIONS, tone: 'view' | 'action') => (
         <div>
@@ -192,8 +197,8 @@ export const UserManagementModule: React.FC<{ onTechnicianClose?: (created: bool
                 {perms.map(perm => {
                     const checked = selectedPermissions.includes(perm.id);
                     return (
-                        <label key={perm.id} className={`flex min-h-10 cursor-pointer items-center gap-2 rounded border px-2 py-1.5 transition ${checked ? (tone === 'view' ? 'border-[#087474]/50 bg-[#eef6f6]' : 'border-amber-300 bg-amber-50') : 'border-slate-300 bg-white hover:bg-slate-50'}`}>
-                            <span className={`grid h-4 w-4 shrink-0 place-items-center rounded border ${checked ? (tone === 'view' ? 'border-[#087474] bg-[#087474]' : 'border-amber-600 bg-amber-600') : 'border-slate-300 bg-white'}`}>
+                        <label key={perm.id} className={`flex min-h-10 cursor-pointer items-center gap-2 rounded border px-2 py-1.5 transition ${checked ? (tone === 'view' ? 'border-brand-teal/50 bg-brand-teal-soft' : 'border-amber-300 bg-amber-50') : 'border-slate-300 bg-white hover:bg-slate-50'}`}>
+                            <span className={`grid h-4 w-4 shrink-0 place-items-center rounded border ${checked ? (tone === 'view' ? 'border-brand-teal bg-brand-teal' : 'border-amber-600 bg-amber-600') : 'border-slate-300 bg-white'}`}>
                                 {checked && <Check size={12} className="text-white" />}
                             </span>
                             <input title={`صلاحية: ${perm.label}`} type="checkbox" className="hidden" checked={checked} onChange={() => togglePermission(perm.id)} />
@@ -214,26 +219,26 @@ export const UserManagementModule: React.FC<{ onTechnicianClose?: (created: bool
             <article key={user.id} className="flex flex-col overflow-hidden rounded-md border border-slate-300 bg-white">
                 <div className="flex items-start justify-between gap-2 p-3">
                     <div className="flex min-w-0 gap-2.5">
-                        <span className={`grid h-11 w-11 shrink-0 place-items-center rounded-full text-lg font-black text-white ${user.role === 'admin' ? 'bg-[#1b2b5b]' : 'bg-[#087474]'}`}>
+                        <span className={`grid h-11 w-11 shrink-0 place-items-center rounded-full text-lg font-black text-white ${user.role === 'admin' ? 'bg-brand-navy' : 'bg-brand-teal'}`}>
                             {user.name.charAt(0)}
                         </span>
                         <div className="min-w-0">
-                            <h3 className="m-0 break-words font-black text-slate-900">{user.name}{user.id === currentUser?.id && <span className="text-xs font-extrabold text-[#087474]"> (أنت)</span>}</h3>
+                            <h3 className="m-0 break-words font-black text-slate-900">{user.name}{user.id === currentUser?.id && <span className="text-xs font-extrabold text-brand-teal"> (أنت)</span>}</h3>
                             <p className="m-0 break-all font-bold tabular-nums text-slate-500" dir="ltr">{user.username}</p>
-                            {!onTechnicianClose && <p className="m-0 mt-0.5 flex items-center gap-1 font-bold tabular-nums text-slate-500"><Smartphone size={13} className="text-[#087474]" /> {loginPhones[user.id] ? <span dir="ltr">{loginPhones[user.id]}</span> : 'لا رقم دخول واتساب'}</p>}
+                            {!onTechnicianClose && <p className="m-0 mt-0.5 flex items-center gap-1 font-bold tabular-nums text-slate-500"><Smartphone size={13} className="text-brand-teal" /> {loginPhones[user.id] ? <span dir="ltr">{loginPhones[user.id]}</span> : 'لا رقم دخول واتساب'}</p>}
                         </div>
                     </div>
                     <VoucherBadge tone={user.status === 'active' ? 'ok' : 'out'}>{user.status === 'active' ? 'نشط' : 'متوقف'}</VoucherBadge>
                 </div>
 
                 <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 bg-slate-50 px-3 py-2">
-                    <span className="flex items-center gap-1 font-black text-[#1b2b5b]"><Key size={13} /> {ROLE_LABELS[user.role] || user.role}</span>
+                    <span className="flex items-center gap-1 font-black text-brand-navy"><Key size={13} /> {ROLE_LABELS[user.role] || user.role}</span>
                     <span className="font-bold tabular-nums text-slate-500">{user.lastLogin ? `آخر دخول: ${new Date(user.lastLogin).toLocaleDateString('en-GB')}` : 'لم يسجل دخول'}</span>
                 </div>
 
                 <div className="flex-1 border-t border-slate-200 px-3 py-2.5">
                     {user.role === 'admin' ? (
-                        <p className="m-0 flex items-center gap-1 font-black text-[#1b2b5b]"><ShieldCheck size={14} className="text-[#087474]" /> جميع الصلاحيات ({perms.length}) — مدير النظام</p>
+                        <p className="m-0 flex items-center gap-1 font-black text-brand-navy"><ShieldCheck size={14} className="text-brand-teal" /> جميع الصلاحيات ({perms.length}) — مدير النظام</p>
                     ) : (
                         <>
                             <p className="m-0 font-extrabold text-slate-700">
@@ -244,7 +249,7 @@ export const UserManagementModule: React.FC<{ onTechnicianClose?: (created: bool
                             </p>
                             {perms.length > 0 ? (
                                 <details className="mt-1.5">
-                                    <summary className="min-h-8 cursor-pointer py-1 font-extrabold text-[#087474]">عرض الصلاحيات بالتفصيل</summary>
+                                    <summary className="min-h-8 cursor-pointer py-1 font-extrabold text-brand-teal">عرض الصلاحيات بالتفصيل</summary>
                                     <div className="mt-1 flex flex-wrap gap-1">
                                         {perms.map(id => (
                                             <span key={id} className="rounded-full border border-slate-300 bg-slate-50 px-2 py-0.5 text-[11px] font-extrabold text-slate-700">{permissionLabel(id)}</span>
@@ -273,16 +278,16 @@ export const UserManagementModule: React.FC<{ onTechnicianClose?: (created: bool
     };
 
     return (
-        <div className={onTechnicianClose ? undefined : 'flex-1 overflow-auto bg-[#eef1f3] text-[13px] text-[#14202e]'} dir={onTechnicianClose ? undefined : 'rtl'} style={onTechnicianClose ? undefined : voucherFontStyle}>
+        <div className={onTechnicianClose ? undefined : 'flex-1 overflow-auto bg-brand-surface text-[13px] text-brand-ink'} dir={onTechnicianClose ? undefined : 'rtl'} style={onTechnicianClose ? undefined : voucherFontStyle}>
             {!onTechnicianClose && (
                 <header className="no-print sticky top-0 z-20 flex items-center gap-2.5 border-b border-slate-300 bg-white px-3 py-2">
-                    <h1 className="m-0 flex items-center gap-2 text-[15px] font-black text-[#1b2b5b]"><ShieldCheck size={17} className="text-[#087474]" /> إدارة المستخدمين والصلاحيات</h1>
+                    <h1 className="m-0 flex items-center gap-2 text-[15px] font-black text-brand-navy"><ShieldCheck size={17} className="text-brand-teal" /> إدارة المستخدمين والصلاحيات</h1>
                     <div className="hidden max-w-[420px] flex-1 sm:block">
                         <input title="بحث المستخدمين" type="text" placeholder="بحث بالاسم أو البريد…" value={searchTerm} onChange={e => setSearchTerm(e.target.value)} className={voucherInputClass} />
                     </div>
                     {currentUser?.name && (
                         <div className="ms-auto flex items-center gap-2 font-extrabold text-slate-700">
-                            <span className="grid h-[30px] w-[30px] place-items-center rounded-full bg-[#087474] font-black text-white">{currentUser.name.trim().charAt(0) || 'م'}</span>
+                            <span className="grid h-[30px] w-[30px] place-items-center rounded-full bg-brand-teal font-black text-white">{currentUser.name.trim().charAt(0) || 'م'}</span>
                             <span className="hidden sm:inline">{currentUser.name}</span>
                         </div>
                     )}
@@ -337,18 +342,18 @@ export const UserManagementModule: React.FC<{ onTechnicianClose?: (created: bool
 
                     {filteredUsers.length === 0
                         ? <p role="status" className="m-0 rounded-md border border-slate-300 bg-white p-10 text-center font-bold text-slate-400">لا يوجد مستخدمون يطابقون البحث والفلاتر.</p>
-                        : <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">{filteredUsers.map(userCard)}</div>}
+                        : <><div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">{pageSlice(filteredUsers, listPage).map(userCard)}</div><ListPager total={filteredUsers.length} page={listPage} onPage={setListPage} /></>}
                 </>}
 
                 {/* Modal Form */}
                 {showForm && createPortal(
                     <div role="dialog" aria-modal="true" aria-label={onTechnicianClose ? 'إنشاء حساب فني' : 'المستخدم'}
                         className="fixed inset-0 z-[9999] flex items-end justify-center bg-black/50 p-0 sm:items-center sm:p-4">
-                        <div style={voucherFontStyle} className={`flex max-h-[95dvh] w-full ${onTechnicianClose ? 'max-w-md' : 'max-w-4xl'} flex-col overflow-hidden rounded-t-md border border-slate-300 bg-white text-[13px] text-[#14202e] sm:rounded-md`}>
+                        <div style={voucherFontStyle} className={`flex max-h-[95dvh] w-full ${onTechnicianClose ? 'max-w-md' : 'max-w-4xl'} flex-col overflow-hidden rounded-t-md border border-slate-300 bg-white text-[13px] text-brand-ink sm:rounded-md`}>
                             {/* Header with save on top */}
                             <div className="flex flex-wrap items-center gap-2 border-b border-slate-300 bg-white px-3 py-2">
-                                <h3 className="m-0 flex items-center gap-1.5 text-[15px] font-black text-[#1b2b5b]">
-                                    {editingUser.id ? <Edit size={16} className="text-[#087474]" /> : <Plus size={16} className="text-[#087474]" />}
+                                <h3 className="m-0 flex items-center gap-1.5 text-[15px] font-black text-brand-navy">
+                                    {editingUser.id ? <Edit size={16} className="text-brand-teal" /> : <Plus size={16} className="text-brand-teal" />}
                                     {editingUser.id ? 'تعديل بيانات وصلاحيات المستخدم' : onTechnicianClose ? t('إنشاء حساب فني', 'Create technician account', 'ٹیکنیشن اکاؤنٹ بنائیں') : 'إضافة مستخدم جديد'}
                                 </h3>
                                 <span className="flex-1" />
@@ -398,7 +403,7 @@ export const UserManagementModule: React.FC<{ onTechnicianClose?: (created: bool
                                             <label className={voucherLabelClass} htmlFor="user-password">{t('كلمة المرور', 'Password', 'پاس ورڈ')}</label>
                                             <div className="flex gap-1">
                                                 <input id="user-password" title="كلمة المرور المؤقتة" type={showPassword ? 'text' : 'password'} value={password} onChange={e => setPassword(e.target.value)}
-                                                    placeholder={editingUser.id ? 'ترك فارغاً للإبقاء على الحالية' : t('8 أحرف على الأقل', 'At least 8 characters', 'کم از کم 8 حروف')}
+                                                    placeholder={editingUser.id ? 'ترك فارغاً للإبقاء على الحالية' : t('12 حرفًا على الأقل مع أحرف وأرقام', 'At least 12 characters with letters and digits', 'کم از کم 12 حروف')}
                                                     autoComplete="new-password" className={`${voucherInputClass} tabular-nums`} dir="ltr" />
                                                 <button type="button" title={showPassword ? 'إخفاء كلمة المرور المدخلة' : 'إظهار كلمة المرور المدخلة'} aria-pressed={showPassword}
                                                     onClick={() => setShowPassword(v => !v)} className={voucherIconBtnClass}>
@@ -407,7 +412,7 @@ export const UserManagementModule: React.FC<{ onTechnicianClose?: (created: bool
                                             </div>
                                             <p className="mb-0 mt-1 font-bold text-slate-500">
                                                 {t('لا تُحفظ كلمة المرور داخل المتصفح أو النسخ السحابية، ولا تظهر بعد الحفظ.', 'The app does not store passwords in browser storage or backups.', 'ایپ براؤزر یا بیک اپ میں پاس ورڈ محفوظ نہیں کرتی۔')}
-                                                {!editingUser.id && password.length > 0 && password.length < 8 && <span className="text-red-700"> ({password.length}/8)</span>}
+                                                {!editingUser.id && password.length > 0 && password.length < 12 && <span className="text-red-700"> ({password.length}/12)</span>}
                                             </p>
                                         </div>
 
@@ -443,10 +448,10 @@ export const UserManagementModule: React.FC<{ onTechnicianClose?: (created: bool
                                             <h4 className={`${voucherSectionTitleClass} mb-0 flex items-center gap-1.5`}><Key size={15} /> التحكم في الصلاحيات</h4>
                                             <span className="flex-1" />
                                             {editingUser.role === 'admin' ? (
-                                                <span className="font-black text-[#1b2b5b]">المسؤول لديه كافة الصلاحيات تلقائيًا</span>
+                                                <span className="font-black text-brand-navy">المسؤول لديه كافة الصلاحيات تلقائيًا</span>
                                             ) : (
                                                 <>
-                                                    <span className="font-extrabold text-slate-600">المحدد: <b className="tabular-nums text-[#087474]">{selectedPermissions.length}</b> من {ALL_PERMISSIONS.length}</span>
+                                                    <span className="font-extrabold text-slate-600">المحدد: <b className="tabular-nums text-brand-teal">{selectedPermissions.length}</b> من {ALL_PERMISSIONS.length}</span>
                                                     <button type="button" title="إعادة صلاحيات الدور الافتراضية" onClick={() => setSelectedPermissions(ROLE_PERMISSIONS[editingUser.role || 'sales'] || [])} className={voucherBtnClass}>افتراضي الدور</button>
                                                     <button type="button" title="مسح كل الصلاحيات" onClick={() => setSelectedPermissions([])} className={voucherBtnClass}>مسح الكل</button>
                                                 </>
@@ -455,8 +460,8 @@ export const UserManagementModule: React.FC<{ onTechnicianClose?: (created: bool
 
                                         {editingUser.role === 'admin' ? (
                                             <div className="rounded-md border border-slate-300 bg-slate-50 p-6 text-center">
-                                                <ShieldCheck size={40} className="mx-auto mb-2 text-[#087474]" />
-                                                <p className="m-0 font-black text-[#1b2b5b]">حساب المدير العام (Admin)</p>
+                                                <ShieldCheck size={40} className="mx-auto mb-2 text-brand-teal" />
+                                                <p className="m-0 font-black text-brand-navy">حساب المدير العام (Admin)</p>
                                                 <p className="mb-0 mt-1 font-bold text-slate-600">لا يمكن تقييد صلاحيات هذا الحساب. يمتلك وصولاً كاملاً للنظام ({ALL_PERMISSIONS.length} صلاحية).</p>
                                             </div>
                                         ) : (

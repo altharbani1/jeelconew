@@ -8,8 +8,8 @@ import { ShareButton } from './ShareButton.tsx';
 import { useSales } from '../contexts/SalesContext.tsx';
 import { useData } from '../contexts/DataContext.tsx';
 import { DEFAULT_SPECS_DB, normalizeSpecsDatabase } from '../lib/specsDatabase';
+import { roundMoney } from '../lib/money.mjs';
 
-const roundMoney = (amount: number) => Math.round((amount + Number.EPSILON) * 100) / 100;
 const formatMoney = (amount: number) => roundMoney(amount).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const totalWithTax = (subtotal: number, taxRate: number) => {
     const amount = roundMoney(subtotal);
@@ -250,8 +250,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     <p className="text-[10px] opacity-60">نظام عروض الأسعار الذكي</p>
                 </div>
                 <div className="flex gap-2 items-center">
-                    <button onClick={onSave} disabled={isSaving || locked} aria-busy={isSaving} className="bg-[#087474] p-2.5 rounded hover:bg-[#065f5f] shadow transition-all disabled:opacity-45" title={locked ? "العرض مقفل بعد الإرسال" : "حفظ العرض"}><Save size={18} />{isSaving && <span role="status">جارٍ الحفظ</span>}</button>
-                    <button onClick={onPrint} disabled={!canPrint} className="bg-[#1b2b5b] p-2.5 rounded hover:bg-[#142146] shadow transition-all disabled:opacity-45" title={canPrint ? "تحميل PDF / طباعة" : "احفظ العرض أولًا"}><Printer size={18} /></button>
+                    <button onClick={onSave} disabled={isSaving || locked} aria-busy={isSaving} className="bg-brand-teal p-2.5 rounded hover:bg-[#065f5f] shadow transition-all disabled:opacity-45" title={locked ? "العرض مقفل بعد الإرسال" : "حفظ العرض"}><Save size={18} />{isSaving && <span role="status">جارٍ الحفظ</span>}</button>
+                    <button onClick={onPrint} disabled={!canPrint} className="bg-brand-navy p-2.5 rounded hover:bg-[#142146] shadow transition-all disabled:opacity-45" title={canPrint ? "تحميل PDF / طباعة" : "احفظ العرض أولًا"}><Printer size={18} /></button>
                     <ShareButton
                         elementId="printable-area"
                         fileName={`عرض_سعر_${details.number || 'جديد'}`}
@@ -427,7 +427,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                                 <div className="flex justify-between text-red-700"><span>الخصم</span><span>-{formatMoney(disc)}</span></div>
                                 <div className="flex justify-between"><span>قبل الضريبة</span><span>{formatMoney(sub)}</span></div>
                                 <div className="flex justify-between"><span>ضريبة 15%</span><span>{formatMoney(tax)}</span></div>
-                                <div className="flex justify-between border-t pt-1 text-base font-black text-[#087474]"><span>الإجمالي شاملًا</span><span>{formatMoney(roundMoney(sub + tax))} ر.س</span></div>
+                                <div className="flex justify-between border-t pt-1 text-base font-black text-brand-teal"><span>الإجمالي شاملًا</span><span>{formatMoney(roundMoney(sub + tax))} ر.س</span></div>
                             </div> ); })()}
                     </div>
                 )}

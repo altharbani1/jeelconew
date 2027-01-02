@@ -2,8 +2,9 @@ import React, { createContext, useContext, useState, useEffect, useCallback, use
 import { Subcontractor, Subcontract, SubcontractPayment, SubcontractWorkOrder, SubcontractReceipt, SubcontractVoucher } from '../types';
 import { useSupabaseAuth } from './SupabaseAuthContext';
 import { subcontractService } from '../services/subcontractService';
+import { canLoad } from '../lib/permissionGate';
 
-function useSubcontractState() {
+function useSubcontractState(enabled = true) {
     const { user } = useSupabaseAuth();
     const company = user?.company_id;
     const [subcontractors, setSubcontractors] = useState<Subcontractor[]>([]);
@@ -15,12 +16,19 @@ function useSubcontractState() {
     const [error, setError] = useState<string | null>(null);
     const [busy, setBusy] = useState(false);
     const locked = useRef(false), generation = useRef(0);
+    const lastCompany = useRef(company);
+    if (lastCompany.current !== company) {
+        lastCompany.current = company;
+        // Identity switch: never paint the previous company's records.
+        setTimeout(() => { setSubcontractors([]); setSubcontracts([]); setWorkOrders([]); setReceipts([]); setVouchers([]); }, 0);
+    }
     const canManage = ['admin', 'manager'].includes(user?.role || '');
     const canEngineer = ['admin', 'manager', 'technician'].includes(user?.role || '');
     const canFinance = ['admin', 'manager', 'accountant'].includes(user?.role || '');
+    const canView = canLoad(user, ['view_subcontracts', 'view_reports', 'view_manager_dashboard', 'view_approvals', 'view_projects']);
     const refresh = useCallback(async () => {
         const version = ++generation.current;
-        if (!company) { setSubcontractors([]); setSubcontracts([]); setWorkOrders([]); setReceipts([]); setVouchers([]); return; }
+        if (!company || !canView) { setSubcontractors([]); setSubcontracts([]); setWorkOrders([]); setReceipts([]); setVouchers([]); setSyncStatus('synced'); return; }
         setSyncStatus('syncing');
         try {
             const data = await subcontractService.load(company);
@@ -36,14 +44,15 @@ function useSubcontractState() {
             if (version !== generation.current) return;
             setSyncStatus('error'); setError(e.message || 'تعذر تحميل عقود الباطن'); throw e;
         }
-    }, [company]);
+    }, [company, canView]);
     useEffect(() => {
-        setSubcontractors([]); setSubcontracts([]); setWorkOrders([]); setReceipts([]); setVouchers([]);
-        const reload = () => { void refresh().catch(() => {}); };
+        if (!enabled) return; // lazy activation (C-02): no load/poll until opened
+        const reload = () => { if (!document.hidden) void refresh().catch(() => {}); };
         reload(); window.addEventListener('focus', reload);
+        // Pause polling while the tab is hidden; focus reloads on return (C-14).
         const timer = window.setInterval(reload, 30000);
         return () => { ++generation.current; clearInterval(timer); window.removeEventListener('focus', reload); };
-    }, [refresh]);
+    }, [refresh, enabled]);
     const run = async (action: () => Promise<unknown>) => {
         if (locked.current) return false;
         locked.current = true; setBusy(true); setError(null);
@@ -115,9 +124,9 @@ function useSubcontractState() {
             if (!canFinance) throw new Error('ترحيل السند يتطلب صلاحية محاسب أو مدير.');
             await subcontractService.postVoucher(id);
         }),
-        voucherAction: (id: string, action: 'approve' | 'pay', method?: string) => run(async () => {
+        voucherAction: (id: string, action: 'approve' | 'pay', method?: string, bankAccountId?: string) => run(async () => {
             if (!canFinance) throw new Error('هذه العملية تتطلب صلاحية محاسب أو مدير.');
-            await subcontractService.voucherAction(id, action, method);
+            await subcontractService.voucherAction(id, action, method, bankAccountId);
         }),
         deleteWorkOrder: (id: string) => run(() => subcontractService.removeDocument('subcontract_work_orders', company!, id)),
         deleteReceipt: (id: string) => run(() => subcontractService.removeDocument('subcontract_receipts', company!, id)),
@@ -133,6 +142,6 @@ export const useSubcontract = () => {
     const context = useContext(SubcontractContext);
     if (!context) throw new Error('useSubcontract must be used within a SubcontractProvider'); return context;
 };
-export const SubcontractProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => (
-    <SubcontractContext.Provider value={useSubcontractState()}>{children}</SubcontractContext.Provider>
+export const SubcontractProvider: React.FC<{ children: React.ReactNode; enabled?: boolean }> = ({ children, enabled }) => (
+    <SubcontractContext.Provider value={useSubcontractState(enabled)}>{children}</SubcontractContext.Provider>
 );

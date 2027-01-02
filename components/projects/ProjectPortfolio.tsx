@@ -105,7 +105,7 @@ export const ProjectPortfolio: React.FC<{
       ]} />
       {attentionCount > 0 && (
         <section className="rounded-md border border-slate-300 bg-white p-3" aria-label="يحتاج متابعة">
-          <h2 className="mb-2 flex items-center gap-2 text-sm font-black text-[#1b2b5b]">
+          <h2 className="mb-2 flex items-center gap-2 text-sm font-black text-brand-navy">
             <AlertTriangle size={16} className="text-amber-600" /> يحتاج متابعة
             <span className="rounded bg-amber-50 px-2 py-0.5 text-[11px] font-black text-amber-900">{attentionCount} إجراء</span>
           </h2>
@@ -114,7 +114,7 @@ export const ProjectPortfolio: React.FC<{
               .slice(0, 4).map(({ project, detail }) => (
                 <button key={project.id} type="button" onClick={() => onOpen(project.id)}
                   className="min-h-10 rounded border border-slate-200 bg-white px-3 py-2 text-right hover:bg-slate-50">
-                  <span className="block truncate text-xs font-black text-[#1b2b5b]">{project.name}</span>
+                  <span className="block truncate text-xs font-black text-brand-navy">{project.name}</span>
                   <span className="mt-0.5 block truncate text-[11px] font-bold text-slate-600">{detail}</span>
                 </button>))}
           </div>
@@ -159,7 +159,7 @@ export const ProjectPortfolio: React.FC<{
                 <tr key={project.id} className="hover:bg-slate-50">
                   <td className={voucherTdClass}>
                     <button type="button" onClick={() => onOpen(project.id)} className="text-right">
-                      <span className="block max-w-[240px] truncate font-black text-[#1b2b5b]">{project.name || 'مشروع بلا اسم'}</span>
+                      <span className="block max-w-[240px] truncate font-black text-brand-navy">{project.name || 'مشروع بلا اسم'}</span>
                       <span dir="ltr" className="mt-0.5 block text-right text-[11px] font-bold text-slate-500">{projectDisplayNumber(project)}</span>
                     </button>
                   </td>
@@ -176,7 +176,7 @@ export const ProjectPortfolio: React.FC<{
                   </td>
                   <td className={voucherTdClass}><ProgressBar value={execution.progress} late={execution.latePhaseCount > 0} /></td>
                   {canViewFinance && <td className={`${voucherTdClass} tabular-nums`} dir="ltr">{finance ? fmtMoney(finance.actualCost) : '—'}</td>}
-                  {canViewFinance && <td className={`${voucherTdClass} font-black tabular-nums ${finance?.forecastMargin != null && finance.forecastMargin < 0 ? 'text-rose-700' : 'text-[#087474]'}`}>
+                  {canViewFinance && <td className={`${voucherTdClass} font-black tabular-nums ${finance?.forecastMargin != null && finance.forecastMargin < 0 ? 'text-rose-700' : 'text-brand-teal'}`}>
                     {finance?.forecastMargin == null ? '—' : `${finance.forecastMargin}%`}</td>}
                   <td className={voucherTdClass}><StatusBadge status={status} /></td>
                   <td className={voucherTdClass}>

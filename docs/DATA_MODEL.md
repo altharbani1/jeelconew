@@ -1,5 +1,7 @@
 # Data Model
 
+> ⚠️ وثيقة تاريخية: لا تعكس النطاق المنفذ الحالي (باطن/لوحة مدير/إشعارات ضريبية/حوكمة). المرجع الحالي: `docs/GOVERNANCE_RULES.md` وكود `lib/governance.mjs`.
+
 ## Main Tables
 - companies
 - company_profiles

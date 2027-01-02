@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { Download, MessageCircle, X, Loader2, CheckCircle, AlertCircle, Phone } from 'lucide-react';
 import { downloadPdf, prepareShareFile, generatePdfBlob } from '../lib/pdfShareService';
-import { supabase } from '../lib/supabase';
+import { supabase } from '../services/supabaseClient';
 import { normalizeWhatsAppPhone } from '../lib/whatsappShare';
 
 interface ShareButtonProps {
@@ -15,10 +15,18 @@ interface ShareButtonProps {
     documentType?: 'quote' | 'invoice' | 'receipt' | 'contract' | 'ticket' | 'project';
     documentLabel?: string;    // نوع المستند لرسالة واتساب (مثال: الفاتورة)
     documentNumber?: string;   // رقم المستند لرسالة واتساب
+    documentKind?: 'saved' | 'report'; // محفوظ في النظام أو تقرير مسموح صراحة
+    documentReference?: string; // معرّف السجل المحفوظ إن اختلف عن الرقم المعروض
     className?: string;
     disabled?: boolean;
     disabledTitle?: string;
 }
+
+const REPORT_LABELS = new Set([
+    'كشف الحساب', 'تقرير المخزون', 'الملف التعريفي للشركة',
+    'سجل نشاط المستخدمين', 'كشف راتب', 'مسير رواتب معتمد', 'كشف عمولة',
+    'كشف تكاليف المشروع', 'تقرير إنجاز المشروع',
+]);
 
 const DOC_LABELS: Record<string, string> = {
     quote: 'عرض السعر',
@@ -77,6 +85,8 @@ export const ShareButton: React.FC<ShareButtonProps> = ({
     documentType = 'invoice',
     documentLabel,
     documentNumber,
+    documentKind,
+    documentReference,
     className = '',
     disabled = false,
     disabledTitle,
@@ -89,6 +99,7 @@ export const ShareButton: React.FC<ShareButtonProps> = ({
     const [feedback, setFeedback] = useState('');
     const [confirming, setConfirming] = useState(false);
     const sendingRef = useRef(false);
+    const idempotencyKeyRef = useRef<string | null>(null);
     const [preparedFile, setPreparedFile] = useState<File | null>(null);
     const [filePreparing, setFilePreparing] = useState(false);
     const [nativeShareAvailable, setNativeShareAvailable] = useState(false);
@@ -97,6 +108,7 @@ export const ShareButton: React.FC<ShareButtonProps> = ({
 
     const label = deriveDocumentLabel(documentType, documentTitle);
     const number = documentNumber || deriveDocumentNumber(documentTitle, fileName);
+    const kind = documentKind || (REPORT_LABELS.has(documentLabel || label) ? 'report' : 'saved');
     const autoMessage = `السلام عليكم ${recipientName || 'عميلنا الكريم'}، مرفق لكم ${label} رقم ${number} من جيلكو للمصاعد. شكرًا لتعاملكم معنا.`;
 
     useEffect(() => { setMessage(autoMessage); }, [autoMessage]);
@@ -179,12 +191,24 @@ export const ShareButton: React.FC<ShareButtonProps> = ({
                     customerName: recipientName || '',
                     documentLabel: documentLabel || label,
                     documentNumber: number,
+                    documentKind: kind,
+                    documentReference: documentReference || '',
+                    idempotencyKey: idempotencyKeyRef.current
+                        || (idempotencyKeyRef.current = crypto.randomUUID()),
                     fileName: `${fileName}.pdf`,
                     pdfBase64,
                 }),
             });
             const data = await res.json().catch(() => null);
-            if (!res.ok || !data?.ok) throw new Error(data?.error || copy('تعذر إرسال المستند عبر واتساب الآن.', 'Could not send the document via WhatsApp.'));
+            if (!res.ok || !data?.ok) {
+                // A definitive failure may be retried with a fresh key; an
+                // unknown outcome keeps the key so it can never duplicate.
+                if (data?.sendStatus !== 'unknown' && data?.sendStatus !== 'in_progress') {
+                    idempotencyKeyRef.current = null;
+                }
+                throw new Error(data?.error || copy('تعذر إرسال المستند عبر واتساب الآن.', 'Could not send the document via WhatsApp.'));
+            }
+            idempotencyKeyRef.current = null;
             setConfirming(false);
             setIsOpen(false);
             setStatus('success');

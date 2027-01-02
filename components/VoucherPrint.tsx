@@ -8,13 +8,13 @@ import { formatInvoiceMoney } from '../lib/invoiceCalculations.mjs';
 export const voucherFontStyle: React.CSSProperties = {
     fontFamily: "'Cairo Variable','Noto Kufi Arabic',system-ui,sans-serif",
 };
-export const voucherInputClass = 'min-h-10 w-full rounded border border-slate-300 bg-white px-2 py-1.5 text-[13px] font-bold text-slate-900 outline-none transition focus:border-[#087474] focus:ring-2 focus:ring-[#087474]/20 disabled:bg-slate-100 disabled:text-slate-500 sm:min-h-8';
+export const voucherInputClass = 'min-h-10 w-full rounded border border-slate-300 bg-white px-2 py-1.5 text-[13px] font-bold text-slate-900 outline-none transition focus:border-brand-teal focus:ring-2 focus:ring-brand-teal/20 disabled:bg-slate-100 disabled:text-slate-500 sm:min-h-8';
 export const voucherLabelClass = 'mb-1 block text-xs font-extrabold text-slate-600';
 export const voucherSectionClass = 'rounded-md border border-slate-300 bg-white p-3';
-export const voucherSectionTitleClass = 'mb-2.5 inline-block border-b-2 border-[#087474] pb-2 text-sm font-black text-[#1b2b5b]';
+export const voucherSectionTitleClass = 'mb-2.5 inline-block border-b-2 border-brand-teal pb-2 text-sm font-black text-brand-navy';
 export const voucherBtnClass = 'inline-flex min-h-10 items-center justify-center gap-1.5 rounded border border-slate-300 bg-white px-3 py-1.5 text-[13px] font-extrabold text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-45 sm:min-h-8';
-export const voucherBtnPrimaryClass = 'inline-flex min-h-10 items-center justify-center gap-1.5 rounded border border-[#087474] bg-[#087474] px-3 py-1.5 text-[13px] font-extrabold text-white transition hover:bg-[#065f5f] disabled:cursor-not-allowed disabled:opacity-45 sm:min-h-8';
-export const voucherBtnNavyClass = 'inline-flex min-h-10 items-center justify-center gap-1.5 rounded border border-[#1b2b5b] bg-[#1b2b5b] px-3 py-1.5 text-[13px] font-extrabold text-white transition hover:bg-[#142146] disabled:cursor-not-allowed disabled:opacity-45 sm:min-h-8';
+export const voucherBtnPrimaryClass = 'inline-flex min-h-10 items-center justify-center gap-1.5 rounded border border-brand-teal bg-brand-teal px-3 py-1.5 text-[13px] font-extrabold text-white transition hover:bg-[#065f5f] disabled:cursor-not-allowed disabled:opacity-45 sm:min-h-8';
+export const voucherBtnNavyClass = 'inline-flex min-h-10 items-center justify-center gap-1.5 rounded border border-brand-navy bg-brand-navy px-3 py-1.5 text-[13px] font-extrabold text-white transition hover:bg-[#142146] disabled:cursor-not-allowed disabled:opacity-45 sm:min-h-8';
 export const voucherIconBtnClass = 'grid h-[30px] w-[30px] place-items-center rounded border border-slate-300 bg-white text-slate-700 transition hover:bg-slate-50';
 export const voucherThClass = 'whitespace-nowrap border-b border-slate-300 bg-slate-100 px-2 py-1.5 text-right text-xs font-black text-slate-600 print:whitespace-normal print:break-words';
 export const voucherTdClass = 'whitespace-nowrap border-b border-slate-200 px-2 py-[7px] print:whitespace-normal print:break-words';
@@ -27,7 +27,7 @@ export const paymentMethodLabels: Record<string, string> = {
 
 export const VoucherBadge: React.FC<{ tone: 'in' | 'out' | 'ok' | 'draft' | 'neutral'; children: React.ReactNode }> = ({ tone, children }) => {
     const tones = {
-        in: 'bg-[#e0f2f1] text-[#065f5b]',
+        in: 'bg-[#e0f2f1] text-brand-teal-dark',
         out: 'bg-red-100 text-red-800',
         ok: 'bg-green-100 text-green-800',
         draft: 'bg-amber-100 text-amber-800',
@@ -46,9 +46,9 @@ export const VoucherPage: React.FC<{
     onSwitchKind?: (kind: 'receipt' | 'payment') => void;
     children: React.ReactNode;
 }> = ({ title, searchTerm, onSearch, userName, activeKind, onSwitchKind, children }) => (
-    <div dir="rtl" style={voucherFontStyle} className="flex-1 overflow-auto bg-[#eef1f3] text-[13px] text-[#14202e] print:overflow-visible print:bg-white">
+    <div dir="rtl" style={voucherFontStyle} className="flex-1 overflow-auto bg-brand-surface text-[13px] text-brand-ink print:overflow-visible print:bg-white">
         <header className="no-print sticky top-0 z-20 flex items-center gap-2.5 border-b border-slate-300 bg-white px-3 py-2">
-            <h1 className="m-0 text-[15px] font-black text-[#1b2b5b]">{title}</h1>
+            <h1 className="m-0 text-[15px] font-black text-brand-navy">{title}</h1>
             {onSearch && (
                 <div className="hidden max-w-[420px] flex-1 sm:block">
                     <input title="بحث السندات" type="text" placeholder="بحث برقم السند أو الطرف أو المرجع…" value={searchTerm ?? ''} onChange={e => onSearch(e.target.value)} className={voucherInputClass} />
@@ -56,16 +56,16 @@ export const VoucherPage: React.FC<{
             )}
             {userName && (
                 <div className="ms-auto flex items-center gap-2 font-extrabold text-slate-700">
-                    <span className="grid h-[30px] w-[30px] place-items-center rounded-full bg-[#087474] font-black text-white">{userName.trim().charAt(0) || 'م'}</span>
+                    <span className="grid h-[30px] w-[30px] place-items-center rounded-full bg-brand-teal font-black text-white">{userName.trim().charAt(0) || 'م'}</span>
                     <span className="hidden sm:inline">{userName}</span>
                 </div>
             )}
         </header>
         <div className="mx-auto grid max-w-[1400px] gap-3 p-3 pb-20 sm:pb-3 print:max-w-none print:gap-0 print:p-0">{children}</div>
         {onSwitchKind && (
-            <nav aria-label="تنقل السندات" className="no-print fixed inset-x-0 bottom-0 z-30 flex bg-[#1b2b5b] sm:hidden">
-                <button onClick={() => onSwitchKind('receipt')} className={`flex-1 px-1 py-3 text-xs font-extrabold ${activeKind === 'receipt' ? 'bg-[#087474]/40 text-white' : 'text-[#d7e0f2]'}`}>سندات قبض</button>
-                <button onClick={() => onSwitchKind('payment')} className={`flex-1 px-1 py-3 text-xs font-extrabold ${activeKind === 'payment' ? 'bg-[#087474]/40 text-white' : 'text-[#d7e0f2]'}`}>سندات صرف</button>
+            <nav aria-label="تنقل السندات" className="no-print fixed inset-x-0 bottom-0 z-30 flex bg-brand-navy sm:hidden">
+                <button onClick={() => onSwitchKind('receipt')} className={`flex-1 px-1 py-3 text-xs font-extrabold ${activeKind === 'receipt' ? 'bg-brand-teal/40 text-white' : 'text-brand-navy-pale'}`}>سندات قبض</button>
+                <button onClick={() => onSwitchKind('payment')} className={`flex-1 px-1 py-3 text-xs font-extrabold ${activeKind === 'payment' ? 'bg-brand-teal/40 text-white' : 'text-brand-navy-pale'}`}>سندات صرف</button>
             </nav>
         )}
     </div>
@@ -76,7 +76,7 @@ export const VoucherTabs: React.FC<{
     onSwitchKind?: (kind: 'receipt' | 'payment') => void;
 }> = ({ activeKind, onSwitchKind }) => {
     const tab = (kind: 'receipt' | 'payment', label: string) => (
-        <button key={kind} onClick={() => kind !== activeKind && onSwitchKind?.(kind)} className={`min-h-10 rounded border px-3.5 py-1.5 font-extrabold transition sm:min-h-8 ${kind === activeKind ? 'border-[#1b2b5b] bg-[#1b2b5b] text-white' : 'border-slate-300 bg-white text-slate-600 hover:bg-slate-50'}`}>{label}</button>
+        <button key={kind} onClick={() => kind !== activeKind && onSwitchKind?.(kind)} className={`min-h-10 rounded border px-3.5 py-1.5 font-extrabold transition sm:min-h-8 ${kind === activeKind ? 'border-brand-navy bg-brand-navy text-white' : 'border-slate-300 bg-white text-slate-600 hover:bg-slate-50'}`}>{label}</button>
     );
     return <div className="flex flex-wrap gap-1.5">{tab('receipt', 'سندات قبض')}{tab('payment', 'سندات صرف')}</div>;
 };
@@ -86,7 +86,7 @@ export const VoucherStats: React.FC<{ items: Array<{ label: string; value: strin
         {items.map(item => (
             <div key={item.label} className="rounded-md border border-slate-300 bg-white px-3 py-2.5 print:py-1.5">
                 <small className="break-words text-xs font-extrabold text-slate-500">{item.label}</small>
-                <b dir="ltr" className={`mt-0.5 block text-right text-xl font-black tabular-nums print:text-base ${item.tone === 'teal' ? 'text-[#087474]' : item.tone === 'red' ? 'text-red-700' : 'text-[#1b2b5b]'}`}>{item.value}</b>
+                <b dir="ltr" className={`mt-0.5 block text-right text-xl font-black tabular-nums print:text-base ${item.tone === 'teal' ? 'text-brand-teal' : item.tone === 'red' ? 'text-red-700' : 'text-brand-navy'}`}>{item.value}</b>
             </div>
         ))}
     </div>
@@ -136,28 +136,28 @@ export const VoucherPrint: React.FC<VoucherPrintProps> = ({
     ];
 
     return (
-        <div id="printable-area" lang="ar" dir="rtl" style={voucherFontStyle} className="jf-print-doc jf-voucher relative mx-auto w-full max-w-[860px] rounded-md border border-slate-400 bg-white p-3.5 text-[#14202e] print:max-w-none print:border-0 print:p-0">
+        <div id="printable-area" lang="ar" dir="rtl" style={voucherFontStyle} className="jf-print-doc jf-voucher relative mx-auto w-full max-w-[860px] rounded-md border border-slate-400 bg-white p-3.5 text-brand-ink print:max-w-none print:border-0 print:p-0">
             {draft && <div className="jf-draft-banner mb-3 border border-amber-200 bg-amber-50 p-2 text-center text-sm font-bold text-amber-900">مسودة غير محفوظة — لا تُعتمد للصرف أو القبض</div>}
-            <header className="flex flex-wrap items-center justify-between gap-4 rounded border-b-[3px] border-[#087474] bg-[#1b2b5b] px-3.5 py-2.5 text-white print:py-1.5">
+            <header className="flex flex-wrap items-center justify-between gap-4 rounded border-b-[3px] border-brand-teal bg-brand-navy px-3.5 py-2.5 text-white print:py-1.5">
                 <div className="flex min-w-0 items-center gap-3">
                     {config.logo && <img src={config.logo} alt="جيلكو للمصاعد" className="h-11 max-w-[40mm] rounded bg-white object-contain p-1 print:h-8" />}
                     <div>
                         <b className="break-words text-[17px] font-black">{config.headerTitle || 'جيلكو للمصاعد'}</b>
-                        <div className="text-[11px] font-bold text-[#b9c6e4]">JEELCO Elevators — جيلكو المالية | JEELCO Finance</div>
+                        <div className="text-[11px] font-bold text-brand-navy-soft">JEELCO Elevators — جيلكو المالية | JEELCO Finance</div>
                     </div>
                 </div>
                 {(config.commercialRegistration || config.taxNumber) && (
-                    <div className="shrink-0 text-left text-[11px] font-bold text-[#b9c6e4]">
+                    <div className="shrink-0 text-left text-[11px] font-bold text-brand-navy-soft">
                         {config.commercialRegistration && <div>سجل تجاري<br /><b dir="ltr" className="text-[13px] text-white">{config.commercialRegistration}</b></div>}
                         {config.taxNumber && <div>الرقم الضريبي<br /><b dir="ltr" className="text-[13px] text-white">{config.taxNumber}</b></div>}
                     </div>
                 )}
             </header>
 
-            <div className="mt-4 text-center"><h2 className="m-0 text-[22px] font-black text-[#1b2b5b] print:text-[19px]">{title}</h2></div>
+            <div className="mt-4 text-center"><h2 className="m-0 text-[22px] font-black text-brand-navy print:text-[19px]">{title}</h2></div>
             <div className="mb-3.5 flex flex-wrap justify-center gap-x-6 gap-y-1 font-extrabold text-slate-600">
-                <span>رقم السند: <b dir="ltr" className="text-[#1b2b5b]">{number || '—'}</b></span>
-                <span>التاريخ: <b dir="ltr" className="text-[#1b2b5b]">{date || '—'}</b></span>
+                <span>رقم السند: <b dir="ltr" className="text-brand-navy">{number || '—'}</b></span>
+                <span>التاريخ: <b dir="ltr" className="text-brand-navy">{date || '—'}</b></span>
             </div>
 
             <dl className="m-0 overflow-hidden rounded border border-slate-300">
@@ -169,9 +169,9 @@ export const VoucherPrint: React.FC<VoucherPrintProps> = ({
                 ))}
             </dl>
 
-            <div className={`jf-keep my-3.5 flex flex-wrap items-center justify-between gap-3 rounded border px-3.5 py-3 ${isReceipt ? 'border-[#087474] bg-[#eef6f6]' : 'border-red-300 bg-red-50'}`}>
+            <div className={`jf-keep my-3.5 flex flex-wrap items-center justify-between gap-3 rounded border px-3.5 py-3 ${isReceipt ? 'border-brand-teal bg-brand-teal-soft' : 'border-red-300 bg-red-50'}`}>
                 <span className="font-black">{isReceipt ? 'المبلغ المستلم' : 'المبلغ المصروف'}</span>
-                <b dir="ltr" className={`text-2xl font-black tabular-nums ${isReceipt ? 'text-[#065f5b]' : 'text-red-800'}`}>{formatInvoiceMoney(amount)} ر.س</b>
+                <b dir="ltr" className={`text-2xl font-black tabular-nums ${isReceipt ? 'text-brand-teal-dark' : 'text-red-800'}`}>{formatInvoiceMoney(amount)} ر.س</b>
             </div>
 
             <div className="jf-voucher-end jf-keep">

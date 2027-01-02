@@ -191,8 +191,8 @@ export function ProjectForm({ initial, contracts, customers, people, teamPeople,
             <p className={voucherLabelClass}>فريق المشروع (يرى الفني مشاريعه فقط)</p>
             <div className="flex flex-wrap gap-2">
               {teamPeople.length ? teamPeople.map(person => (
-                <label key={person.id} className={`flex min-h-10 cursor-pointer items-center gap-2 rounded border px-3 py-1.5 text-xs font-extrabold sm:min-h-8 ${team.includes(person.id) ? 'border-[#087474] bg-teal-50 text-[#065f5f]' : 'border-slate-300 bg-white text-slate-600'}`}>
-                  <input type="checkbox" className="accent-[#087474]" checked={team.includes(person.id)}
+                <label key={person.id} className={`flex min-h-10 cursor-pointer items-center gap-2 rounded border px-3 py-1.5 text-xs font-extrabold sm:min-h-8 ${team.includes(person.id) ? 'border-brand-teal bg-teal-50 text-[#065f5f]' : 'border-slate-300 bg-white text-slate-600'}`}>
+                  <input type="checkbox" className="accent-brand-teal" checked={team.includes(person.id)}
                     onChange={event => setTeam(previous => event.target.checked ? [...previous, person.id] : previous.filter(id => id !== person.id))} />
                   {person.name}
                 </label>)) : <p className="text-xs font-bold text-slate-500">لا مستخدمون نشطون للإسناد.</p>}
@@ -215,7 +215,7 @@ export function ProjectForm({ initial, contracts, customers, people, teamPeople,
             ))}
           </fieldset>
           <p className="mt-2 text-xs font-extrabold text-slate-600">
-            إجمالي ميزانية التكلفة <span dir="ltr" className="tabular-nums text-[#1b2b5b]">{fmtMoney(budgetTotal)}</span> ر.س
+            إجمالي ميزانية التكلفة <span dir="ltr" className="tabular-nums text-brand-navy">{fmtMoney(budgetTotal)}</span> ر.س
             {amounts.beforeTax > 0 && budgetTotal > 0 && <> · هامش الميزانية المتوقع {Math.round((amounts.beforeTax - budgetTotal) / amounts.beforeTax * 1000) / 10}%</>}
           </p>
         </section>
