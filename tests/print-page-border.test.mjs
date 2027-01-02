@@ -18,8 +18,8 @@ test('Page Border repeats on portrait, landscape and quote named pages', () => {
 });
 
 test('shared PDF draws Document Border, header and page numbers', () => {
-  assert.match(pdf, /pdf\.rect\(6, 6, 198, 285\)/);
-  assert.match(pdf, /pdf\.rect\(7\.6, 7\.6, 194\.8, 281\.8\)/);
+  assert.match(pdf, /pdf\.rect\(layout\.outline\.x, layout\.outline\.y, layout\.outline\.width, layout\.outline\.height\)/);
+  assert.match(pdf, /pdf\.rect\(layout\.border\.x, layout\.border\.y, layout\.border\.width, layout\.border\.height\)/);
   assert.match(pdf, /JEELCO Finance/);
   assert.match(pdf, /Page \$\{index \+ 1\} of \$\{slices\.length\}/);
   assert.match(pdf, /querySelectorAll\('tr, \.jf-keep'\)/);
