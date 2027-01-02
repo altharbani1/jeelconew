@@ -9,6 +9,7 @@ import { normalizeWhatsAppPhone } from '../lib/whatsappShare';
 import { useData } from '../contexts/DataContext.tsx';
 import { ListPager, pageSlice, useListPage } from './PagedList.tsx';
 import { useDebouncedValue } from '../lib/useDebouncedValue.ts';
+import { isDisplayableAssetUrl } from '../lib/companyAssets.mjs';
 import { VoucherStats, VoucherBadge, voucherFontStyle, voucherInputClass, voucherLabelClass, voucherBtnClass, voucherBtnPrimaryClass, voucherBtnNavyClass, voucherThClass, voucherTdClass } from './VoucherPrint.tsx';
 
 const INITIAL_CONFIG: CompanyConfig = {
@@ -73,14 +74,10 @@ export const FormsModule: React.FC = () => {
   useEffect(() => { loadArchive(); }, [loadArchive]);
 
   useEffect(() => {
-    if (globalConfig) { setConfig(globalConfig); return; }
-    const savedConfig = localStorage.getItem('jilco_quote_data');
-    if (savedConfig) {
-      try {
-        const parsed = JSON.parse(savedConfig);
-        if (parsed.config) setConfig(parsed.config);
-      } catch (e) {}
-    }
+    // Only the resolved global config: the raw localStorage cache may
+    // hold a `storage:` ref or an expired signed URL, neither of which
+    // an <img> can load. DataContext resolves/sanitizes before sharing.
+    if (globalConfig) setConfig(globalConfig);
   }, [globalConfig]);
 
   const prepareShare = async () => {
@@ -227,7 +224,7 @@ export const FormsModule: React.FC = () => {
     <>
       <div className="mb-4 print:mb-2 flex flex-wrap items-center justify-between gap-3 rounded border-b-[3px] border-brand-teal bg-brand-navy px-3.5 py-2.5 print:py-1.5 text-white">
         <div className="flex min-w-0 items-center gap-3">
-          {config.logo && <img src={config.logo} alt="جيلكو للمصاعد" className="h-11 max-w-[40mm] rounded bg-white object-contain p-1" />}
+          {isDisplayableAssetUrl(config.logo) && <img key={config.logo as string} src={config.logo as string} alt="جيلكو للمصاعد" className="h-11 max-w-[40mm] rounded bg-white object-contain p-1" onError={e => { e.currentTarget.style.display = 'none'; }} />}
           <div className="min-w-0">
             <b className="block truncate text-[17px] font-black">{config.headerTitle || 'جيلكو للمصاعد'}</b>
             <div className="text-[11px] font-bold text-brand-navy-soft">{config.headerSubtitle || 'JEELCO Elevators'}</div>

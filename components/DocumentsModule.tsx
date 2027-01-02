@@ -8,6 +8,7 @@ import { useAuth } from '../contexts/AuthContext.tsx';
 import { ListPager, pageSlice, useListPage } from './PagedList.tsx';
 import { Modal, Field } from './ui.tsx';
 import { useDebouncedValue } from '../lib/useDebouncedValue.ts';
+import { isDisplayableAssetUrl } from '../lib/companyAssets.mjs';
 import { VoucherStats, VoucherBadge, voucherFontStyle, voucherInputClass, voucherLabelClass, voucherBtnClass, voucherBtnPrimaryClass, voucherBtnNavyClass, voucherThClass, voucherTdClass } from './VoucherPrint.tsx';
 
 const CATEGORIES: { id: DocumentCategory; label: string; color: string }[] = [
@@ -48,19 +49,12 @@ export const DocumentsModule: React.FC = () => {
     const [previewDoc, setPreviewDoc] = useState<CompanyDocument | null>(null);
     const [previewUrl, setPreviewUrl] = useState<string | null>(null);
 
-    // Load Config
+    // Load Config: only the resolved global config. The raw
+    // localStorage cache may hold a `storage:` ref or an expired
+    // signed URL, neither of which an <img> can load; DataContext
+    // resolves/sanitizes the config before sharing it.
     useEffect(() => {
-        if (globalConfig) {
-            setConfig(globalConfig);
-        } else {
-            const savedConfig = localStorage.getItem('jilco_quote_data');
-            if (savedConfig) {
-                try {
-                    const parsed = JSON.parse(savedConfig);
-                    if (parsed.config) setConfig(parsed.config);
-                } catch (e) { }
-            }
-        }
+        if (globalConfig) setConfig(globalConfig);
     }, [globalConfig]);
 
     // Handle Blob URL generation for preview to fix "Not Showing" issues with Data URIs
@@ -307,7 +301,7 @@ export const DocumentsModule: React.FC = () => {
             <div id="printable-area" dir="rtl" style={voucherFontStyle} className="jf-print-doc jf-documents-register relative mx-auto w-full max-w-[860px] rounded-md border border-slate-400 bg-white p-3.5 text-brand-ink print:max-w-none print:border-0 print:p-0">
                 <header className="flex flex-wrap items-center justify-between gap-3 rounded border-b-[3px] border-brand-teal bg-brand-navy px-3.5 py-2.5 text-white">
                     <div className="flex items-center gap-3">
-                        {config.logo && <img src={config.logo} alt="جيلكو للمصاعد" className="h-11 max-w-[40mm] rounded bg-white object-contain p-1" />}
+                        {isDisplayableAssetUrl(config.logo) && <img key={config.logo as string} src={config.logo as string} alt="جيلكو للمصاعد" className="h-11 max-w-[40mm] rounded bg-white object-contain p-1" onError={e => { e.currentTarget.style.display = 'none'; }} />}
                         <div>
                             <b className="text-[17px] font-black">{config.headerTitle || 'جيلكو للمصاعد'}</b>
                             <div className="text-[11px] font-bold text-brand-navy-soft">JEELCO Elevators — سجل الوثائق والمستندات</div>

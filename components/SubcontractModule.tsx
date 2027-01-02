@@ -537,10 +537,10 @@ export const SubcontractModule: React.FC = () => {
                 <div className="ms-auto flex flex-wrap items-center gap-1.5">
                     <span className="text-[11px] font-extrabold text-slate-500" role="status">{busy ? 'جارٍ الحفظ…' : syncStatus === 'syncing' ? 'جارٍ تحديث البيانات…' : syncStatus === 'error' ? 'تعذر تحديث البيانات' : 'البيانات محدثة'}</span>
                     <button onClick={() => void refresh().catch(() => {})} disabled={busy} className={voucherBtnClass}>تحديث</button>
-                    {activeTab === 'subcontractors' && (
+                    {(activeTab === 'subcontractors' || activeTab === 'dashboard') && (
                         <button disabled={!canManage || busy} onClick={() => { setCurrentSubcontractor({ status: 'active', rating: 3 }); setShowSubcontractorForm(true); }} className={voucherBtnPrimaryClass}><Plus size={15} /> مقاول جديد</button>
                     )}
-                    {activeTab === 'contracts' && (
+                    {(activeTab === 'contracts' || activeTab === 'dashboard') && (
                         <button disabled={!canManage || busy} onClick={() => { setCurrentSubcontract({ status: 'draft', progressPercentage: 0, payments: [], date: riyadhDateString() }); setShowSubcontractForm(true); }} className={voucherBtnPrimaryClass}><Plus size={15} /> عقد جديد</button>
                     )}
                 </div>
@@ -611,7 +611,10 @@ export const SubcontractModule: React.FC = () => {
                                     </div>
                                 ))}
                                 {subcontracts.filter(c => !c.archived && c.status === 'active').length === 0 && (
-                                    <p className="px-3 py-8 text-center font-black text-slate-500">لا توجد عقود نشطة حالياً</p>
+                                    <div className="px-3 py-8 text-center">
+                                        <p className="font-black text-slate-500">لا توجد عقود نشطة حالياً</p>
+                                        <button disabled={!canManage || busy} onClick={() => { setCurrentSubcontract({ status: 'draft', progressPercentage: 0, payments: [], date: riyadhDateString() }); setShowSubcontractForm(true); }} className={`${voucherBtnPrimaryClass} mt-3`}><Plus size={15} /> عقد جديد</button>
+                                    </div>
                                 )}
                             </div>
                         </div>

@@ -404,7 +404,8 @@ export const InvoiceModule: React.FC = () => {
       });
       const saved = !saveError && Boolean(savedRow);
       if (!saved) {
-        showEditorError('save', copy('تعذر حفظ الفاتورة في السحابة. تحقق من الاتصال أو رقم الفاتورة ثم أعد المحاولة.', 'The invoice could not be saved. Check your connection or invoice number and try again.'));
+        const detail = saveError?.message ? ` (${saveError.message})` : '';
+        showEditorError('save', copy('تعذر حفظ الفاتورة في السحابة. تحقق من الاتصال أو رقم الفاتورة ثم أعد المحاولة.', 'The invoice could not be saved. Check your connection or invoice number and try again.') + detail);
         return;
       }
       try { loggerService.addLog(currentUser, 'إصدار فاتورة', `رقم الفاتورة: ${currentInvoice.number}`, 'المحاسبة'); } catch (error) { console.error('Could not log invoice issuance:', error); }

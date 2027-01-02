@@ -202,7 +202,15 @@ const normalizeInvoiceRecord = (recordId: string, record: any) => {
     items,
     total,
     discount_amount: discount,
-    is_tax_inclusive: d?.isTaxInclusive !== false
+    is_tax_inclusive: d?.isTaxInclusive !== false,
+    invoice_type: d?.type || d?.invoiceType || 'standard',
+    supply_date: d?.supplyDate || null,
+    po_ref: d?.poRef || null,
+    notes: d?.notes || null,
+    customer_address: d?.customerAddress || null,
+    customer_phone: d?.customerPhone || null,
+    issued_at: d?.issuedAt || null,
+    qr_text: d?.qrText || null
   };
 };
 
@@ -213,26 +221,9 @@ async function saveInvoiceRecord(recordId: string, record: any) {
     });
     if (error) throw error;
     if (!data || typeof data !== 'object') throw new Error('The invoice save returned no updated totals');
-    // Quote link column arrives with the quotes lifecycle migration; before
-    // it, quote_ref/converted number on the quote still prevent duplicates.
-    const quoteId = record?.quoteId || record?.data?.quoteId;
-    const projectId = record?.projectId || record?.data?.projectId;
-    const projectName = record?.projectName || record?.data?.projectName || null;
-    {
-      const linkPatch: Record<string, unknown> = {
-        // Always write the project link so removing it in the editor clears
-        // the relational column instead of leaving a stale project behind.
-        project_legacy_id: projectId || null,
-        project_name: projectId ? projectName : null,
-      };
-      if (quoteId) {
-        linkPatch.quote_legacy_id = quoteId;
-        linkPatch.quote_ref = record?.quoteRef || record?.data?.quoteRef || null;
-      }
-      const { error: linkError } = await supabase.from('invoices').update(linkPatch)
-        .eq('legacy_id', recordId);
-      if (linkError) return { success: false, invoice: null };
-    }
+    // The RPC writes the invoice together with its quote/project links and
+    // document fields atomically; no follow-up update (the issued-invoice
+    // guard would reject it and report a saved invoice as failed).
     return { success: true, invoice: data };
   } catch (error) {
     console.error(`Invoice save failed for ${recordId}:`, error);
@@ -252,8 +243,25 @@ async function relationalVersionedWrite(table: string, payload: any, legacyId: s
   if (expectedVersion === null) {
     const { data, error } = await supabase.from(table).insert(payload).select('updated_at');
     if (error?.code === '23505') throw new RecordConflictError(collection, legacyId);
-    if (!error && data?.[0]?.updated_at) onVersion?.(data[0].updated_at);
-    return { error };
+    if (error) return { error };
+    if (data?.[0]?.updated_at) {
+      onVersion?.(data[0].updated_at);
+      return { error: null };
+    }
+    // Insert succeeded but returned no row (e.g. RLS hides the returning
+    // row): without the fresh version the next save would look like a
+    // conflict, so fetch it explicitly instead of succeeding silently.
+    let fetchedVersion: string | null = null;
+    try {
+      fetchedVersion = await cloudService.getRecordVersion(collection, legacyId);
+    } catch (fetchError) {
+      console.error(`Inserted ${collection}/${legacyId} but could not fetch its version:`, fetchError);
+    }
+    if (!fetchedVersion) {
+      throw new Error('تم حفظ السجل لكن تعذر جلب نسخته الحالية؛ حدّث الصفحة قبل إعادة الحفظ.');
+    }
+    onVersion?.(fetchedVersion);
+    return { error: null };
   }
   if (typeof expectedVersion === 'string') {
     const { data, error } = await supabase.from(table).update(payload)
@@ -612,12 +620,25 @@ export const cloudService = {
 
   // 8. رابط موقّع (24 ساعة) لصورة في الحاوية الخاصة
   async getImageUrl(path: string): Promise<string | null> {
-    const objectPath = cloudService.storagePathFromUrl(path) || path;
-    const { data, error } = await supabase.storage
-      .from(BUCKET)
-      .createSignedUrl(objectPath, 24 * 60 * 60);
-    if (error || !data?.signedUrl) return null;
-    return data.signedUrl;
+    try {
+      const objectPath = cloudService.storagePathFromUrl(path) || path;
+      const { data, error } = await supabase.storage
+        .from(BUCKET)
+        .createSignedUrl(objectPath, 24 * 60 * 60);
+      if (error) {
+        // Log the signing failure only; never the path or any URL.
+        console.error('Image signing failed:', error.message || error);
+        return null;
+      }
+      if (!data?.signedUrl) {
+        console.error('Image signing failed: no signed URL returned');
+        return null;
+      }
+      return data.signedUrl;
+    } catch (error: any) {
+      console.error('Image signing failed:', error?.message || error);
+      return null;
+    }
   },
 
   storagePathFromUrl(value: unknown): string | null {
@@ -638,11 +659,21 @@ export const cloudService = {
     for (const field of ['logo', 'stamp']) {
       const value = resolved[field] || resolved[`${field}Ref`] || null;
       if (!value) continue;
-      const { url, ref } = await resolveAssetValue(value, companyId,
-        path => cloudService.getImageUrl(path));
-      resolved[field] = url;
-      if (ref && ref !== url) resolved[`${field}Ref`] = ref;
-      else delete resolved[`${field}Ref`];
+      // Each field resolves independently: a signing failure for one
+      // (e.g. the stamp) must not take the other (the logo) down with it.
+      try {
+        const { url, ref } = await resolveAssetValue(value, companyId,
+          path => cloudService.getImageUrl(path));
+        resolved[field] = url;
+        if (ref && ref !== url) resolved[`${field}Ref`] = ref;
+        else delete resolved[`${field}Ref`];
+      } catch (error: any) {
+        console.error(`Config image resolve failed for ${field}:`, error?.message || error);
+        resolved[field] = null;
+        if (!resolved[`${field}Ref`] && typeof value === 'string' && value.startsWith('storage:')) {
+          resolved[`${field}Ref`] = value;
+        }
+      }
     }
     return resolved;
   },

@@ -483,6 +483,20 @@ export const ContractModule: React.FC = () => {
         setSavedSnapshot(JSON.stringify({ contract: candidate, specs: nextSpecs }));
         return candidate;
       }
+      if (!recordId) {
+        // The save may have landed even though it reported failure (its
+        // version could not be captured): if the record is already in the
+        // list under the same id, adopt it as saved instead of retrying
+        // under a new number and duplicating the contract.
+        const existing = records.find(record => record.id === id);
+        if (existing) {
+          setRecordId(id);
+          setContract(existing.data);
+          setSpecs(existing.specs);
+          setSavedSnapshot(JSON.stringify({ contract: existing.data, specs: existing.specs }));
+          return existing.data;
+        }
+      }
       if (recordId) break; // existing record: failure is not a numbering clash
     }
     return null;

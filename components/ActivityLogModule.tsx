@@ -1,5 +1,5 @@
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { Activity, Search, Trash2, RefreshCw, Printer, ArrowLeft } from 'lucide-react';
 import { UserLog, UserRole } from '../types';
 import { loggerService } from '../services/loggerService';
@@ -42,16 +42,24 @@ export const ActivityLogModule: React.FC = () => {
   const debouncedSearch = useDebouncedValue(searchTerm);
   const { page: listPage, setPage: setListPage } = useListPage([debouncedSearch, filterUser, filterModule, fromDate, toDate]);
 
+  // Monotonic request counter: a slow earlier response must never overwrite
+  // the result of a newer refresh (focus + manual refresh race).
+  const loadSeq = useRef(0);
   const loadLogs = () => {
+    const seq = ++loadSeq.current;
     const localLogs = loggerService.getLogs();
-    setLogs(localLogs);
+    // Seed from this device's cache only when nothing is shown yet. On every
+    // later refresh the already-loaded server events stay on screen while
+    // loading (and on error) instead of collapsing to the device copy.
+    setLogs(prev => (prev.length ? prev : localLogs));
     setLoading(true);
     void loggerService.getServerLogs().then(({ logs: serverLogs, error }) => {
+      if (seq !== loadSeq.current) return;
       setLoading(false);
       if (error) {
         // A failed server read is not an empty log: say so and keep the
-        // device cache visible instead of rendering zero counters.
-        setLoadError('تعذر تحميل سجل النشاط من الخادم. المعروض نسخة هذا الجهاز فقط؛ اضغط تحديث للمحاولة مجددًا.');
+        // currently displayed events instead of rendering zero counters.
+        setLoadError('تعذر تحديث سجل النشاط من الخادم. المعروض آخر نسخة متاحة؛ اضغط تحديث للمحاولة مجددًا.');
         return;
       }
       setLoadError('');

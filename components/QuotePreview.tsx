@@ -3,6 +3,14 @@ import React from 'react';
 import { QuoteItem, QuoteDetails, CompanyConfig, TechnicalSpecs } from '../types.ts';
 import { Phone, Mail, MapPin, ShieldCheck, Zap, CreditCard, Award, FileText, CheckCircle2, Star, Briefcase, Clock, Scale, ImageIcon } from 'lucide-react';
 import { roundMoney } from '../lib/money.mjs';
+import { isDisplayableAssetUrl } from '../lib/companyAssets.mjs';
+
+// A logo/stamp that fails to load (expired signed URL) hides itself
+// instead of leaving a broken-image icon in the printout. key={src}
+// on the <img> remounts it when a fresh URL arrives, undoing the hide.
+const hideBrokenImage = (e: React.SyntheticEvent<HTMLImageElement>) => {
+    e.currentTarget.style.display = 'none';
+};
 
 interface QuotePreviewProps {
     items: QuoteItem[];
@@ -26,8 +34,8 @@ const QuoteHeader: React.FC<{ config: CompanyConfig }> = ({ config }) => (
             {config.taxNumber?.trim() && <p className="text-[9px] text-gray-500 font-bold border-r-2 border-brand-teal pr-2 leading-tight">الرقم الضريبي: {config.taxNumber}</p>}
         </div>
         <div className="w-1/3 flex justify-center">
-            {config.logo ? (
-                <img src={config.logo} alt="شعار جيلكو" className="max-h-28 max-w-full w-auto object-contain print:max-h-16" crossOrigin="anonymous" />
+            {isDisplayableAssetUrl(config.logo) ? (
+                <img key={config.logo as string} src={config.logo as string} alt="شعار جيلكو" className="max-h-28 max-w-full w-auto object-contain print:max-h-16" onError={hideBrokenImage} />
             ) : null}
         </div>
         <div className="w-1/3 text-left flex flex-col items-start" dir="ltr">
@@ -207,9 +215,9 @@ export const QuotePreview: React.FC<QuotePreviewProps> = ({ items, details, tech
                                                     <p className="font-black text-[9px] mb-12 print:mb-4 text-gray-400 uppercase tracking-[0.2em]">Authorized Signature</p>
                                                     <div className="border-b-2 border-jilco-900 mx-auto w-48 mb-2"></div>
                                                     <p className="font-black text-jilco-900 text-xs uppercase">{config.headerTitle || 'الشركة'}</p>
-                                                    {config.stamp && (details.status === 'sent' || details.status === 'accepted') && (
+                                                    {isDisplayableAssetUrl(config.stamp) && (details.status === 'sent' || details.status === 'accepted') && (
                                                         <div className="absolute left-1/2 -translate-x-1/2 bottom-[30px] z-50 pointer-events-none">
-                                                            <img src={config.stamp} alt="stamp" className="h-32 mx-auto mix-blend-multiply opacity-95 brightness-90 print:h-24" />
+                                                            <img key={config.stamp as string} src={config.stamp as string} alt="stamp" className="h-32 mx-auto mix-blend-multiply opacity-95 brightness-90 print:h-24" onError={hideBrokenImage} />
                                                         </div>
                                                     )}
                                                 </div>

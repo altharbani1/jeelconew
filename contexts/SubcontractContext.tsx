@@ -22,7 +22,15 @@ function useSubcontractState(enabled = true) {
         // Identity switch: never paint the previous company's records.
         setTimeout(() => { setSubcontractors([]); setSubcontracts([]); setWorkOrders([]); setReceipts([]); setVouchers([]); }, 0);
     }
-    const canManage = ['admin', 'manager'].includes(user?.role || '');
+    // Mirror the database rule (has_app_permission('view_subcontracts',
+    // array['manager','accountant'])): admin always; otherwise a stored
+    // custom_permissions list decides when present, else the role default
+    // (manager/accountant). The old admin/manager-only check hid the create
+    // buttons from users the database would have allowed.
+    const canManage = user?.role === 'admin'
+        || (Array.isArray(user?.custom_permissions)
+            ? user.custom_permissions.includes('view_subcontracts' as never)
+            : ['manager', 'accountant'].includes(user?.role || ''));
     const canEngineer = ['admin', 'manager', 'technician'].includes(user?.role || '');
     const canFinance = ['admin', 'manager', 'accountant'].includes(user?.role || '');
     const canView = canLoad(user, ['view_subcontracts', 'view_reports', 'view_manager_dashboard', 'view_approvals', 'view_projects']);
@@ -80,7 +88,7 @@ function useSubcontractState(enabled = true) {
         }
         finally { locked.current = false; setBusy(false); }
     };
-    const manage = () => { if (!canManage) throw new Error('هذه العملية تتطلب صلاحية مدير.'); };
+    const manage = () => { if (!canManage) throw new Error('هذه العملية تتطلب صلاحية إدارة عقود الباطن.'); };
     return {
         subcontractors, subcontracts, workOrders, receipts, vouchers, syncStatus, busy, error, canManage, canEngineer, canFinance, refresh,
         addSubcontractor: (data: Omit<Subcontractor, 'id' | 'createdAt'>) => run(async () => {
@@ -130,7 +138,7 @@ function useSubcontractState(enabled = true) {
         }),
         deleteWorkOrder: (id: string) => run(() => subcontractService.removeDocument('subcontract_work_orders', company!, id)),
         deleteReceipt: (id: string) => run(() => subcontractService.removeDocument('subcontract_receipts', company!, id)),
-        deleteVoucher: (id: string) => run(async () => { if (!canManage) throw new Error('هذه العملية تتطلب صلاحية مدير.'); await subcontractService.removeDocument('subcontract_vouchers', company!, id); }),
+        deleteVoucher: (id: string) => run(async () => { if (!canManage) throw new Error('هذه العملية تتطلب صلاحية إدارة عقود الباطن.'); await subcontractService.removeDocument('subcontract_vouchers', company!, id); }),
         getAccountStatement: (subcontractId: string) => subcontractService.accountStatement(company!, subcontractId),
         uploadSubcontractAttachment: (id: string, file: File, _type: 'image' | 'pdf') => run(async () => {
             manage(); await subcontractService.upload(company!, id, file, user!.id);

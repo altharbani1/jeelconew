@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useCallback, Dispatch, SetStateAction } from 'react';
 import { cloudService } from '../services/cloudService';
-import { createKeyedQueue, isRecordConflict } from './syncGuards.mjs';
+import { createKeyedQueue, isRecordConflict, RecordConflictError } from './syncGuards.mjs';
 import { isSensitiveCollection } from './localDataCleanup.mjs';
 import { scopedCacheKey, writeScopedCache } from './cachePolicy.mjs';
 
@@ -333,7 +333,7 @@ export const useCloudSync = (modules: SyncModule[], cacheScope?: string, options
         if (!cacheScope || currentScope.current !== cacheScope) return false;
         setSyncStatus('syncing');
         const recordKey = versionKey(collection, id);
-        const expectedVersion: string | null | undefined = versions.current.get(recordKey)
+        let expectedVersion: string | null | undefined = versions.current.get(recordKey)
             ?? (knownRecords.current.has(recordKey) ? undefined : null);
         const onVersion = (version: string) => {
             versions.current.set(recordKey, version);
@@ -341,6 +341,21 @@ export const useCloudSync = (modules: SyncModule[], cacheScope?: string, options
         };
         let rollbackOnThrow: (() => void) | null = null;
         try {
+            if (expectedVersion === undefined) {
+                // Known record whose version we never captured (e.g. its
+                // insert returned no row): fetch the current version and
+                // save against it instead of raising a phantom conflict.
+                try {
+                    expectedVersion = await cloudService.getRecordVersion(collection, id);
+                } catch (fetchError) {
+                    console.error(`Could not fetch current version for ${collection}/${id}:`, fetchError);
+                    const conflict = new RecordConflictError(collection, id);
+                    conflict.message = 'تعذر التحقق من نسخة السجل الحالية؛ حدّث الصفحة ثم أعد المحاولة.';
+                    throw conflict;
+                }
+                if (currentScope.current !== cacheScope) return false;
+                if (expectedVersion) onVersion(expectedVersion);
+            }
             const mod = modulesRef.current.find(m => m.collection === collection);
             if (collection === 'jilco_projects' || collection === 'jilco_phases' || collection === 'jilco_customers' || collection === 'jilco_tax_notes' || collection.startsWith('jilco_hr_') || collection.startsWith('jilco_maintenance_') || collection === 'jilco_warranties_archive' || collection.startsWith('jilco_bank_') || collection.startsWith('jilco_approval')) {
                 const saved = await cloudService.saveRecord(collection, id, data, previousCustomer, stored => { data = stored; }, expectedVersion, onVersion);

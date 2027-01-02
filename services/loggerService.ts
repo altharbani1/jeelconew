@@ -5,6 +5,46 @@ import { redactLogText } from '../lib/companyAssets.mjs';
 const LOG_KEY = 'jilco_user_logs';
 
 /**
+ * Trigger-written audit rows carry the raw operation (insert/update/delete)
+ * and table/collection name. Present them in Arabic at mapping time; client
+ * events already carry Arabic action/module text and pass through untouched.
+ */
+const TRIGGER_ACTION_LABELS: Record<string, string> = {
+  insert: 'إنشاء',
+  update: 'تعديل',
+  delete: 'حذف',
+};
+const MODULE_LABELS: Record<string, string> = {
+  customers: 'العملاء',
+  contracts: 'العقود',
+  quotes: 'عروض الأسعار',
+  invoices: 'المحاسبة',
+  receipts: 'المحاسبة',
+  jilco_expenses_archive: 'المصروفات',
+  jilco_purchase_invoices: 'المشتريات',
+  jilco_suppliers: 'الموردون',
+  jilco_inventory_transactions: 'المخزون',
+  jilco_supplier_products: 'المخزون',
+  jilco_projects: 'المشاريع',
+  jilco_phases: 'المشاريع',
+  subcontracts: 'عقود الباطن',
+  financial_claims: 'المطالبات',
+  documents: 'الوثائق',
+  app_users: 'المستخدمون',
+};
+const moduleLabel = (row: any): string => {
+  // entity_kind holds the collection for realtime rows (module is then the
+  // storage table); for client events it is 'client_event' and module holds
+  // the Arabic section, so try entity_kind first, then module.
+  for (const key of [row.entity_kind, row.module]) {
+    if (typeof key !== 'string' || !key) continue;
+    if (MODULE_LABELS[key]) return MODULE_LABELS[key];
+    if (key.startsWith('jilco_hr_')) return 'الموظفون';
+  }
+  return row.module || row.entity_kind || '';
+};
+
+/**
  * B-03: activity is recorded in the server-side append-only audit log
  * (activity_log via log_activity RPC, actor/company derived from the
  * session). The local copy is only an immediate display cache and is
@@ -69,25 +109,34 @@ export const loggerService = {
         .select('id, user_id, actor_role, action, module, entity_kind, entity_ref, details, created_at')
         .order('created_at', { ascending: false })
         .limit(limit);
-      data = table.data;
-      error = table.error || rpc.error;
+      // Only a failure of BOTH reads is an error: a successful table read
+      // must not be thrown away because the RPC failed (that collapsed the
+      // visible log from the recorded server events to the device cache).
+      if (!table.error && Array.isArray(table.data)) {
+        data = table.data;
+      } else {
+        error = table.error || rpc.error;
+      }
     }
     if (error || !data) {
       console.error('Server activity log read failed:', error?.message || error);
       return { logs: null, error: error?.message || 'تعذر قراءة سجل النشاط من الخادم' };
     }
-    return { error: null, logs: data.map((row: any) => ({
-      id: row.id,
-      userId: row.user_id || '',
-      userName: row.details?.actor_name || (row.user_id ? 'مستخدم' : 'النظام'),
-      userRole: (row.actor_role || 'manager') as UserLog['userRole'],
-      action: row.action || '',
-      details: typeof row.details?.text === 'string'
-        ? row.details.text
-        : [row.entity_kind, row.entity_ref].filter(Boolean).join(' · '),
-      module: row.module || row.entity_kind || '',
-      timestamp: row.created_at,
-    })) };
+    return { error: null, logs: data.map((row: any) => {
+      const label = moduleLabel(row);
+      return {
+        id: row.id,
+        userId: row.user_id || '',
+        userName: row.details?.actor_name || (row.user_id ? 'مستخدم' : 'النظام'),
+        userRole: (row.actor_role || 'manager') as UserLog['userRole'],
+        action: TRIGGER_ACTION_LABELS[String(row.action || '').toLowerCase()] || row.action || '',
+        details: typeof row.details?.text === 'string'
+          ? row.details.text
+          : [label, row.entity_ref].filter(Boolean).join(' · '),
+        module: label,
+        timestamp: row.created_at,
+      };
+    }) };
   },
 
   /** Clears only this device's display cache; server history is append-only. */
