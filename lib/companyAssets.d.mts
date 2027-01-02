@@ -1,4 +1,5 @@
 export const ASSET_REF_PREFIX: string;
+export function isDisplayableAssetUrl(value: unknown): boolean;
 export function storagePathFromValue(value: unknown): string | null;
 export function assetCandidatePaths(value: unknown, companyId?: string | null): string[];
 export function assetReferenceForSave(value: unknown, companyId?: string | null): string | null;
