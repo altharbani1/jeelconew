@@ -168,7 +168,7 @@ export const InvoiceModule: React.FC = () => {
   const [noteError, setNoteError] = useState('');
 
   const allTaxNotes = (taxNotes || []) as TaxNoteData[];
-  const currentInvoice = (archivedInvoice && invoices.find((invoice: InvoiceData) => invoice.number === archivedInvoice.number))
+  const currentInvoice: InvoiceData = (archivedInvoice && invoices.find((invoice: InvoiceData) => invoice.number === archivedInvoice.number))
     || archivedInvoice || draftInvoice;
   const today = localDateString();
   // The database paid_amount already includes opening_paid_amount, so the
@@ -566,6 +566,11 @@ export const InvoiceModule: React.FC = () => {
     const amounts = calculateTaxNoteAmounts(items, candidate.discountAmount, candidate.isTaxInclusive);
     const issuedAt = new Date().toISOString();
     const year = Number(candidate.date.slice(0, 4)) || new Date().getFullYear();
+    const reservedNoteNumber = issue && !currentNote.number
+      ? await (await import('../services/cloudService')).cloudService
+          .reserveDocumentNumber(candidate.kind === 'debit' ? 'tax_note_debit' : 'tax_note_credit', year, candidate.id)
+          .catch(() => null)
+      : null;
     const toSave: TaxNoteData = {
       ...candidate,
       customerId: original.customerId,
@@ -581,7 +586,7 @@ export const InvoiceModule: React.FC = () => {
       updatedAt: issuedAt,
       ...(issue ? {
         status: 'issued' as const,
-        number: currentNote.number || nextTaxNoteNumber(allTaxNotes, candidate.kind, year),
+        number: currentNote.number || reservedNoteNumber || nextTaxNoteNumber(allTaxNotes, candidate.kind, year),
         issuedAt,
         qrText: zatcaQrText({
           sellerName: config.headerTitle,
@@ -631,9 +636,9 @@ export const InvoiceModule: React.FC = () => {
   /* ---------------- shared shell ---------------- */
   const shell = (title: string, children: React.ReactNode) => (
     <div lang={language} dir={direction} style={voucherFontStyle}
-      className="flex-1 overflow-auto bg-[#eef1f3] text-[13px] text-[#14202e] print:overflow-visible print:bg-white">
+      className="flex-1 overflow-auto bg-brand-surface text-[13px] text-brand-ink print:overflow-visible print:bg-white">
       <header className="no-print sticky top-0 z-20 flex items-center gap-2.5 border-b border-slate-300 bg-white px-3 py-2">
-        <h1 className="m-0 text-[15px] font-black text-[#1b2b5b]">{title}</h1>
+        <h1 className="m-0 text-[15px] font-black text-brand-navy">{title}</h1>
         <div className="hidden max-w-[420px] flex-1 sm:block">
           <input title="بحث الفواتير" type="text" placeholder="بحث برقم الفاتورة أو العميل أو الرقم الضريبي…"
             value={searchTerm}
@@ -642,7 +647,7 @@ export const InvoiceModule: React.FC = () => {
         </div>
         {currentUser?.name && (
           <div className="ms-auto flex items-center gap-2 font-extrabold text-slate-700">
-            <span className="grid h-[30px] w-[30px] place-items-center rounded-full bg-[#087474] font-black text-white">
+            <span className="grid h-[30px] w-[30px] place-items-center rounded-full bg-brand-teal font-black text-white">
               {currentUser.name.trim().charAt(0) || 'م'}
             </span>
             <span className="hidden sm:inline">{currentUser.name}</span>
@@ -650,7 +655,7 @@ export const InvoiceModule: React.FC = () => {
         )}
       </header>
       <div className="mx-auto grid max-w-[1400px] gap-3 p-3 pb-20 sm:pb-3 [&>*]:min-w-0">{children}</div>
-      <nav aria-label="تنقل فواتير الضريبة" className="no-print fixed inset-x-0 bottom-0 z-30 flex bg-[#1b2b5b] sm:hidden">
+      <nav aria-label="تنقل فواتير الضريبة" className="no-print fixed inset-x-0 bottom-0 z-30 flex bg-brand-navy sm:hidden">
         {([
           ['الفواتير', () => { setListTab('all'); setViewMode('list'); }, viewMode === 'list' && listTab === 'all'],
           ['بانتظار الدفع', () => { setListTab('pending'); setViewMode('list'); }, viewMode === 'list' && listTab === 'pending'],
@@ -659,7 +664,7 @@ export const InvoiceModule: React.FC = () => {
           ['+ جديدة', () => { void handleCreateNew(); }, viewMode === 'editor'],
         ] as Array<[string, () => void, boolean]>).map(([label, action, active]) => (
           <button key={label} onClick={action}
-            className={`flex-1 px-1 py-3 text-xs font-extrabold ${active ? 'bg-[#087474]/40 text-white' : 'text-[#d7e0f2]'}`}>
+            className={`flex-1 px-1 py-3 text-xs font-extrabold ${active ? 'bg-brand-teal/40 text-white' : 'text-brand-navy-pale'}`}>
             {label}
           </button>
         ))}
@@ -697,28 +702,28 @@ export const InvoiceModule: React.FC = () => {
     const printLines = allocateInvoiceLineTaxes(printItems, 0, doc.isTaxInclusive, doc.qrTax);
     return (
       <div id="printable-area" lang="ar" dir="rtl" style={voucherFontStyle}
-        className="print-document jf-print-doc jf-tax-document relative mx-auto w-full max-w-[900px] overflow-hidden rounded-md border border-slate-400 bg-white text-[#14202e] print:max-w-none print:border-0">
+        className="print-document jf-print-doc jf-tax-document relative mx-auto w-full max-w-[900px] overflow-hidden rounded-md border border-slate-400 bg-white text-brand-ink print:max-w-none print:border-0">
         {doc.banner && <div className="border-b border-red-200 bg-red-50 p-2 text-center font-black text-red-900">{doc.banner}</div>}
         {doc.draft && <div className="jf-draft-banner border-b border-amber-200 bg-amber-50 p-2 text-center font-black text-amber-900">مسودة غير صادرة — لا تُعتمد ضريبيًا</div>}
-        <header className="flex flex-wrap items-center justify-between gap-3 border-b-4 border-[#087474] bg-[#1b2b5b] px-4 py-3 text-white print:py-2">
+        <header className="flex flex-wrap items-center justify-between gap-3 border-b-4 border-brand-teal bg-brand-navy px-4 py-3 text-white print:py-2">
           <div className="flex items-center gap-3">
             {config.logo
               ? <img src={config.logo} alt="جيلكو للمصاعد" className="h-11 max-w-[40mm] rounded bg-white object-contain p-1" />
               : <div dir="ltr" className="leading-none"><div className="text-[24px] font-black tracking-[0.16em]">JEELCO</div><div className="mt-1 text-[9px] font-bold tracking-[0.5em] text-[#7dd3c8]">ELEVATORS</div></div>}
             <div>
               <b className="text-[17px] font-black">جيلكو للمصاعد</b>
-              <div className="text-[11px] font-bold text-[#b9c6e4]">{config.headerTitle}</div>
-              <div className="text-[11px] font-bold text-[#b9c6e4]">جيلكو المالية | JEELCO Finance</div>
+              <div className="text-[11px] font-bold text-brand-navy-soft">{config.headerTitle}</div>
+              <div className="text-[11px] font-bold text-brand-navy-soft">جيلكو المالية | JEELCO Finance</div>
             </div>
           </div>
-          <div className="text-left text-[11px] font-bold text-[#b9c6e4]">
+          <div className="text-left text-[11px] font-bold text-brand-navy-soft">
             <div>الرقم الضريبي<br /><b dir="ltr" className="text-[13px] text-white">{config.taxNumber}</b></div>
             {config.commercialRegistration && <div>السجل التجاري<br /><b dir="ltr" className="text-[13px] text-white">{config.commercialRegistration}</b></div>}
           </div>
         </header>
         <div className="space-y-3 p-3.5 sm:p-4 print:space-y-2 print:p-3">
           <div className="text-center">
-            <h2 className="m-0 text-[22px] font-black text-[#1b2b5b]">{doc.title}</h2>
+            <h2 className="m-0 text-[22px] font-black text-brand-navy">{doc.title}</h2>
             <p className="m-0 text-[11px] font-bold text-slate-500">{doc.subtitle}</p>
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
@@ -733,7 +738,7 @@ export const InvoiceModule: React.FC = () => {
             <dl className="m-0 overflow-hidden rounded border border-slate-300">
               <div className="grid grid-cols-[130px_1fr] border-b border-slate-200">
                 <dt className="bg-slate-100 px-3 py-2 font-black text-slate-600">العميل</dt>
-                <dd className="m-0 px-3 py-2 font-black text-[#1b2b5b]">{doc.customerName || 'عميل نقدي'}</dd>
+                <dd className="m-0 px-3 py-2 font-black text-brand-navy">{doc.customerName || 'عميل نقدي'}</dd>
               </div>
               {doc.customerVatNumber && <div className="grid grid-cols-[130px_1fr] border-b border-slate-200"><dt className="bg-slate-100 px-3 py-2 font-black text-slate-600">الرقم الضريبي</dt><dd className="m-0 px-3 py-2 font-bold" dir="ltr">{doc.customerVatNumber}</dd></div>}
               {doc.customerAddress && <div className="grid grid-cols-[130px_1fr] border-b border-slate-200"><dt className="bg-slate-100 px-3 py-2 font-black text-slate-600">العنوان</dt><dd className="m-0 px-3 py-2 font-bold">{doc.customerAddress}</dd></div>}
@@ -779,11 +784,11 @@ export const InvoiceModule: React.FC = () => {
           </div>
           <div className="grid items-start gap-4 sm:grid-cols-[minmax(0,1fr)_300px_auto]">
             <div className="min-w-0">
-              <p className="m-0 font-black text-[#1b2b5b]">المبلغ كتابة: {amountInArabicWords(doc.qrTotal)}</p>
+              <p className="m-0 font-black text-brand-navy">المبلغ كتابة: {amountInArabicWords(doc.qrTotal)}</p>
               {doc.notes && <p className="mt-2 whitespace-pre-line font-bold text-slate-600">ملاحظات: {doc.notes}</p>}
               {(config.bankAccounts || []).some(bank => bank.bankName?.trim()) && (
                 <div className="mt-3 rounded border border-slate-300 p-2.5">
-                  <b className="text-[#087474]">بيانات التحويل البنكي</b>
+                  <b className="text-brand-teal">بيانات التحويل البنكي</b>
                   {(config.bankAccounts || []).filter(bank => bank.bankName?.trim()).map(bank => (
                     <div key={bank.id} className="mt-1 font-bold text-slate-700">
                       {bank.bankName} — {config.headerTitle}
@@ -796,7 +801,7 @@ export const InvoiceModule: React.FC = () => {
             </div>
             <table className="w-full border-collapse"><tbody>
               {doc.totals.map(([label, value, grand]) => (
-                <tr key={label} className={grand ? 'bg-[#087474] font-black text-white' : ''}>
+                <tr key={label} className={grand ? 'bg-brand-teal font-black text-white' : ''}>
                   <td className="border border-slate-300 px-3 py-1.5 font-bold">{label}</td>
                   <td className="border border-slate-300 px-3 py-1.5 font-black" dir="ltr"><span className="whitespace-nowrap">{money(value)}</span></td>
                 </tr>
@@ -1008,7 +1013,7 @@ export const InvoiceModule: React.FC = () => {
           <nav aria-label="حالات الفواتير" className="flex flex-wrap gap-1.5">
             {tabs.map(([tab, label]) => (
               <button key={tab} onClick={() => setListTab(tab)} aria-pressed={listTab === tab}
-                className={`min-h-10 rounded border px-3.5 py-1.5 font-extrabold transition sm:min-h-8 ${listTab === tab ? 'border-[#1b2b5b] bg-[#1b2b5b] text-white' : 'border-slate-300 bg-white text-slate-600 hover:bg-slate-50'}`}>
+                className={`min-h-10 rounded border px-3.5 py-1.5 font-extrabold transition sm:min-h-8 ${listTab === tab ? 'border-brand-navy bg-brand-navy text-white' : 'border-slate-300 bg-white text-slate-600 hover:bg-slate-50'}`}>
                 {label}
               </button>
             ))}
@@ -1026,9 +1031,9 @@ export const InvoiceModule: React.FC = () => {
 
         <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
           {([
-            ['فواتير هذا الشهر', String(monthInvoices.length), 'text-[#1b2b5b]'],
-            ['إجمالي الشهر بعد الإشعارات', `${moneyShort(monthTotal)} ر.س`, 'text-[#1b2b5b]'],
-            ['ضريبة المخرجات هذا الشهر 15%', `${moneyShort(monthVat)} ر.س`, 'text-[#087474]'],
+            ['فواتير هذا الشهر', String(monthInvoices.length), 'text-brand-navy'],
+            ['إجمالي الشهر بعد الإشعارات', `${moneyShort(monthTotal)} ر.س`, 'text-brand-navy'],
+            ['ضريبة المخرجات هذا الشهر 15%', `${moneyShort(monthVat)} ر.س`, 'text-brand-teal'],
             ['مستحق ومتأخر على العملاء', `${moneyShort(overdueDue)} ر.س`, 'text-red-700'],
           ] as Array<[string, string, string]>).map(([label, value, tone]) => (
             <div key={label} className="rounded-md border border-slate-300 bg-white px-3 py-2.5">
@@ -1079,7 +1084,7 @@ export const InvoiceModule: React.FC = () => {
                 <tbody>
                   {pageSlice<any>(filteredNotes, listPage).map(note => (
                     <tr key={note.id} className="hover:bg-slate-50">
-                      <td className={`${voucherTdClass} font-black text-[#1b2b5b]`} dir="ltr">{note.number || 'مسودة'}</td>
+                      <td className={`${voucherTdClass} font-black text-brand-navy`} dir="ltr">{note.number || 'مسودة'}</td>
                       <td className={voucherTdClass}><VoucherBadge tone={note.kind === 'credit' ? 'out' : 'in'}>{note.kind === 'credit' ? 'دائن' : 'مدين'}</VoucherBadge></td>
                       <td className={voucherTdClass} dir="ltr">{note.originalInvoiceNumber}</td>
                       <td className={`${voucherTdClass} whitespace-normal`}><b>{note.customerName}</b>
@@ -1113,7 +1118,7 @@ export const InvoiceModule: React.FC = () => {
                     const linkedNotes = issuedNotesForInvoice(allTaxNotes, invoice.number);
                     return (
                       <tr key={invoice.number} className="hover:bg-slate-50">
-                        <td className={`${voucherTdClass} font-black text-[#1b2b5b]`} dir="ltr">{invoice.number}</td>
+                        <td className={`${voucherTdClass} font-black text-brand-navy`} dir="ltr">{invoice.number}</td>
                         <td className={`${voucherTdClass} whitespace-normal`}><b>{invoice.customerName}</b>
                           <small className="block text-slate-500">{invoice.type === 'simplified' ? 'مبسطة' : 'ضريبية'}
                             {invoice.customerVatNumber ? ` · ${invoice.customerVatNumber}` : ''}
@@ -1177,9 +1182,9 @@ export const InvoiceModule: React.FC = () => {
           <button onClick={() => { setEditorError(null); setViewMode('list'); }} className={voucherBtnClass}>
             <ArrowLeft size={16} /> رجوع للفواتير
           </button>
-          <b className="text-[15px] font-black text-[#1b2b5b]">فاتورة ضريبية جديدة</b>
+          <b className="text-[15px] font-black text-brand-navy">فاتورة ضريبية جديدة</b>
           <VoucherBadge tone="draft">مسودة غير صادرة</VoucherBadge>
-          <span dir="ltr" className="rounded border border-[#1b2b5b] px-2.5 py-1 font-black text-[#1b2b5b]">{currentInvoice.number}</span>
+          <span dir="ltr" className="rounded border border-brand-navy px-2.5 py-1 font-black text-brand-navy">{currentInvoice.number}</span>
           <div className="ms-auto flex flex-wrap gap-2">
             <button disabled title="أصدر الفاتورة أولًا" className={voucherBtnClass}><Printer size={15} /> طباعة</button>
             <button disabled title="أصدر الفاتورة أولًا" className={voucherBtnClass}><Share2 size={15} /> مشاركة</button>
@@ -1399,7 +1404,7 @@ export const InvoiceModule: React.FC = () => {
                   <tr><td className="border border-slate-200 px-3 py-1.5 font-bold text-slate-600">إجمالي الخصم</td><td className="border border-slate-200 px-3 py-1.5" dir="ltr">{money(totalDiscount)}</td></tr>
                   <tr><td className="border border-slate-200 px-3 py-1.5 font-bold text-slate-600">الخاضع للضريبة</td><td className="border border-slate-200 px-3 py-1.5" dir="ltr">{money(amounts.baseAmount)}</td></tr>
                   <tr><td className="border border-slate-200 px-3 py-1.5 font-bold text-slate-600">ضريبة القيمة المضافة 15%</td><td className="border border-slate-200 px-3 py-1.5" dir="ltr">{money(amounts.taxAmount)}</td></tr>
-                  <tr className="bg-[#087474] font-black text-white"><td className="border border-[#087474] px-3 py-2">الإجمالي شامل الضريبة (ر.س)</td><td className="border border-[#087474] px-3 py-2" dir="ltr">{money(amounts.grandTotal)}</td></tr>
+                  <tr className="bg-brand-teal font-black text-white"><td className="border border-brand-teal px-3 py-2">الإجمالي شامل الضريبة (ر.س)</td><td className="border border-brand-teal px-3 py-2" dir="ltr">{money(amounts.grandTotal)}</td></tr>
                 </tbody></table>
               </div>
             </section>
@@ -1417,7 +1422,7 @@ export const InvoiceModule: React.FC = () => {
           </fieldset>
         </div>
         <section className="grid gap-2">
-          <h2 className="no-print m-0 text-sm font-black text-[#1b2b5b]">معاينة الطباعة A4</h2>
+          <h2 className="no-print m-0 text-sm font-black text-brand-navy">معاينة الطباعة A4</h2>
           {invoicePaper(currentInvoice, true)}
         </section>
       </>
@@ -1437,9 +1442,9 @@ export const InvoiceModule: React.FC = () => {
           <button onClick={() => { setViewMode('list'); setArchivedInvoice(null); }} className={voucherBtnClass}>
             <ArrowLeft size={16} /> رجوع للفواتير
           </button>
-          <b className="text-[15px] font-black text-[#1b2b5b]">تفاصيل فاتورة ضريبية</b>
+          <b className="text-[15px] font-black text-brand-navy">تفاصيل فاتورة ضريبية</b>
           <VoucherBadge tone={status.tone}>{status.label}</VoucherBadge>
-          <span dir="ltr" className="rounded border border-[#1b2b5b] px-2.5 py-1 font-black text-[#1b2b5b]">{invoice.number}</span>
+          <span dir="ltr" className="rounded border border-brand-navy px-2.5 py-1 font-black text-brand-navy">{invoice.number}</span>
           <div className="ms-auto flex flex-wrap gap-2">
             {invoice.status !== 'cancelled' && (
               <>
@@ -1481,7 +1486,7 @@ export const InvoiceModule: React.FC = () => {
               <tbody>
                 {linkedNotes.map(note => (
                   <tr key={note.id} className="hover:bg-slate-50">
-                    <td className={`${voucherTdClass} font-black text-[#1b2b5b]`} dir="ltr">{note.number || 'مسودة'}</td>
+                    <td className={`${voucherTdClass} font-black text-brand-navy`} dir="ltr">{note.number || 'مسودة'}</td>
                     <td className={voucherTdClass}><VoucherBadge tone={note.kind === 'credit' ? 'out' : 'in'}>{note.kind === 'credit' ? 'دائن' : 'مدين'}</VoucherBadge></td>
                     <td className={voucherTdClass} dir="ltr">{note.date}</td>
                     <td className={`${voucherTdClass} whitespace-normal`}>{note.reason}</td>
@@ -1527,14 +1532,14 @@ export const InvoiceModule: React.FC = () => {
             <div className="flex gap-1.5" role="group" aria-label="نوع الإشعار">
               {(['credit', 'debit'] as const).map(kind => (
                 <button key={kind} onClick={() => setNote({ kind })} aria-pressed={note.kind === kind}
-                  className={`min-h-10 rounded border px-3.5 py-1.5 font-extrabold sm:min-h-8 ${note.kind === kind ? 'border-[#1b2b5b] bg-[#1b2b5b] text-white' : 'border-slate-300 bg-white text-slate-600 hover:bg-slate-50'}`}>
+                  className={`min-h-10 rounded border px-3.5 py-1.5 font-extrabold sm:min-h-8 ${note.kind === kind ? 'border-brand-navy bg-brand-navy text-white' : 'border-slate-300 bg-white text-slate-600 hover:bg-slate-50'}`}>
                   {kind === 'credit' ? 'إشعار دائن' : 'إشعار مدين'}
                 </button>
               ))}
             </div>
           )}
           <VoucherBadge tone={issued ? 'ok' : 'draft'}>{issued ? 'صادر' : 'مسودة'}</VoucherBadge>
-          {note.number && <span dir="ltr" className="rounded border border-[#1b2b5b] px-2.5 py-1 font-black text-[#1b2b5b]">{note.number}</span>}
+          {note.number && <span dir="ltr" className="rounded border border-brand-navy px-2.5 py-1 font-black text-brand-navy">{note.number}</span>}
           <div className="ms-auto flex flex-wrap gap-2">
             {!issued && (
               <button disabled={savingNote} onClick={() => { void deleteDraftNote(); }}
@@ -1673,7 +1678,7 @@ export const InvoiceModule: React.FC = () => {
                   <table className="w-full max-w-[420px] border-collapse"><tbody>
                     <tr><td className="border border-slate-200 px-3 py-1.5 font-bold text-slate-600">الخاضع للضريبة</td><td className="border border-slate-200 px-3 py-1.5" dir="ltr">{money(noteAmounts.subtotal)}</td></tr>
                     <tr><td className="border border-slate-200 px-3 py-1.5 font-bold text-slate-600">ضريبة القيمة المضافة 15%</td><td className="border border-slate-200 px-3 py-1.5" dir="ltr">{money(noteAmounts.taxAmount)}</td></tr>
-                    <tr className="bg-[#087474] font-black text-white"><td className="border border-[#087474] px-3 py-2">إجمالي الإشعار {note.kind === 'credit' ? 'الدائن' : 'المدين'} (ر.س)</td><td className="border border-[#087474] px-3 py-2" dir="ltr">{money(noteAmounts.grandTotal)}</td></tr>
+                    <tr className="bg-brand-teal font-black text-white"><td className="border border-brand-teal px-3 py-2">إجمالي الإشعار {note.kind === 'credit' ? 'الدائن' : 'المدين'} (ر.س)</td><td className="border border-brand-teal px-3 py-2" dir="ltr">{money(noteAmounts.grandTotal)}</td></tr>
                     {before && (
                       <tr><td className="border border-slate-200 px-3 py-1.5 font-bold text-slate-600">
                         {note.kind === 'credit' ? 'يُخصم من متبقي الفاتورة الأصلية' : 'يُضاف إلى متبقي الفاتورة الأصلية'}
@@ -1687,7 +1692,7 @@ export const InvoiceModule: React.FC = () => {
         )}
 
         <section className="grid gap-2">
-          <h2 className="no-print m-0 text-sm font-black text-[#1b2b5b]">معاينة الطباعة A4</h2>
+          <h2 className="no-print m-0 text-sm font-black text-brand-navy">معاينة الطباعة A4</h2>
           {notePaper(note)}
         </section>
         <p className="no-print rounded border border-emerald-200 bg-emerald-50 p-2.5 text-center font-bold text-emerald-900">
