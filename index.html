@@ -619,6 +619,54 @@
 
 
 
+
+    /* === Print Design System v5 (central) ===
+       One geometry for preview, browser print and PDF capture:
+       A4 210x297mm, finance content 183mm, quote 186mm, landscape 270mm.
+       Preview tables must never exceed the paper: min-widths declared
+       for screen editors are neutralised inside document roots. */
+    body #root :is(.jf-print-doc,.jf-print-doc-landscape,.print-document,.quote-print-document) table {
+      width: 100% !important; min-width: 0 !important; max-width: 100% !important;
+      table-layout: fixed; border-collapse: collapse;
+    }
+    body #root :is(.jf-print-doc,.jf-print-doc-landscape,.print-document,.quote-print-document) :is(th,td) {
+      overflow-wrap: anywhere; word-break: normal; min-width: 0 !important;
+    }
+    body #root :is(.jf-print-doc,.jf-print-doc-landscape,.print-document,.quote-print-document) .overflow-x-auto {
+      overflow-x: visible !important;
+    }
+    body #root :is(.jf-print-doc,.jf-print-doc-landscape,.print-document,.quote-print-document) img {
+      max-width: 100%; object-fit: contain; flex: none;
+    }
+    /* Stamp/logo: explicit box so a slow/failed image can never collapse
+       to 0 width or clip against the sheet edge. */
+    body #root :is(.jf-print-doc,.print-document) img[alt*="ختم"],
+    body #root :is(.jf-print-doc,.print-document) img[alt="Stamp"] {
+      width: 28mm; height: 28mm; max-height: 28mm; margin-inline: auto;
+      overflow: visible; mix-blend-mode: multiply;
+    }
+    body #root .warranty-certificate-page, body #root .warranty-certificate-page * {
+      box-sizing: border-box; max-width: 100%;
+    }
+    body #root .warranty-terms, body #root .warranty-terms * {
+      overflow-wrap: anywhere; min-width: 0;
+    }
+    /* Quote draft watermark stays behind content and never over thead. */
+    .quote-print-document .jf-watermark { z-index: 0 !important; pointer-events: none; }
+    .quote-print-document :is(header,table,footer,.quote-flow) { position: relative; z-index: 1; }
+    .quote-print-document thead { position: relative; z-index: 2; background: #fff; }
+    @media print {
+      body #root :is(.jf-print-doc,.jf-print-doc-landscape,.print-document,.quote-print-document) {
+        color-scheme: light; background: #fff !important; color: #111827;
+      }
+      body #root :is(.jf-print-doc,.jf-print-doc-landscape,.print-document,.quote-print-document) thead {
+        display: table-header-group !important;
+      }
+      body #root :is(.jf-print-doc,.jf-print-doc-landscape,.print-document,.quote-print-document) tfoot {
+        display: table-row-group !important;
+      }
+    }
+
     /* Custom scrollbar for better professional look on screen */
     ::-webkit-scrollbar {
       width: 6px;

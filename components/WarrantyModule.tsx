@@ -596,7 +596,7 @@ const CertificateContent: React.FC<{
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: '3mm', justifyContent: 'space-between', alignItems: 'center', borderBottom: '2px solid #1b2b5b', paddingBottom: '3mm' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '3mm' }}>
                         {config.logo
-                            ? <img src={config.logo} alt="Logo" style={{ height: '13mm', objectFit: 'contain' }} />
+                            ? <img src={config.logo} alt="Logo" style={{ width: '34mm', height: '13mm', maxWidth: '100%', objectFit: 'contain', flex: 'none' }} />
                             : <div style={{ width: '13mm', height: '13mm', background: '#1b2b5b', borderRadius: '3px', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'white', fontWeight: 900, fontSize: '6mm', fontStyle: 'italic' }}>J</div>
                         }
                         <div>

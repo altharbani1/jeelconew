@@ -946,6 +946,7 @@ export const ContractModule: React.FC = () => {
         disabled={!recordId || dirty}
         onClick={() => { setViewMode('details'); setTimeout(() => { void printDocument(); }, 450); }}
         className={voucherBtnClass}><Printer size={14} /> طباعة</button>
+      <ShareButton elementId="printable-area" fileName={`عقد_${contract.number || 'بدون-رقم'}`} documentTitle={`عقد رقم ${contract.number || ''}`} documentType="contract" documentLabel="العقد" documentNumber={contract.number || ''} recipientName={contract.secondPartyName || ''} disabled={!recordId || dirty || saving} disabledTitle="احفظ العقد أولًا لإرساله عبر واتساب" />
       {editable && (
         <button disabled={saving} onClick={() => save()} className={voucherBtnPrimaryClass}>
           <Save size={14} /> {openAmendment ? 'حفظ الملحق' : 'حفظ كمسودة'}

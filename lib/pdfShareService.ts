@@ -127,32 +127,25 @@ export async function printDocument(elementId?: string): Promise<void> {
     window.print();
 }
 
-/** Open the same paginated PDF used for sharing, so printed quotes match the
- * file sent to customers. Open the tab before generation to avoid popup blocks. */
+/**
+ * Print / save-as-PDF through the browser engine: real selectable,
+ * searchable text with embedded subset fonts, repeating table headers
+ * and the named @page geometry — never a rasterised whole document.
+ * The document title becomes the suggested PDF file name.
+ */
 export async function openPdfForPrinting(elementId: string, fileName: string): Promise<'opened' | 'downloaded'> {
-    const preview = window.open('about:blank', '_blank');
-    try {
-        const blob = await generatePdfBlob(elementId, fileName);
-        const url = URL.createObjectURL(blob);
-        if (preview && !preview.closed) {
-            preview.location.replace(url);
-            setTimeout(() => URL.revokeObjectURL(url), 5 * 60 * 1000);
-            return 'opened';
-        }
-        const link = document.createElement('a');
-        link.href = url;
-        link.download = `${fileName}.pdf`;
-        document.body.appendChild(link);
-        link.click();
-        link.remove();
-        setTimeout(() => URL.revokeObjectURL(url), 60 * 1000);
-        return 'downloaded';
-    } catch (error) {
-        preview?.close();
-        throw error;
-    }
+    await printDocumentWithTitle(elementId, fileName);
+    return 'opened';
 }
 
+export async function printDocumentWithTitle(elementId: string, fileName: string): Promise<void> {
+    const previousTitle = document.title;
+    document.title = fileName;
+    const restore = () => { document.title = previousTitle; };
+    window.addEventListener('afterprint', restore, { once: true });
+    try { await printDocument(elementId); }
+    finally { setTimeout(restore, 60_000); }
+}
 
 const CAPTURE_ID = 'jf-pdf-capture';
 
@@ -404,11 +397,11 @@ export async function generatePdfBlob(elementId: string, fileName: string, sourc
 }
 
 /**
- * تحميل PDF مباشرة
+ * تحميل PDF: عبر محرك طباعة المتصفح (حفظ بصيغة PDF) بنص قابل
+ * للتحديد والبحث وخطوط مضمّنة، لا صورة للمستند كاملًا.
  */
-export async function downloadPdf(elementId: string, fileName: string, sourceDocument = document): Promise<void> {
-    const blob = await generatePdfBlob(elementId, fileName, sourceDocument);
-    savePdfBlob(blob, fileName);
+export async function downloadPdf(elementId: string, fileName: string, _sourceDocument = document): Promise<void> {
+    await printDocumentWithTitle(elementId, fileName);
 }
 
 /** Browser mail and WhatsApp links cannot attach local files. Download the PDF
@@ -436,7 +429,7 @@ export async function shareFormDocument(options: {
     const windowReference = channel === 'whatsapp' ? window.open('about:blank', '_blank') : null;
     if (windowReference) windowReference.opener = null;
     try {
-        await downloadPdf(elementId, fileName);
+        savePdfBlob(await generatePdfBlob(elementId, fileName), fileName);
         if (windowReference && !windowReference.closed) windowReference.location.href = url;
         else if (channel === 'email') window.location.href = url;
         return { opened: channel === 'email' || Boolean(windowReference && !windowReference.closed), url };

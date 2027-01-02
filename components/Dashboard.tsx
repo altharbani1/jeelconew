@@ -237,7 +237,7 @@ export const Dashboard: React.FC<{ setView?: (view: SystemView) => void }> = ({ 
         </div>
       </header>
 
-      <div id="printable-area" className="jf-print-doc jf-preview-natural mx-auto max-w-[1400px] space-y-3 p-3 [&>*]:min-w-0 print:max-w-none print:p-0 print:[&_td]:py-1 print:[&_th]:py-1">
+      <div id="printable-area" className="jf-print-doc mx-auto space-y-3 p-3 [&>*]:min-w-0 print:max-w-none print:p-0 print:[&_td]:py-1 print:[&_th]:py-1">
         <div className="hidden print:block">
           <h2 className="m-0 text-lg font-black text-brand-navy">ملخص جيلكو المالية — {periodLabels[period]}</h2>
           <p className="m-0 text-xs font-bold text-slate-500">

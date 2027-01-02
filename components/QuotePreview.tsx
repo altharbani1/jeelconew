@@ -109,7 +109,7 @@ export const QuotePreview: React.FC<QuotePreviewProps> = ({ items, details, tech
             <div id="printable-area" className="quote-print-document print:w-full">
 
                 <div className="quote-flow a4-page bg-white shadow-2xl mb-10 print:mb-0 mx-auto flex flex-col relative">
-                            {(!details.status || details.status === 'draft') && <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center"><span className="-rotate-12 rounded border-4 border-red-600/50 px-6 py-2 text-3xl font-black text-red-600/50">مسودة غير مرسلة</span></div>}
+                            {(!details.status || details.status === 'draft') && <div className="jf-watermark pointer-events-none absolute inset-0 z-0 flex items-center justify-center"><span className="-rotate-12 rounded border-4 border-red-600/50 px-6 py-2 text-3xl font-black text-red-600/50">مسودة غير مرسلة</span></div>}
 
                             <div className="relative z-10 flex flex-col flex-1 m-0 bg-white print:m-0">
                                 <QuoteHeader config={config} />

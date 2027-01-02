@@ -172,7 +172,7 @@ export const ShareButton: React.FC<ShareButtonProps> = ({
                 await downloadPdf(elementId, fileName, sourceDocument);
                 setIsOpen(false);
                 setStatus('success');
-                setFeedback(copy("تم تنزيل ملف PDF.", "PDF downloaded."));
+                setFeedback(copy("اختر «حفظ بصيغة PDF» في نافذة الطباعة.", "Choose Save as PDF in the print dialog."));
                 feedbackTimerRef.current = setTimeout(() => setStatus('idle'), 3000);
                 return;
             }
