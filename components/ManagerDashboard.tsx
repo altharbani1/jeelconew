@@ -55,6 +55,7 @@ export const ManagerDashboard: React.FC<{ setView?: (view: SystemView) => void }
   const [rejectReason, setRejectReason] = useState('');
   const [accountForm, setAccountForm] = useState<any>(null);
   const [limitsForm, setLimitsForm] = useState<any>(null);
+  const [payrollBankAccountId, setPayrollBankAccountId] = useState('');
 
   // Business day in Asia/Riyadh, not UTC (00:00-03:00 Riyadh is still
   // yesterday in UTC).
@@ -84,14 +85,17 @@ export const ManagerDashboard: React.FC<{ setView?: (view: SystemView) => void }
     const ledger = computeBankLedger({
       accounts: bankAccounts, receipts: receiptRows, expenses: expenseRows,
       supplierPayments, employeePayments: hrEmployeePayments,
-    });
+    }, today);
     const receivables = computeReceivables({ invoices: invoiceRows, claims: claimRows, taxNotes }, today);
+    // Actual supplier payments decide purchase dues (A-09), so they are
+    // passed to payables and cash flow, not just the bank ledger.
     const payables = computePayables({
       purchaseInvoices: purchaseRows, payrolls: payrollRows, subcontracts,
+      supplierPayments,
     });
     const expected = computeExpectedCashFlow({
       invoices: invoiceRows, claims: claimRows, taxNotes, purchaseInvoices: purchaseRows,
-      payrolls: payrollRows, subcontracts,
+      payrolls: payrollRows, subcontracts, supplierPayments,
     }, today, 30);
     const collectedPeriod = managerMoney(receiptRows
       .filter((row: any) => inPeriod(row.date, range))
@@ -112,11 +116,15 @@ export const ManagerDashboard: React.FC<{ setView?: (view: SystemView) => void }
     const projectRowsFinance = projectRows
       .filter((project: any) => project.status !== 'completed' && project.status !== 'cancelled')
       .map((project: any) => {
+        // Same full inputs as the project screen (A-03): tax notes,
+        // actual supplier payments and all projects (shared-contract
+        // claims must not double across projects).
         const finance = computeProjectFinance({
           project,
           contract: contractRows.find((contract: any) => contract.id === project.contractId),
           claims: claimRows, invoices: invoiceRows, receipts: receiptRows,
           purchases: purchaseRows, subcontracts, expenses: expenseRows, inventoryTransactions,
+          taxNotes, supplierPayments, allProjects: projectRows,
         });
         const nextPhase = phaseRows
           .filter((phase: any) => phase.projectId === project.id
@@ -277,6 +285,7 @@ export const ManagerDashboard: React.FC<{ setView?: (view: SystemView) => void }
         date: today, amount: Number(record.netSalary ?? record.netAmount ?? record.totalNet) || 0,
         paymentMethod: 'transfer', description: `راتب شهر ${record.month}`,
         payrollId: record.id, status: 'completed',
+        bankAccountId: payrollBankAccountId || undefined,
       }));
       const result = await approveHRPayrollBatch(approvedPayrolls as never, payments as never, [], []);
       if (!result.success) throw new Error(result.error || 'تعذر اعتماد المسير وصرفه. لم يُسجل القرار.');
@@ -415,6 +424,9 @@ export const ManagerDashboard: React.FC<{ setView?: (view: SystemView) => void }
         accountant: Number(limitsForm.accountant) || 0,
         sales: Number(limitsForm.sales) || 0,
         technician: 0,
+        // Blank admin limit = unlimited; a number (incl. 0) is respected.
+        ...(limitsForm.admin === '' || limitsForm.admin == null
+          ? {} : { admin: Number(limitsForm.admin) || 0 }),
       },
       updatedAt: new Date().toISOString(),
       updatedByName: currentUser?.name || '',
@@ -485,8 +497,10 @@ export const ManagerDashboard: React.FC<{ setView?: (view: SystemView) => void }
             'receipts', data.ledger.totalBalance < 0 ? 'text-rose-700' : 'text-[#087474]')}
           {statCard(`محصّل ${periodLabels[period]}`, money(data.collectedPeriod),
             'من سندات القبض', 'receipts')}
-          {statCard('مستحق لنا', money(data.receivables.total),
-            `منه متأخر ${money(data.receivables.overdue)}`, 'invoices',
+          {statCard('مستحق لنا (صافي)', money(data.receivables.total),
+            `إجمالي ${money(data.receivables.grossTotal)} · متأخر ${money(data.receivables.overdue)}`
+            + (data.receivables.creditBalance > 0
+              ? ` · رصيد دائن للعملاء ${money(data.receivables.creditBalance)}` : ''), 'invoices',
             data.receivables.overdue > 0 ? 'text-rose-700' : 'text-[#1b2b5b]')}
           {statCard('مستحق علينا', money(data.payables.total),
             `موردون ${money(data.payables.supplierDue)} · رواتب ${money(data.payables.payrollDue)} · باطن ${money(data.payables.subcontractDue)}`,
@@ -499,8 +513,20 @@ export const ManagerDashboard: React.FC<{ setView?: (view: SystemView) => void }
         <div className="grid gap-3 xl:grid-cols-[1.55fr_1fr]">
           <section className={voucherSectionClass} aria-label="يحتاج قرارك">
             {sectionTitle(`يحتاج قرارك (${data.pending.length})`)}
+            <label className="mb-2 flex flex-wrap items-center gap-2 text-[11px] font-bold text-slate-600">
+              حساب صرف الرواتب عند اعتماد مسير من هنا
+              <select title="حساب صرف الرواتب" className={`${voucherInputClass} w-auto`}
+                value={payrollBankAccountId}
+                onChange={event => setPayrollBankAccountId(event.target.value)}>
+                <option value="">غير مرتبط بحساب</option>
+                {data.ledger.accounts.filter((a: any) => !a.archived)
+                  .map((a: any) => <option key={a.id} value={a.id}>{a.name}</option>)}
+              </select>
+            </label>
             {data.pending.length === 0 ? empty('لا اعتمادات تنتظرك الآن.') : (
-              <div className="overflow-x-auto">
+              <>
+              <p className="mb-1 text-[11px] font-bold text-slate-500 sm:hidden">مرّر الجدول أفقيًا لعرض المبلغ والقرار ←</p>
+              <div className="relative overflow-x-auto [mask-image:linear-gradient(to_left,black_92%,transparent)] sm:[mask-image:none]">
                 <table className="w-full min-w-[560px]">
                   <thead><tr>
                     <th className={voucherThClass}>الطلب</th>
@@ -517,6 +543,11 @@ export const ManagerDashboard: React.FC<{ setView?: (view: SystemView) => void }
                           <td className={voucherTdClass}>
                             <span className="font-extrabold text-[#1b2b5b]">{item.title}</span>
                             {item.requestedBy && <span className="block text-[11px] text-slate-500">{item.requestedBy}</span>}
+                            {item.legacyDecisionWithoutFingerprint && (
+                              <span className="mt-0.5 block text-[10px] font-bold text-amber-700">
+                                قرار قديم بلا بصمة؛ عاد للمراجعة لأنه لا يمكن إثبات عدم تعديله
+                              </span>
+                            )}
                             {item.escalated && (
                               <span className="mt-0.5 inline-flex items-center gap-1 rounded bg-rose-100 px-1.5 py-0.5 text-[10px] font-black text-rose-800">
                                 <AlertTriangle size={11} /> مصعّد لتأخره
@@ -558,6 +589,7 @@ export const ManagerDashboard: React.FC<{ setView?: (view: SystemView) => void }
                   </tbody>
                 </table>
               </div>
+              </>
             )}
             <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-slate-200 pt-3">
               <span className="text-[11px] font-bold text-slate-500">
@@ -570,6 +602,8 @@ export const ManagerDashboard: React.FC<{ setView?: (view: SystemView) => void }
                   manager: approvalLimitFor('manager', settings),
                   accountant: approvalLimitFor('accountant', settings),
                   sales: approvalLimitFor('sales', settings),
+                  admin: Number.isFinite(approvalLimitFor('admin', settings))
+                    ? approvalLimitFor('admin', settings) : '',
                 })}>
                 ضبط الحدود
               </button>
@@ -598,10 +632,10 @@ export const ManagerDashboard: React.FC<{ setView?: (view: SystemView) => void }
             )}
             {limitsForm && (
               <div className="mt-3 grid gap-2 rounded-md border border-slate-300 bg-slate-50 p-3 sm:grid-cols-4">
-                {(['manager', 'accountant', 'sales'] as const).map(role => (
+                {(['manager', 'accountant', 'sales', 'admin'] as const).map(role => (
                   <label key={role} className="block">
                     <span className={voucherLabelClass}>
-                      حد {role === 'manager' ? 'المدير' : role === 'accountant' ? 'المحاسب' : 'المبيعات'} (ر.س)
+                      حد {role === 'manager' ? 'المدير' : role === 'accountant' ? 'المحاسب' : role === 'admin' ? 'المدير العام (فارغ = بلا حد)' : 'المبيعات'} (ر.س)
                     </span>
                     <input type="number" min="0" className={voucherInputClass} dir="ltr"
                       value={limitsForm[role]}
@@ -651,10 +685,28 @@ export const ManagerDashboard: React.FC<{ setView?: (view: SystemView) => void }
                     {data.stock.filter((row: any) => row.belowReorder).length}
                   </b>
                   <span className="block text-[11px] text-slate-500">
-                    حد الطلب الافتراضي 5 ما لم يُضبط للصنف حد خاص
+                    التنبيه لحد طلب مضبوط صراحة للصنف فقط؛ بلا حد لا تنبيه إعادة طلب
+                    {data.stock.some((row: any) => row.hasQuantityVariance)
+                      ? ` · ${data.stock.filter((row: any) => row.hasQuantityVariance).length} صنف كميته تخالف حركاته` : ''}
                   </span>
                 </button>
               </li>
+              {data.ledger.futureCount > 0 && (
+                <li className="rounded border border-slate-200 px-2.5 py-2">
+                  {data.ledger.futureCount} حركة مستقبلية التاريخ (صافي {money(data.ledger.futureNet)})
+                  خارج رصيد اليوم وتظهر منفصلة في قسم البنك.
+                </li>
+              )}
+              {data.ledger.invalidCount > 0 && (
+                <li className="rounded border border-rose-200 bg-rose-50 px-2.5 py-2">
+                  {data.ledger.invalidCount} حركة بمبلغ سالب/صفري أو تاريخ غير صالح مستبعدة من الرصيد؛ راجع سنداتها وصحّحها.
+                </li>
+              )}
+              {data.ledger.archivedBalance !== 0 && (
+                <li className="rounded border border-slate-200 px-2.5 py-2">
+                  رصيد حسابات مؤرشفة {money(data.ledger.archivedBalance)} ظاهر في قسم البنك موسومًا وخارج السيولة المتاحة.
+                </li>
+              )}
               {data.ledger.unlinkedCount > 0 && (
                 <li className="rounded border border-amber-200 bg-amber-50 px-2.5 py-2">
                   {data.ledger.unlinkedCount} حركة نقدية غير مرتبطة بحساب بنكي (صافي {money(data.ledger.unlinkedNet)})،
@@ -697,7 +749,7 @@ export const ManagerDashboard: React.FC<{ setView?: (view: SystemView) => void }
                       <td dir="ltr" className={`${voucherTdClass} text-right tabular-nums`}>{money(finance.collected)}</td>
                       <td dir="ltr" className={`${voucherTdClass} text-right tabular-nums`}>{money(finance.actualCost)}</td>
                       <td dir="ltr" className={`${voucherTdClass} text-right font-black tabular-nums ${(finance.forecastMargin ?? 0) < 0 ? 'text-rose-700' : 'text-[#087474]'}`}>
-                        {finance.forecastMargin == null ? 'غير مكتمل' : `${finance.forecastMargin}%`}
+                        {finance.forecastMargin == null ? 'غير مكتمل' : `${finance.forecastMargin}%${finance.marginPartial ? ' (جزئي)' : ''}`}
                       </td>
                       <td className={voucherTdClass}>
                         {nextPhase ? `${nextPhase.name}${nextPhase.endDate ? ` · ${String(nextPhase.endDate).slice(0, 10)}` : ''}` : '—'}
@@ -830,6 +882,9 @@ export const ManagerDashboard: React.FC<{ setView?: (view: SystemView) => void }
                             {account.type === 'cash' ? 'صندوق نقدي' : account.bankName || 'حساب بنكي'}
                             {account.iban ? ` · ${String(account.iban).slice(-8)}` : ''}
                             {' · '}{account.movementCount} حركة
+                            {account.archived ? ' · مؤرشف (خارج السيولة)' : ''}
+                            {account.futureCount > 0
+                              ? ` · مستقبلي ${account.futureCount} بصافي ${money(account.futureNet)}` : ''}
                           </span>
                         </td>
                         <td dir="ltr" className={`${voucherTdClass} text-right tabular-nums`}>{money(account.openingBalance)}</td>
@@ -849,8 +904,8 @@ export const ManagerDashboard: React.FC<{ setView?: (view: SystemView) => void }
               </div>
             )}
           <p className="mt-2 text-[11px] font-bold text-slate-500">
-            الرصيد = الافتتاحي + سندات القبض المرتبطة − سندات الصرف ومدفوعات الموردين والموظفين المرتبطة.
-            الحركات غير المرتبطة ({data.ledger.unlinkedCount}) لا تدخل السيولة حتى تُربط من سنداتها.
+            الرصيد حتى اليوم ({data.ledger.asOf}) = الافتتاحي + سندات القبض المرتبطة − سندات الصرف ومدفوعات الموردين والموظفين المرتبطة.
+            الحركات المستقبلية وغير المرتبطة ({data.ledger.unlinkedCount}) لا تدخل رصيد اليوم حتى يحين تاريخها وتُربط من سنداتها.
           </p>
         </section>
 
@@ -891,10 +946,16 @@ export const ManagerDashboard: React.FC<{ setView?: (view: SystemView) => void }
             {data.receivables.topDebtors.length === 0 ? empty('لا مستحقات مفتوحة.') : (
               <ul className="grid gap-2">
                 {data.receivables.topDebtors.map((row: any) => (
-                  <li key={row.customer}>
+                  <li key={row.customerId || row.customer}>
                     <button type="button" onClick={() => go('invoices')}
                       className="flex w-full items-center justify-between rounded border border-slate-200 px-2.5 py-2 text-xs font-bold">
-                      <span>{row.customer}</span>
+                      <span>{row.customer}
+                        {row.creditBalance > 0 && (
+                          <span className="block text-[10px] text-teal-700">
+                            إجمالي {money(row.grossAmount)} − رصيد دائن {money(row.creditBalance)}
+                          </span>
+                        )}
+                      </span>
                       <span dir="ltr" className="font-black tabular-nums text-[#1b2b5b]">{money(row.amount)}</span>
                     </button>
                   </li>

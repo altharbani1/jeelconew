@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef, Dispatch, SetStateAction } from 'react';
 import { cloudService } from '../services/cloudService';
+import { createKeyedQueue, isRecordConflict } from './syncGuards.mjs';
 
 interface SyncModule {
     collection: string;
@@ -36,6 +37,14 @@ export const useCloudSync = (modules: SyncModule[], cacheScope?: string) => {
     // A failed cloud load must never be reported as "synced" afterwards,
     // not even when a realtime event arrives.
     const loadFailed = useRef(false);
+    // Optimistic-lock versions (updated_at) per collection::record, the set
+    // of records known to exist in the cloud, per-record save serialisation,
+    // and realtime updates deferred while our own save is in flight.
+    const versions = useRef(new Map<string, string>());
+    const knownRecords = useRef(new Set<string>());
+    const saveQueue = useRef(createKeyedQueue());
+    const deferredRealtime = useRef(new Map<string, any>());
+    const versionKey = (collection: string, id: string) => `${collection}::${id}`;
 
     // ✅ useRef لتجنب stale closure — يضمن وصول saveRecord/deleteRecord لأحدث stateSetters
     const modulesRef = useRef(modules);
@@ -61,6 +70,27 @@ export const useCloudSync = (modules: SyncModule[], cacheScope?: string) => {
         const unsubscribes = mods.map(({ collection, stateSetter }) =>
             cloudService.subscribeToCollection(collection, (payload) => {
                 if (disposed || currentScope.current !== cacheScope) return;
+                // A realtime update for a record we are saving right now must
+                // not replace the user's in-flight value. Defer it; the save
+                // completion decides (conflict/failure -> apply it, success
+                // -> our confirmed value stands).
+                const realtimeId = payload.eventType === 'DELETE'
+                    ? payload.old?.record_id : payload.new?.record_id;
+                if (realtimeId && saveQueue.current.has(versionKey(collection, realtimeId))) {
+                    deferredRealtime.current.set(versionKey(collection, realtimeId), payload);
+                    return;
+                }
+                if (realtimeId) {
+                    if (payload.eventType === 'DELETE') {
+                        knownRecords.current.delete(versionKey(collection, realtimeId));
+                        versions.current.delete(versionKey(collection, realtimeId));
+                    } else {
+                        knownRecords.current.add(versionKey(collection, realtimeId));
+                        if (payload.new?.updated_at) {
+                            versions.current.set(versionKey(collection, realtimeId), payload.new.updated_at);
+                        }
+                    }
+                }
                 setSyncStatus('syncing');
 
                 if (collection.startsWith('jilco_maintenance_')) {
@@ -117,6 +147,10 @@ export const useCloudSync = (modules: SyncModule[], cacheScope?: string) => {
                     try {
                         const parsedLocal = JSON.parse(localData);
                         localRecords = Array.isArray(parsedLocal) ? parsedLocal : [];
+                        localRecords.forEach((record: any) => {
+                            const rid = record?.id || record?.number;
+                            if (rid) knownRecords.current.add(versionKey(collection, rid));
+                        });
                         stateSetter(sortNewestFirst(localRecords));
                     } catch (e) { }
                 }
@@ -127,6 +161,10 @@ export const useCloudSync = (modules: SyncModule[], cacheScope?: string) => {
                     snapshots.current.set(collection, changes);
                     try {
                         const rows = await cloudService.loadCollection(collection, undefined, maintenanceCompany);
+                        rows.forEach((row: any) => {
+                            knownRecords.current.add(versionKey(collection, row.record_id));
+                            if (row.updated_at) versions.current.set(versionKey(collection, row.record_id), row.updated_at);
+                        });
                         if (isCurrent()) {
                             const records = rows.map(row => row.data);
                             stateSetter(mergeChanges(collection === 'jilco_maintenance_visits'
@@ -139,6 +177,10 @@ export const useCloudSync = (modules: SyncModule[], cacheScope?: string) => {
                 }
                 const cloudData = await cloudService.loadCollection(collection);
                 if (!isCurrent()) return;
+                cloudData.forEach((row: any) => {
+                    knownRecords.current.add(versionKey(collection, row.record_id));
+                    if (row.updated_at) versions.current.set(versionKey(collection, row.record_id), row.updated_at);
+                });
                 if (cloudData && cloudData.length > 0) {
                     const parsed = cloudData.map((row: any) => {
                         const item = row.data;
@@ -236,14 +278,66 @@ export const useCloudSync = (modules: SyncModule[], cacheScope?: string) => {
             ? (record.number || record.id) === id || record.id === id
             : (record.id || record.number) === id;
 
-    const saveRecord = async (collection: string, id: string, data: any, previousCustomer?: { status: string; notes: unknown[] }): Promise<boolean> => {
+    const applyDeferredRealtime = (collection: string, id: string, saveSucceeded: boolean) => {
+        const key = versionKey(collection, id);
+        const payload = deferredRealtime.current.get(key);
+        if (!payload) return;
+        deferredRealtime.current.delete(key);
+        const deferredVersion = payload.new?.updated_at;
+        const ourVersion = versions.current.get(key);
+        // On success our confirmed value stands, unless the deferred update
+        // is provably newer (another session saved after us).
+        if (saveSucceeded && !(deferredVersion && ourVersion && deferredVersion > ourVersion)) return;
+        const mod = modulesRef.current.find(m => m.collection === collection);
+        if (!mod) return;
+        if (payload.eventType === 'DELETE') {
+            knownRecords.current.delete(key);
+            versions.current.delete(key);
+            mod.stateSetter((prev: any[]) => prev.filter(q => (q.id || q.number) !== id));
+        } else if (payload.new) {
+            knownRecords.current.add(key);
+            if (deferredVersion) versions.current.set(key, deferredVersion);
+            mod.stateSetter((prev: any[]) => sortNewestFirst(
+                prev.some(q => (q.id || q.number) === id)
+                    ? prev.map(q => (q.id || q.number) === id ? payload.new.data : q)
+                    : [payload.new.data, ...prev]));
+        }
+    };
+
+    const notifyConflict = (collection: string, error: any) => {
+        setSyncStatus('error');
+        if (typeof window !== 'undefined' && typeof window.alert === 'function') {
+            window.alert(error?.message || 'تعارض حفظ: عدّل مستخدم آخر هذا السجل أثناء عملك. حُدّثت البيانات لعرض أحدث نسخة.');
+        }
+        const mod = modulesRef.current.find(m => m.collection === collection);
+        if (mod) void loadAllInternal([mod]);
+    };
+
+    // Serialise saves of the same record from this session: a second save
+    // waits for the first and then uses its fresh version, instead of both
+    // racing with the same expected version.
+    const saveRecord = (collection: string, id: string, data: any, previousCustomer?: { status: string; notes: unknown[] }): Promise<boolean> =>
+        saveQueue.current.run(versionKey(collection, id), async () => {
+            const saved = await saveRecordInternal(collection, id, data, previousCustomer);
+            applyDeferredRealtime(collection, id, saved);
+            return saved;
+        });
+
+    const saveRecordInternal = async (collection: string, id: string, data: any, previousCustomer?: { status: string; notes: unknown[] }): Promise<boolean> => {
         if (!cacheScope || currentScope.current !== cacheScope) return false;
         setSyncStatus('syncing');
+        const recordKey = versionKey(collection, id);
+        const expectedVersion: string | null | undefined = versions.current.get(recordKey)
+            ?? (knownRecords.current.has(recordKey) ? undefined : null);
+        const onVersion = (version: string) => {
+            versions.current.set(recordKey, version);
+            knownRecords.current.add(recordKey);
+        };
         let rollbackOnThrow: (() => void) | null = null;
         try {
             const mod = modulesRef.current.find(m => m.collection === collection);
             if (collection === 'jilco_projects' || collection === 'jilco_phases' || collection === 'jilco_customers' || collection === 'jilco_tax_notes' || collection.startsWith('jilco_hr_') || collection.startsWith('jilco_maintenance_') || collection === 'jilco_warranties_archive' || collection.startsWith('jilco_bank_') || collection.startsWith('jilco_approval')) {
-                const saved = await cloudService.saveRecord(collection, id, data, previousCustomer, stored => { data = stored; });
+                const saved = await cloudService.saveRecord(collection, id, data, previousCustomer, stored => { data = stored; }, expectedVersion, onVersion);
                 if (currentScope.current !== cacheScope) return saved;
                 if (!saved) {
                     setSyncStatus('error');
@@ -254,6 +348,7 @@ export const useCloudSync = (modules: SyncModule[], cacheScope?: string) => {
                         ? records.map(record => matchesRecordId(record, collection, id) ? data : record)
                         : [data, ...records]
                 );
+                knownRecords.current.add(recordKey);
                 snapshots.current.get(collection)?.set(id, data);
                 mod?.stateSetter(apply);
                 try {
@@ -354,7 +449,7 @@ export const useCloudSync = (modules: SyncModule[], cacheScope?: string) => {
 
             const result = collection === 'jilco_receipts_archive'
                 ? await cloudService.saveReceiptWithInvoiceRecalculation(id, data)
-                : { success: await cloudService.saveRecord(collection, id, data), invoices: [] };
+                : { success: await cloudService.saveRecord(collection, id, data, undefined, undefined, expectedVersion, onVersion), invoices: [] };
 
             if (currentScope.current !== cacheScope) return result.success;
             if (!result.success) rollbackOptimistic();
@@ -367,12 +462,19 @@ export const useCloudSync = (modules: SyncModule[], cacheScope?: string) => {
                 localStorage.setItem(localKey, JSON.stringify(updated));
             }
 
-            if (result.success) applyInvoicePaymentUpdates(result.invoices);
+            if (result.success) {
+                knownRecords.current.add(recordKey);
+                applyInvoicePaymentUpdates(result.invoices);
+            }
 
             setSyncStatus(result.success ? 'synced' : 'error');
             return result.success;
         } catch (e) {
             rollbackOnThrow?.();
+            if (isRecordConflict(e)) {
+                notifyConflict(collection, e);
+                return false;
+            }
             setSyncStatus('error');
             if (collection.startsWith('jilco_maintenance_')) {
                 void loadAllInternal(modulesRef.current);
@@ -382,7 +484,10 @@ export const useCloudSync = (modules: SyncModule[], cacheScope?: string) => {
         }
     };
 
-    const deleteRecord = async (collection: string, id: string): Promise<boolean> => {
+    const deleteRecord = (collection: string, id: string): Promise<boolean> =>
+        saveQueue.current.run(versionKey(collection, id), () => deleteRecordInternal(collection, id));
+
+    const deleteRecordInternal = async (collection: string, id: string): Promise<boolean> => {
         if (!cacheScope || currentScope.current !== cacheScope) return false;
         setSyncStatus('syncing');
         try {
@@ -395,6 +500,8 @@ export const useCloudSync = (modules: SyncModule[], cacheScope?: string) => {
                 return false;
             }
 
+            knownRecords.current.delete(versionKey(collection, id));
+            versions.current.delete(versionKey(collection, id));
             const mod = modulesRef.current.find(m => m.collection === collection);
             if (mod) {
                 mod.stateSetter(prev => prev.filter((q: any) => !matchesRecordId(q, collection, id)));

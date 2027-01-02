@@ -25,10 +25,27 @@ export const ManagerProvider: React.FC<{ children: ReactNode }> = ({ children })
   const [approvals, setApprovals] = useState<any[]>([]);
   const [approvalSettings, setApprovalSettings] = useState<any[]>([]);
 
+  // Only load (and cache) collections this user may view. Mirrors the
+  // RLS rule in migration 20270102123000: admin everything; an explicit
+  // custom permission list replaces role defaults; manager/accountant
+  // have bank + approval access by default. view_manager_dashboard
+  // alone no longer loads banks/approvals/limits.
+  const canView = (permission: string) => {
+    if (!cloudUser || cloudUser.status !== 'active') return false;
+    if (cloudUser.role === 'admin') return true;
+    if (Array.isArray(cloudUser.custom_permissions)) {
+      return cloudUser.custom_permissions.includes(permission as never);
+    }
+    return cloudUser.role === 'manager' || cloudUser.role === 'accountant';
+  };
   const modules = [
-    { collection: BANK_ACCOUNTS_COLLECTION, stateSetter: setBankAccounts },
-    { collection: APPROVALS_COLLECTION, stateSetter: setApprovals },
-    { collection: APPROVAL_SETTINGS_COLLECTION, stateSetter: setApprovalSettings },
+    ...(canView('view_bank_accounts')
+      ? [{ collection: BANK_ACCOUNTS_COLLECTION, stateSetter: setBankAccounts }] : []),
+    ...(canView('view_approvals')
+      ? [
+          { collection: APPROVALS_COLLECTION, stateSetter: setApprovals },
+          { collection: APPROVAL_SETTINGS_COLLECTION, stateSetter: setApprovalSettings },
+        ] : []),
   ];
   const { syncStatus, saveRecord, deleteRecord } = useCloudSync(modules, cloudUser?.id);
 

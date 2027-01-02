@@ -5,6 +5,7 @@ import { derivePhaseExecution, deriveProjectExecution } from '../../lib/projectE
 import { projectDisplayNumber } from '../../lib/projectFinance.mjs';
 import { voucherBtnClass, voucherBtnNavyClass, voucherBtnPrimaryClass, voucherInputClass, voucherTdClass, voucherThClass } from '../VoucherPrint';
 import { fmtDate, fmtMoney, ProgressBar, ProjectShell, StatCards, StatusBadge } from './projectUi';
+import { ListPager, pageSlice } from '../PagedList.tsx';
 
 export interface ProjectFinanceSummary {
   revenueBeforeTax: number; collected: number; actualCost: number;
@@ -47,6 +48,7 @@ export const ProjectPortfolio: React.FC<{
 }> = ({ projects, phases, today, syncStatus, writeStatus, canEdit, canViewFinance, financeByProject, onOpen, onCreate }) => {
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<Filter>('all');
+  const [listPage, setListPage] = useState(1);
   const phasesByProject = useMemo(() => {
     const grouped = new Map<string, ProjectPhase[]>();
     phases.forEach(phase => grouped.set(phase.projectId, [...(grouped.get(phase.projectId) || []), phase]));
@@ -147,7 +149,7 @@ export const ProjectPortfolio: React.FC<{
             <th className={voucherThClass}>الحالة</th><th className={voucherThClass}>فتح</th>
           </tr></thead>
           <tbody>
-            {visible.map(project => {
+            {pageSlice<any>(visible, listPage).map(project => {
               const projectPhases = [...(phasesByProject.get(project.id) || [])].sort((a, b) => a.phaseIndex - b.phaseIndex);
               const execution = deriveProjectExecution(projectPhases, today);
               const status = effectiveProjectStatus(project, projectPhases);
@@ -195,6 +197,7 @@ export const ProjectPortfolio: React.FC<{
             )}
           </tbody>
         </table>
+        <ListPager total={visible.length} page={listPage} onPage={setListPage} />
       </section>
     </ProjectShell>
   );

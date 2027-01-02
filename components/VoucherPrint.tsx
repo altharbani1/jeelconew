@@ -6,7 +6,7 @@ import { formatInvoiceMoney } from '../lib/invoiceCalculations.mjs';
    Tajawal, 13px text, white cards with slate borders and 6px corners,
    small 4px-radius buttons, teal primary #087474, navy secondary #1b2b5b. */
 export const voucherFontStyle: React.CSSProperties = {
-    fontFamily: "'Tajawal','Noto Kufi Arabic',system-ui,sans-serif",
+    fontFamily: "'Cairo Variable','Noto Kufi Arabic',system-ui,sans-serif",
 };
 export const voucherInputClass = 'min-h-10 w-full rounded border border-slate-300 bg-white px-2 py-1.5 text-[13px] font-bold text-slate-900 outline-none transition focus:border-[#087474] focus:ring-2 focus:ring-[#087474]/20 disabled:bg-slate-100 disabled:text-slate-500 sm:min-h-8';
 export const voucherLabelClass = 'mb-1 block text-xs font-extrabold text-slate-600';

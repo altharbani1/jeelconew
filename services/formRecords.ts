@@ -1,4 +1,5 @@
 import { supabase } from './supabaseClient';
+import { fetchAllRangePages } from '../lib/syncGuards.mjs';
 
 export type FormType = 'elevator-survey' | 'handover' | 'readiness' | 'maintenance' | 'delivery';
 export type FormStatus = 'draft' | 'approved';
@@ -40,10 +41,14 @@ const fromRow = (row: FormRow): FormRecord => ({
 });
 
 export async function listFormRecords(): Promise<FormRecord[]> {
-  const { data, error } = await supabase.from('form_records')
-    .select('id,form_type,title,data,status,created_at,updated_at,created_by,updated_by')
-    .order('updated_at', { ascending: false });
-  if (error) throw error;
+  const data = await fetchAllRangePages(async (from, to) => {
+    const { data, error } = await supabase.from('form_records')
+      .select('id,form_type,title,data,status,created_at,updated_at,created_by,updated_by')
+      .order('updated_at', { ascending: false }).order('id', { ascending: false })
+      .range(from, to);
+    if (error) throw error;
+    return data || [];
+  });
   return (data as FormRow[]).map(fromRow);
 }
 

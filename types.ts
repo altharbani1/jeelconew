@@ -322,6 +322,7 @@ export interface PurchaseInvoice {
   number: string; // Invoice number from supplier
   supplierId: string;
   date: string;
+  dueDate?: string; // تاريخ الاستحقاق (افتراضيًا تاريخ الفاتورة عند الحفظ)
   items: QuoteItem[]; // Reuse QuoteItem structure
   totalAmount: number;
   taxAmount: number;
@@ -340,10 +341,12 @@ export interface PurchaseInvoice {
 export interface SupplierPayment {
   id: string;
   supplierId: string;
+  supplierName?: string;
   invoiceId?: string; // ربط بفاتورة شراء محددة (اختياري)
   date: string;
   amount: number;
   method: 'cash' | 'transfer' | 'check';
+  bankAccountId?: string; // حساب البنك/الصندوق الذي خرجت منه الدفعة (دفتر السيولة)
   referenceNumber?: string;
   notes?: string;
 }
@@ -816,6 +819,7 @@ export interface EmployeePayment {
   referenceNumber?: string;
   description: string; // e.g., 'راتب شهر مارس 2024' or 'سلفة'
   payrollId?: string; // Link to specific payroll record if applicable
+  bankAccountId?: string; // حساب البنك/الصندوق الذي خرجت منه الدفعة (دفتر السيولة)
   status: 'completed'; // Used for the HR side
 }
 
@@ -870,6 +874,8 @@ export type Permission =
   // Views
   | 'view_dashboard'
   | 'view_manager_dashboard'
+  | 'view_bank_accounts' // Bank/cash ledger accounts (separate from manager dashboard)
+  | 'view_approvals' // Approval register + limits (separate from manager dashboard)
   | 'view_users'
   | 'view_company_profile'
   | 'view_specs_manager'
@@ -927,7 +933,7 @@ export type SystemView = 'dashboard' | 'quotes' | 'invoices' | 'receipts' | 'con
 export const ROLE_PERMISSIONS: Record<UserRole, Permission[]> = {
   admin: [], // Admin gets everything by default in logic
   manager: [
-    'view_dashboard', 'view_manager_dashboard', 'view_quotes', 'view_contracts', 'view_customers',
+    'view_dashboard', 'view_manager_dashboard', 'view_bank_accounts', 'view_approvals', 'view_quotes', 'view_contracts', 'view_customers',
     'view_invoices', 'view_receipts', 'view_expenses', 'view_purchases',
     'view_claims', 'view_projects', 'view_hr', 'view_smart_elevator',
     'view_reports', 'view_warranties', 'view_calculator', 'view_specs_manager',
@@ -940,7 +946,8 @@ export const ROLE_PERMISSIONS: Record<UserRole, Permission[]> = {
     'view_calculator', 'view_forms', 'view_warranties', 'view_smart_elevator'
   ],
   accountant: [
-    'view_dashboard', 'view_invoices', 'view_receipts', 'view_expenses',
+    'view_dashboard', 'view_bank_accounts', 'view_approvals', 'approve_payments',
+    'view_invoices', 'view_receipts', 'view_expenses',
     'view_purchases', 'view_claims', 'view_hr', 'view_contracts', 'view_documents', 'view_inventory', 'view_projects',
     'view_subcontracts', 'view_maintenance', 'view_maintenance_reports', 'manage_maintenance_parts'
   ],
@@ -954,6 +961,8 @@ export const ROLE_PERMISSIONS: Record<UserRole, Permission[]> = {
 export const ALL_PERMISSIONS: { id: Permission, label: string, type: 'view' | 'action' }[] = [
   { id: 'view_dashboard', label: 'الرئيسية', type: 'view' },
   { id: 'view_manager_dashboard', label: 'لوحة المدير', type: 'view' },
+  { id: 'view_bank_accounts', label: 'الحسابات البنكية', type: 'view' },
+  { id: 'view_approvals', label: 'سجل الاعتمادات وحدودها', type: 'view' },
   { id: 'view_customers', label: 'العملاء', type: 'view' },
   { id: 'view_quotes', label: 'عروض الأسعار', type: 'view' },
   { id: 'view_contracts', label: 'العقود', type: 'view' },

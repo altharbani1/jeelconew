@@ -10,9 +10,10 @@ import { useMaintenance } from './contexts/MaintenanceContext.tsx';
 import { useSubcontract } from './contexts/SubcontractContext.tsx';
 import { useManager } from './contexts/ManagerContext.tsx';
 import { SystemNav } from './components/SystemNav.tsx';
-import { Dashboard } from './components/Dashboard.tsx';
+import { ErrorBoundary } from './components/ErrorBoundary.tsx';
+const Dashboard = React.lazy(() => import('./components/Dashboard.tsx').then(module => ({ default: module.Dashboard })));
 const ManagerDashboard = React.lazy(() => import('./components/ManagerDashboard.tsx').then(module => ({ default: module.ManagerDashboard })));
-import { FirstRunSetup } from './components/FirstRunSetup.tsx';
+const FirstRunSetup = React.lazy(() => import('./components/FirstRunSetup.tsx').then(module => ({ default: module.FirstRunSetup })));
 import { useSupabaseAuth } from './contexts/SupabaseAuthContext.tsx';
 
 import { SystemView } from './types.ts';
@@ -84,7 +85,7 @@ const MainApp: React.FC = () => {
     <div className="flex flex-col md:flex-row w-full app-viewport overflow-hidden bg-gray-100 print:h-auto print:min-h-screen print:block print:overflow-visible">
       <SystemNav currentView={currentView} setView={setCurrentView} syncStatus={activeSyncStatus} />
       <main className="flex-1 min-h-0 min-w-0 relative flex flex-col overflow-hidden print:h-auto print:min-h-screen print:block print:overflow-visible">
-        {canOpenView ? <React.Suspense fallback={<p role="status" className="p-4">جارٍ تحميل القسم…</p>}>
+        {canOpenView ? <ErrorBoundary resetKey={currentView}><React.Suspense fallback={<p role="status" className="p-4">جارٍ تحميل القسم…</p>}>
         {currentView === 'dashboard' && <Dashboard setView={setCurrentView} />}
         {currentView === 'manager_dashboard' && <ManagerDashboard setView={setCurrentView} />}
         {currentView === 'users' && <UserManagementModule />}
@@ -110,7 +111,7 @@ const MainApp: React.FC = () => {
         {currentView === 'financial_report' && <FinancialReportModule />}
         {currentView === 'maintenance' && <MaintenanceModule />}
         {currentView === 'subcontracts' && <SubcontractModule />}
-        </React.Suspense> : <p role="alert" className="p-6">لا تملك صلاحية فتح هذا القسم.</p>}
+        </React.Suspense></ErrorBoundary> : <p role="alert" className="p-6">لا تملك صلاحية فتح هذا القسم.</p>}
       </main>
     </div>
   );
@@ -142,13 +143,13 @@ const App: React.FC = () => {
   }
 
   if (!cloudUser) {
-    return <FirstRunSetup />;
+    return <React.Suspense fallback="…"><FirstRunSetup /></React.Suspense>;
   }
 
   if (cloudUser.role === 'technician') {
-    return <React.Suspense fallback="…"><Technician key={cloudUser.id} /></React.Suspense>;
+    return <ErrorBoundary label="بوابة الفني"><React.Suspense fallback="…"><Technician key={cloudUser.id} /></React.Suspense></ErrorBoundary>;
   }
-  if (!['admin','manager','sales','accountant'].includes(cloudUser.role || '')) return <FirstRunSetup />;
+  if (!['admin','manager','sales','accountant'].includes(cloudUser.role || '')) return <React.Suspense fallback="…"><FirstRunSetup /></React.Suspense>;
 
   return (
     <AuthProvider cloudUser={cloudUser}>

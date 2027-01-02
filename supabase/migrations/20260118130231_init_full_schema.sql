@@ -1,6 +1,14 @@
 
-create extension if not exists "pgcrypto";
-create extension if not exists "pgcrypto";
+-- pgcrypto is not used by any migration (gen_random_uuid() is core
+-- PostgreSQL 13+); tolerate environments that do not ship it (PGlite)
+-- so a from-empty rebuild succeeds there too.
+do $$
+begin
+  create extension if not exists "pgcrypto";
+exception when others then
+  raise notice 'pgcrypto unavailable, continuing without it: %', sqlerrm;
+end
+$$;
 
 -- ENUMs
 create type role_type as enum ('admin', 'manager', 'staff');

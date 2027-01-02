@@ -1,4 +1,5 @@
 import { supabase } from './supabaseClient';
+import { fetchAllRangePages } from '../lib/syncGuards.mjs';
 import { User } from '../types';
 
 export async function manageCloudUser(action: 'create' | 'update' | 'delete', user: Partial<User> & { id?: string }) {
@@ -9,8 +10,12 @@ export async function manageCloudUser(action: 'create' | 'update' | 'delete', us
 }
 
 export async function listCloudUsers(): Promise<User[]> {
-  const { data, error } = await supabase.from('app_users').select('id, email, full_name, role').order('created_at', { ascending: true });
-  if (error) throw error;
+  const data = await fetchAllRangePages(async (from, to) => {
+    const { data, error } = await supabase.from('app_users').select('id, email, full_name, role')
+      .order('created_at', { ascending: true }).order('id', { ascending: true }).range(from, to);
+    if (error) throw error;
+    return data || [];
+  });
   return (data || []).map((u: any) => ({ id: u.id, username: u.email || '', name: u.full_name || u.email || '', role: (u.role || 'staff') as User['role'], status: 'active' as const }));
 }
 

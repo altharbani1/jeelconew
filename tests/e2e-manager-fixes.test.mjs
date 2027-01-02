@@ -11,18 +11,25 @@ import { handleDocumentSend } from '../netlify/functions/whatsapp-document.mjs';
 const read = path => fs.readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
 
 // --- 1: claim + invoice for one installment are one debt -------------------
-test('receivables: claim and invoice for same installment are not doubled', () => {
+test('receivables: explicitly linked claim and invoice are not doubled; equal amount alone is not a link', () => {
   const r = computeReceivables({
     invoices: [{ id: 'i1', number: 'INV-2027-0001', customerName: 'تجربة قبول', grandTotal: 43700, paidAmount: 0, dueDate: '2027-01-15', status: 'pending' }],
-    claims: [{ id: 'c1', number: 'FC-2027-001', customerName: 'تجربة قبول', claimAmount: 43700, paidAmount: 0, dueDate: '2027-01-15', status: 'approved' }],
+    claims: [{ id: 'c1', number: 'FC-2027-001', customerName: 'تجربة قبول', claimAmount: 43700, paidAmount: 0, dueDate: '2027-01-15', status: 'approved', invoiceId: 'i1' }],
   }, '2027-01-02');
   assert.equal(r.total, 43700);
   assert.equal(r.rows.length, 1);
   assert.equal(r.topDebtors[0].amount, 43700);
 
+  // Same customer, same amount, no explicit link: two separate debts.
+  const coincidence = computeReceivables({
+    invoices: [{ id: 'i1', number: 'INV-1', customerName: 'أ', grandTotal: 43700, paidAmount: 0, dueDate: '2027-01-15', status: 'pending' }],
+    claims: [{ id: 'c1', customerName: 'أ', claimAmount: 43700, paidAmount: 0, dueDate: '2027-01-15', status: 'pending' }],
+  }, '2027-01-02');
+  assert.equal(coincidence.total, 87400);
+
   const flow = computeExpectedCashFlow({
     invoices: [{ id: 'i1', number: 'INV-1', customerName: 'أ', grandTotal: 43700, dueDate: '2027-01-15', status: 'pending' }],
-    claims: [{ id: 'c1', customerName: 'أ', claimAmount: 43700, dueDate: '2027-01-15', status: 'pending' }],
+    claims: [{ id: 'c1', customerName: 'أ', claimAmount: 43700, paidAmount: 0, dueDate: '2027-01-15', status: 'pending', invoiceNumber: 'INV-1' }],
   }, '2027-01-02', 30);
   assert.equal(flow.inflow, 43700);
 });

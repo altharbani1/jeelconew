@@ -28,7 +28,7 @@ const phaseState = (phase: ProjectPhase, today: string) => {
 const formatDate = (value?: string) => {
   if (!value) return 'غير محدد';
   const date = new Date(`${value}T00:00:00`);
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleDateString('ar-SA', { day: 'numeric', month: 'short', year: 'numeric' });
+  return Number.isNaN(date.getTime()) ? value : date.toLocaleDateString('ar-SA-u-ca-gregory-nu-latn', { day: 'numeric', month: 'short', year: 'numeric' });
 };
 
 const approvalTone: Record<ProjectExecutionApproval['status'], string> = {

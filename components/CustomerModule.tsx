@@ -20,6 +20,7 @@ import {
   voucherIconBtnClass, voucherInputClass, voucherLabelClass, voucherSectionClass,
   voucherSectionTitleClass, voucherTdClass, voucherThClass,
 } from './VoucherPrint.tsx';
+import { ListPager, pageSlice } from './PagedList.tsx';
 
 /* Approved JEELCO Finance customers design: same layout language as the
    approved vouchers/purchases (Al Amana structure, JEELCO identity). */
@@ -41,6 +42,16 @@ const TYPE_LABELS: Record<Customer['type'], string> = {
 const NOTE_TYPE_LABELS: Record<CustomerNote['type'], string> = {
   note: 'ملاحظة', call: 'مكالمة', meeting: 'اجتماع', email: 'بريد',
 };
+
+// Legacy/imported records may carry a status outside the current enum
+// (e.g. 'active'); render a neutral badge instead of crashing the screen.
+const statusMeta = (status: unknown) =>
+  (STATUS_LABELS as Record<string, { label: string; tone: 'in' | 'out' | 'ok' | 'draft' | 'neutral' }>)[String(status)]
+  || { label: String(status || 'غير معروف'), tone: 'neutral' as const };
+const typeLabel = (type: unknown) =>
+  (TYPE_LABELS as Record<string, string>)[String(type)] || String(type || 'غير معروف');
+const noteTypeLabel = (type: unknown) =>
+  (NOTE_TYPE_LABELS as Record<string, string>)[String(type)] || String(type || 'ملاحظة');
 
 const INVOICE_STATUS: Record<string, { label: string; tone: 'ok' | 'draft' | 'out' | 'neutral' }> = {
   paid: { label: 'مدفوعة', tone: 'ok' },
@@ -142,6 +153,7 @@ export const CustomerModule: React.FC<{ statementOnly?: boolean }> = ({ statemen
   const { currentUser } = useAuth();
 
   const [viewMode, setViewMode] = useState<ViewMode>('list');
+  const [listPage, setListPage] = useState(1);
   const [profileTab, setProfileTab] = useState<ProfileTab>('summary');
   const [listTab, setListTab] = useState<ListTab>('all');
   const [selectedCustomer, setSelectedCustomer] = useState<Customer | null>(null);
@@ -429,7 +441,7 @@ export const CustomerModule: React.FC<{ statementOnly?: boolean }> = ({ statemen
     if (!selectedCustomer || selectedCustomer.status === status) return;
     const note: CustomerNote = {
       id: crypto.randomUUID(), date: new Date().toISOString(),
-      content: `تم تغيير الحالة من ${STATUS_LABELS[selectedCustomer.status].label} إلى ${STATUS_LABELS[status].label}`,
+      content: `تم تغيير الحالة من ${statusMeta(selectedCustomer.status).label} إلى ${statusMeta(status).label}`,
       type: 'note', addedBy: currentUser?.name,
     };
     await updateSelected({ ...selectedCustomer, status, notes: [note, ...selectedCustomer.notes] });
@@ -438,8 +450,8 @@ export const CustomerModule: React.FC<{ statementOnly?: boolean }> = ({ statemen
   const exportCsv = () => {
     const rows = [['العميل', 'النوع', 'الجوال', 'البريد', 'الرقم الضريبي', 'السجل/الهوية', 'العنوان الوطني المختصر', 'الحالة', 'الرصيد المستحق', 'آخر تواصل', 'المتابعة القادمة']];
     for (const c of filteredCustomers) rows.push([
-      c.fullName, TYPE_LABELS[c.type], c.phone, c.email || '', c.vatNumber || '', c.nationalId || '',
-      c.nationalAddressShort || '', STATUS_LABELS[c.status].label, money(balances.get(c.id) || 0),
+      c.fullName, typeLabel(c.type), c.phone, c.email || '', c.vatNumber || '', c.nationalId || '',
+      c.nationalAddressShort || '', statusMeta(c.status).label, money(balances.get(c.id) || 0),
       c.lastContactDate || '', c.followUpDate || '',
     ]);
     const csv = '﻿' + rows.map(row => row.map(cell => `"${String(cell).replace(/"/g, '""')}"`).join(',')).join('\n');
@@ -810,20 +822,20 @@ export const CustomerModule: React.FC<{ statementOnly?: boolean }> = ({ statemen
               <th className={voucherThClass}>إجراءات</th>
             </tr></thead>
             <tbody>
-              {filteredCustomers.map(customer => (
+              {pageSlice<any>(filteredCustomers, listPage).map(customer => (
                 <tr key={customer.id} className="hover:bg-slate-50">
                   <td className={voucherTdClass}>
                     <div className="flex items-center gap-2.5">
                       <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[#e0f2f1] text-xs font-black text-[#065f5b]">{initials(customer.fullName)}</span>
                       <span>
                         <button onClick={() => openProfile(customer)} className="block text-right font-extrabold text-[#1b2b5b] hover:underline">{customer.fullName}</button>
-                        <small className="font-bold text-slate-500">{TYPE_LABELS[customer.type]}{customer.companyName ? ` · ${customer.companyName}` : ''}</small>
+                        <small className="font-bold text-slate-500">{typeLabel(customer.type)}{customer.companyName ? ` · ${customer.companyName}` : ''}</small>
                       </span>
                     </div>
                   </td>
                   <td className={voucherTdClass} dir="ltr">{customer.phone}</td>
                   <td className={voucherTdClass} dir="ltr">{customer.vatNumber || '—'}</td>
-                  <td className={voucherTdClass}><VoucherBadge tone={STATUS_LABELS[customer.status].tone}>{STATUS_LABELS[customer.status].label}</VoucherBadge></td>
+                  <td className={voucherTdClass}><VoucherBadge tone={statusMeta(customer.status).tone}>{statusMeta(customer.status).label}</VoucherBadge></td>
                   <td className={voucherTdClass}>{balanceCell(balances.get(customer.id) || 0)}</td>
                   <td className={voucherTdClass} dir="ltr">{customer.lastContactDate || '—'}</td>
                   <td className={voucherTdClass}>
@@ -843,6 +855,7 @@ export const CustomerModule: React.FC<{ statementOnly?: boolean }> = ({ statemen
               )}
             </tbody>
           </table>
+          <ListPager total={filteredCustomers.length} page={listPage} onPage={setListPage} />
         </div>
         <p className="rounded-md border border-[#087474]/40 bg-[#eef6f6] px-3 py-2 text-xs font-bold text-[#065f5b]">
           الرصيد محسوب من الفواتير غير الملغاة ناقص سندات القبض والمدفوعات التاريخية، كما في كشف الحساب. المستندات القديمة باسم مطابق لأكثر من عميل لا تُحتسب حتى تُربط بمعرّف العميل.
@@ -961,7 +974,7 @@ export const CustomerModule: React.FC<{ statementOnly?: boolean }> = ({ statemen
     const contacts: CustomerContact[] = [
       {
         id: 'primary', name: customer.primaryContactName || customer.fullName,
-        role: customer.primaryContactName ? 'جهة الاتصال الرئيسية' : TYPE_LABELS[customer.type],
+        role: customer.primaryContactName ? 'جهة الاتصال الرئيسية' : typeLabel(customer.type),
         phone: customer.phone, email: customer.email, isPrimary: true,
       },
       ...(customer.contacts || []),
@@ -1155,14 +1168,14 @@ export const CustomerModule: React.FC<{ statementOnly?: boolean }> = ({ statemen
           <div className="min-w-0 flex-1">
             <h2 className="m-0 text-lg font-black text-[#1b2b5b]">{customer.fullName}</h2>
             <p className="m-0 flex min-w-0 flex-wrap gap-x-2 break-words text-xs font-bold text-slate-500">
-              <span>{TYPE_LABELS[customer.type]}</span>
+              <span>{typeLabel(customer.type)}</span>
               <span dir="ltr">{customer.phone}</span>
               {customer.address && <span className="inline-flex items-center gap-1"><MapPin size={12} /> {customer.address}</span>}
               {customer.vatNumber && <span>ضريبي <span dir="ltr">{customer.vatNumber}</span></span>}
               {customer.nationalAddressShort && <span dir="ltr">{customer.nationalAddressShort}</span>}
             </p>
           </div>
-          <VoucherBadge tone={STATUS_LABELS[customer.status].tone}>{STATUS_LABELS[customer.status].label}</VoucherBadge>
+          <VoucherBadge tone={statusMeta(customer.status).tone}>{statusMeta(customer.status).label}</VoucherBadge>
         </section>
 
         <nav aria-label="أقسام ملف العميل" className="flex flex-wrap gap-1.5">
@@ -1223,7 +1236,7 @@ export const CustomerModule: React.FC<{ statementOnly?: boolean }> = ({ statemen
                 {customer.notes.map(note => (
                   <article key={note.id} className="rounded-md border border-slate-200 bg-slate-50 p-3">
                     <div className="mb-1 flex flex-wrap items-center gap-2">
-                      <VoucherBadge tone={note.type === 'call' ? 'in' : note.type === 'meeting' ? 'draft' : 'neutral'}>{NOTE_TYPE_LABELS[note.type]}</VoucherBadge>
+                      <VoucherBadge tone={note.type === 'call' ? 'in' : note.type === 'meeting' ? 'draft' : 'neutral'}>{noteTypeLabel(note.type)}</VoucherBadge>
                       <small className="font-bold text-slate-500">
                         {note.date.includes('T') ? new Date(note.date).toLocaleString('ar-SA', { calendar: 'gregory' }) : note.date}
                         {note.addedBy ? ` · ${note.addedBy}` : ''}

@@ -397,7 +397,8 @@ export const ExpenseModule: React.FC<{ initialView?: 'list' | 'editor' | 'report
     if (viewMode === 'list') {
         const monthPrefix = riyadhDateString().slice(0, 7);
         const monthTotal = expenses.filter(e => (e.date || '').startsWith(monthPrefix)).reduce((sum, e) => sum + e.amount, 0);
-        const money = (value: number) => `${value.toLocaleString(undefined, { maximumFractionDigits: 2 })} ر.س`;
+        const outsidePeriod = expenses.filter(e => (e.date || '') < startDate || (e.date || '') > endDate).length;
+        const money = (value: number) => `${value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ر.س`;
         return (
             <VoucherPage title="السندات" searchTerm={searchTerm} onSearch={setSearchTerm} userName={currentUser?.name || currentUser?.username} activeKind="payment" onSwitchKind={onSwitchVoucher}>
                 <div className="flex flex-wrap items-center gap-2">
@@ -421,6 +422,13 @@ export const ExpenseModule: React.FC<{ initialView?: 'list' | 'editor' | 'report
                         <div><label className={voucherLabelClass}>إلى تاريخ</label><input title="إلى تاريخ" type="date" value={endDate} onChange={e => setEndDate(e.target.value)} className={voucherInputClass} /></div>
                     </div>
                 </div>
+                {outsidePeriod > 0 && (
+                    <p role="status" className="flex flex-wrap items-center gap-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-900">
+                        المعروض سندات الفترة <b dir="ltr" className="tabular-nums">{startDate} — {endDate}</b> فقط؛
+                        يوجد {outsidePeriod} سند خارج هذه الفترة (بياناتك محفوظة وليست ضائعة).
+                        <button type="button" className={voucherBtnClass} onClick={() => { setStartDate(`${riyadhDateString().slice(0, 4)}-01-01`); setEndDate(`${riyadhDateString().slice(0, 4)}-12-31`); }}>عرض كل السنة</button>
+                    </p>
+                )}
                 <div className="overflow-hidden rounded-md border border-slate-300 bg-white">
                     <div className="overflow-x-auto">
                         <table className="w-full min-w-[860px] border-collapse text-right">

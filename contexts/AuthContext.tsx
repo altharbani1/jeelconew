@@ -2,6 +2,7 @@ import React, { createContext, useContext, useEffect, useState, ReactNode } from
 import { User, UserRole, Permission, ROLE_PERMISSIONS } from '../types';
 import { supabase } from '../services/supabaseClient';
 import { loggerService } from '../services/loggerService';
+import { fetchAllRangePages } from '../lib/syncGuards.mjs';
 
 interface CloudIdentity { id: string; email: string; company_id?: string; role?: string; status?: string; full_name?: string; custom_permissions?: Permission[] | null; }
 interface AuthContextType { currentUser: User | null; authError: string | null; users: User[]; login: (username: string, pass: string) => Promise<boolean>; logout: () => Promise<void>; addUser: (user: User, password?: string, employee?: string) => Promise<string>; updateUser: (user: User, password?: string) => Promise<void>; deleteUser: (id: string) => Promise<void>; isAdmin: boolean; hasPermission: (permission: Permission) => boolean; }
@@ -58,7 +59,14 @@ export const AuthProvider: React.FC<{ children: ReactNode; cloudUser?: CloudIden
     let request = 0;
     const refresh = async () => {
       const version = ++request;
-      const { data, error } = await supabase.from('app_users').select('id, email, full_name, role, status, custom_permissions, created_at');
+      const data = await fetchAllRangePages(async (from, to) => {
+        const { data, error } = await supabase.from('app_users')
+          .select('id, email, full_name, role, status, custom_permissions, created_at')
+          .order('created_at', { ascending: true }).order('id', { ascending: true }).range(from, to);
+        if (error) throw error;
+        return data || [];
+      }).catch(() => null);
+      const error = data ? null : new Error('users load failed');
       if (disposed || version !== request || error || !data) return;
       setUsers(data.filter((row: any) => ['admin','manager','sales','accountant','technician'].includes(row.role))
         .map((row: any) => withoutPassword({ id: row.id, username: row.email || row.id, name: row.full_name || row.email || 'مستخدم', role: roleOf(row.role)!, status: row.status, customPermissions: row.custom_permissions ?? undefined })));

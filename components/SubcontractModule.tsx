@@ -528,7 +528,8 @@ export const SubcontractModule: React.FC = () => {
                     { label: 'عقود باطن نشطة', value: String(stats.activeContracts), tone: 'navy' },
                     { label: 'إجمالي الالتزامات (ر.س)', value: stats.totalCommitted.toLocaleString('ar-SA'), tone: 'red' },
                     { label: 'إجمالي المستخلص المنصرف (ر.س)', value: stats.totalPaid.toLocaleString('ar-SA'), tone: 'teal' },
-                    { label: 'دفعات قيد الانتظار (ر.س)', value: stats.totalPending.toLocaleString('ar-SA') },
+                    { label: 'مستخلصات بانتظار الاعتماد (ر.س)', value: stats.totalPending.toLocaleString('ar-SA') },
+                    { label: 'معتمدة بانتظار الصرف (ر.س)', value: (stats.totalApproved || 0).toLocaleString('ar-SA') },
                 ]} />
                 <VoucherStats items={[
                     { label: 'بانتظار الاعتماد الهندسي', value: String(stats.pendingEngineering) },

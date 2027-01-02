@@ -1,4 +1,5 @@
 import { supabase } from './supabaseClient';
+import { fetchAllRangePages } from '../lib/syncGuards.mjs';
 import { Subcontract, Subcontractor, SubcontractWorkOrder, SubcontractReceipt, SubcontractVoucher, SubcontractAccountEntry } from '../types';
 
 const contractorFields: Record<string, string> = {
@@ -32,11 +33,24 @@ async function checked(query: any) {
   if (error) throw error;
   return data;
 }
+// Range-page a whole table (stable order + id tiebreak) so lists never
+// truncate silently at the PostgREST row cap.
+async function loadPaged(table: string, company: string, orderColumn: string, select = '*', extra?: (q: any) => any) {
+  return fetchAllRangePages(async (from: number, to: number) => {
+    let query = supabase.from(table).select(select).eq('company_id', company);
+    if (extra) query = extra(query);
+    const { data, error } = await query
+      .order(orderColumn, { ascending: false }).order('id', { ascending: false })
+      .range(from, to);
+    if (error) throw error;
+    return (data || []) as any[];
+  });
+}
 export const subcontractService = {
   async load(company: string) {
     const [contractors, contracts, certificates, attachments, archives] = await Promise.all(
       ['subcontractors', 'subcontracts', 'subcontract_certificates', 'subcontract_attachments', 'subcontract_record_archives'].map(table =>
-        checked(supabase.from(table).select('*').eq('company_id', company).order(table === 'subcontract_record_archives' ? 'changed_at' : 'created_at', { ascending: false }))));
+        loadPaged(table, company, table === 'subcontract_record_archives' ? 'changed_at' : 'created_at')));
     return {
       subcontractors: contractors.map((r: any) => ({ ...decode(r, contractorFields), id: r.id, createdAt: r.created_at, updatedAt: r.updated_at })) as Subcontractor[],
       subcontracts: contracts.map((r: any) => ({
@@ -60,10 +74,10 @@ export const subcontractService = {
   },
   async loadDocuments(company: string) {
     const [orders, receipts, vouchers, archives] = await Promise.all([
-      checked(supabase.from('subcontract_work_orders').select('*').eq('company_id', company).order('issue_date', { ascending: false })),
-      checked(supabase.from('subcontract_receipts').select('*').eq('company_id', company).order('receipt_date', { ascending: false })),
-      checked(supabase.from('subcontract_vouchers').select('*').eq('company_id', company).order('voucher_date', { ascending: false })),
-      checked(supabase.from('subcontract_record_archives').select('record_id,archived').eq('company_id', company).eq('record_type', 'voucher'))
+      loadPaged('subcontract_work_orders', company, 'issue_date'),
+      loadPaged('subcontract_receipts', company, 'receipt_date'),
+      loadPaged('subcontract_vouchers', company, 'voucher_date'),
+      loadPaged('subcontract_record_archives', company, 'changed_at', 'record_id,archived,id', q => q.eq('record_type', 'voucher'))
     ]);
     return {
       workOrders: orders.map((r: any) => ({ ...decode(r, workOrderFields), id: r.id, companyId: r.company_id, estimatedAmount: Number(r.estimated_amount || 0), actualAmount: r.actual_amount == null ? undefined : Number(r.actual_amount), createdAt: r.created_at, updatedAt: r.updated_at })) as SubcontractWorkOrder[],

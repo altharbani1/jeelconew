@@ -7,6 +7,7 @@ import {
     voucherSectionTitleClass, voucherBtnClass, voucherBtnPrimaryClass, voucherBtnNavyClass,
     voucherIconBtnClass, voucherThClass, voucherTdClass, VoucherStats,
 } from './VoucherPrint.tsx';
+import { ListPager, pageSlice } from './PagedList.tsx';
 import { getPaidPayrollAmount } from '../lib/hrIntegration';
 import {
     endOfServiceAmount, normalizeEmployeeStatus, payrollProration, riyadhDateString,
@@ -16,6 +17,7 @@ import { useData } from '../contexts/DataContext.tsx';
 import { useHR } from '../contexts/HRContext.tsx';
 import { useProject } from '../contexts/ProjectContext.tsx';
 import { useAuth } from '../contexts/AuthContext.tsx';
+import { useManager } from '../contexts/ManagerContext.tsx';
 
 const ROLES: Record<EmployeeRole, string> = {
     sales: 'مبيعات وتسويق',
@@ -35,7 +37,8 @@ const normalizeEmployeeSearch = (value: string) => value.normalize('NFKC').toLow
     .replace(/[\s()+-]/g, '');
 
 const roundMoney = (value: number) => Math.round((value + Number.EPSILON) * 100) / 100;
-const money = (value: number) => `${(value || 0).toLocaleString(undefined, { maximumFractionDigits: 2 })} ر.س`;
+const money = (value: number) => `${(value || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ر.س`;
+const moneyPlain = (value: number) => (value || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const maskId = (value?: string) => {
     const clean = (value || '').replace(/\s/g, '');
     return clean ? `••••${clean.slice(-4)}` : '—';
@@ -94,6 +97,7 @@ export const HRModule: React.FC = () => {
     const { config } = useData();
     const canManageHR = currentUser?.role === 'admin' || currentUser?.role === 'manager';
     const { contracts } = useProject();
+    const { bankAccounts: ledgerAccounts } = useManager();
     const {
         hrEmployees: employees,
         hrCommissions: commissions,
@@ -112,6 +116,7 @@ export const HRModule: React.FC = () => {
 
     // Search & Filter
     const [searchTerm, setSearchTerm] = useState('');
+    const [listPage, setListPage] = useState(1);
     const [roleFilter, setRoleFilter] = useState<EmployeeRole | 'all'>('all');
     const [statusFilter, setStatusFilter] = useState<EmployeeStatus | 'all'>('all');
     const [commSearch, setCommSearch] = useState('');
@@ -171,7 +176,8 @@ export const HRModule: React.FC = () => {
     const [generatingPayroll, setGeneratingPayroll] = useState(false);
     const [approvingPayroll, setApprovingPayroll] = useState(false);
     const [firstPayments, setFirstPayments] = useState<Record<string, { amount?: string; method?: PayrollPaymentMethod }>>({});
-    const [paymentDraft, setPaymentDraft] = useState<{ payrollId: string; paymentId: string; amount: string; method: PayrollPaymentMethod } | null>(null);
+    const [paymentDraft, setPaymentDraft] = useState<{ payrollId: string; paymentId: string; amount: string; method: PayrollPaymentMethod; bankAccountId: string } | null>(null);
+    const [payrollBankAccountId, setPayrollBankAccountId] = useState('');
     const [recordingPayment, setRecordingPayment] = useState(false);
     const savedPayrollsForMonth = payrolls.filter(record => record.month === payrollMonth
         && (selectedEmployeeForPayroll === 'all' || record.employeeId === selectedEmployeeForPayroll)
@@ -599,6 +605,7 @@ export const HRModule: React.FC = () => {
                 date: riyadhDateString(),
                 amount: paymentAmounts[index],
                 paymentMethod: firstPayments[record.id]?.method ?? 'transfer',
+                bankAccountId: payrollBankAccountId || undefined,
                 description: `راتب شهر ${record.month}` + (record.bonuses > 0 ? ' مكافأة' : '') + (totalDed > 0 ? ' استقطاع' : ''),
                 payrollId: record.id,
                 status: 'completed'
@@ -634,7 +641,7 @@ export const HRModule: React.FC = () => {
         setRecordingPayment(true);
         setPayrollMessage('');
         try {
-            const result = await recordHRPayrollPayment(record.id, paymentDraft.paymentId, amount, paymentDraft.method);
+            const result = await recordHRPayrollPayment(record.id, paymentDraft.paymentId, amount, paymentDraft.method, paymentDraft.bankAccountId || undefined);
             if (!result.success) return setPayrollMessage(result.error || 'تعذر تسجيل الدفعة.');
             setPaymentDraft(null);
             setGeneratedPayrolls([]);
@@ -1023,7 +1030,7 @@ export const HRModule: React.FC = () => {
                             {printHeader('JEELCO Elevators — جيلكو المالية | JEELCO Finance')}
                             <div className="mt-4 text-center"><h2 className="m-0 text-[22px] font-black text-[#1b2b5b]">كشف حساب موظف</h2></div>
                             <p className="mb-3 text-center font-extrabold text-slate-600">
-                                {employee.name} · {ROLES[employee.role as EmployeeRole]} · الهوية/الإقامة: <span dir="ltr">{maskId(employee.nationalId)}</span> · تاريخ المباشرة: <span dir="ltr">{employee.joinDate}</span>
+                                {employee.name} · {ROLES[employee.role as EmployeeRole] || employee.role} · الهوية/الإقامة: <span dir="ltr">{maskId(employee.nationalId)}</span> · تاريخ المباشرة: <span dir="ltr">{employee.joinDate}</span>
                             </p>
                             <div className="mb-3 grid grid-cols-1 gap-2 min-[420px]:grid-cols-3">
                                 <div className="rounded-md border border-[#087474]/40 bg-[#eef6f6] p-3 text-center">
@@ -1142,7 +1149,7 @@ export const HRModule: React.FC = () => {
                     <ShareButton disabled={hasPending} disabledTitle="احفظ واعتمد المسير أولًا" elementId="printable-area" fileName={fileName} documentTitle={title} className="[&>button]:min-h-10 sm:[&>button]:min-h-8 [&>button]:justify-center [&>button]:rounded" />
                 </header>
                 <div className="mx-auto grid max-w-[1100px] gap-3 p-3 print:block print:max-w-none print:p-0">
-                    <div id="printable-area" lang="ar" dir="rtl" style={voucherFontStyle} className="jf-print-doc jf-hr-print relative mx-auto w-full max-w-[980px] rounded-md border border-slate-400 bg-white p-3.5 text-[13px] text-[#14202e] print:max-w-none print:border-0 print:p-0">
+                    <div id="printable-area" lang="ar" dir="rtl" style={voucherFontStyle} className={`${printPayroll?.kind === 'register' ? 'jf-print-doc-landscape' : 'jf-print-doc'} jf-hr-print relative mx-auto w-full max-w-[980px] rounded-md border border-slate-400 bg-white p-3.5 text-[13px] text-[#14202e] print:max-w-none print:border-0 print:p-0`}>
                         {hasPending && <div className="jf-draft-banner mb-3 border border-amber-200 bg-amber-50 p-2 text-center text-sm font-bold text-amber-900">مسودة غير محفوظة — احفظ واعتمد المسير أولًا</div>}
                         {printHeader('JEELCO Elevators — جيلكو المالية | JEELCO Finance')}
                         <div className="mt-4 text-center"><h2 className="m-0 text-[22px] font-black text-[#1b2b5b]">{title}</h2></div>
@@ -1155,9 +1162,9 @@ export const HRModule: React.FC = () => {
                                 </p>
                                 <dl className="m-0 overflow-hidden rounded border border-slate-300">
                                     {[
-                                        ['قيمة العقد', money(printCommission.contractValue)],
+                                        ['قيمة العقد', moneyPlain(printCommission.contractValue)],
                                         ['نسبة العمولة', `${printCommission.commissionPercentage}%`],
-                                        ['صافي العمولة المستحقة', money(printCommission.commissionAmount)],
+                                        ['صافي العمولة المستحقة', moneyPlain(printCommission.commissionAmount)],
                                         ['الحالة', printCommission.status === 'paid' ? 'تم الصرف' : printCommission.status === 'approved' ? 'معتمدة' : 'معلقة'],
                                         ...(printCommission.approvalDate ? [['تاريخ الاعتماد', printCommission.approvalDate]] : []),
                                         ...(printCommission.paymentDate ? [['تاريخ الصرف', printCommission.paymentDate]] : []),
@@ -1177,20 +1184,20 @@ export const HRModule: React.FC = () => {
                             const rows: Array<[string, string]> = [
                                 ['الموظف', r.employeeName],
                                 ['شهر الراتب', r.month],
-                                ['الراتب الأساسي', money(r.basicSalary)],
-                                ['بدل السكن', money(r.housingAllowance)],
-                                ['بدل النقل', money(r.transportAllowance)],
-                                ['بدلات أخرى', money(r.otherAllowances)],
-                                ['عمولات معتمدة', money(r.commissions)],
-                                ['عمل إضافي', money(r.overtimeAmount ?? 0)],
-                                ['مكافآت', money(r.bonuses)],
-                                ['خصم التأمينات', money(r.gosiDeduction)],
-                                ['خصم سلفة', money(r.loanDeduction)],
-                                ['خصم غياب/تأخير', money(r.absenceDeduction)],
-                                ['خصومات أخرى', money(r.otherDeductions)],
-                                ['صافي الراتب', money(r.netSalary)],
-                                ['المدفوع', money(getPaidPayrollAmount(r))],
-                                ['المتبقي', money(getPayrollRemaining(r))],
+                                ['الراتب الأساسي', moneyPlain(r.basicSalary)],
+                                ['بدل السكن', moneyPlain(r.housingAllowance)],
+                                ['بدل النقل', moneyPlain(r.transportAllowance)],
+                                ['بدلات أخرى', moneyPlain(r.otherAllowances)],
+                                ['عمولات معتمدة', moneyPlain(r.commissions)],
+                                ['عمل إضافي', moneyPlain(r.overtimeAmount ?? 0)],
+                                ['مكافآت', moneyPlain(r.bonuses)],
+                                ['خصم التأمينات', moneyPlain(r.gosiDeduction)],
+                                ['خصم سلفة', moneyPlain(r.loanDeduction)],
+                                ['خصم غياب/تأخير', moneyPlain(r.absenceDeduction)],
+                                ['خصومات أخرى', moneyPlain(r.otherDeductions)],
+                                ['صافي الراتب', moneyPlain(r.netSalary)],
+                                ['المدفوع', moneyPlain(getPaidPayrollAmount(r))],
+                                ['المتبقي', moneyPlain(getPayrollRemaining(r))],
                                 ['الحالة', payrollStatusLabel(r)],
                             ];
                             return (
@@ -1225,11 +1232,11 @@ export const HRModule: React.FC = () => {
                                                 <tr key={r.id}>
                                                     <td className={`${voucherTdClass} whitespace-normal break-words font-black`}>{r.employeeName}</td>
                                                     {[r.basicSalary, allowances(r), r.commissions + (r.overtimeAmount ?? 0), r.bonuses, r.gosiDeduction, r.loanDeduction + r.absenceDeduction, r.otherDeductions].map((v, i) => (
-                                                        <td key={i} className={`${voucherTdClass} tabular-nums print:whitespace-normal`} dir="ltr">{money(v)}</td>
+                                                        <td key={i} className={`${voucherTdClass} tabular-nums print:whitespace-normal`} dir="ltr">{moneyPlain(v)}</td>
                                                     ))}
-                                                    <td className={`${voucherTdClass} font-black tabular-nums text-[#065f5b] print:whitespace-normal`} dir="ltr">{money(r.netSalary)}</td>
-                                                    <td className={`${voucherTdClass} tabular-nums print:whitespace-normal`} dir="ltr">{money(getPaidPayrollAmount(r))}</td>
-                                                    <td className={`${voucherTdClass} tabular-nums print:whitespace-normal`} dir="ltr">{money(getPayrollRemaining(r))}</td>
+                                                    <td className={`${voucherTdClass} font-black tabular-nums text-[#065f5b] print:whitespace-normal`} dir="ltr">{moneyPlain(r.netSalary)}</td>
+                                                    <td className={`${voucherTdClass} tabular-nums print:whitespace-normal`} dir="ltr">{moneyPlain(getPaidPayrollAmount(r))}</td>
+                                                    <td className={`${voucherTdClass} tabular-nums print:whitespace-normal`} dir="ltr">{moneyPlain(getPayrollRemaining(r))}</td>
                                                     <td className={`${voucherTdClass} print:whitespace-normal`}>{payrollStatusLabel(r)}</td>
                                                 </tr>
                                             ))}
@@ -1248,7 +1255,7 @@ export const HRModule: React.FC = () => {
                                                   records.reduce((sum, r) => sum + getPaidPayrollAmount(r), 0),
                                                   records.reduce((sum, r) => sum + getPayrollRemaining(r), 0),
                                                 ].map((v, i) => (
-                                                    <td key={i} className={`${voucherTdClass} font-black tabular-nums text-[#1b2b5b] print:whitespace-normal`} dir="ltr">{money(v)}</td>
+                                                    <td key={i} className={`${voucherTdClass} font-black tabular-nums text-[#1b2b5b] print:whitespace-normal`} dir="ltr">{moneyPlain(v)}</td>
                                                 ))}
                                                 <td className={voucherTdClass} />
                                             </tr>
@@ -1363,7 +1370,7 @@ export const HRModule: React.FC = () => {
                         {visibleEmployees.length === 0 && <p role="status" className="m-0 rounded-md border border-slate-300 bg-white p-10 text-center font-bold text-slate-400">لا يوجد موظفون يطابقون البحث أو التصفية.</p>}
                         {/* Grid */}
                         <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
-                            {visibleEmployees.map(emp => (
+                            {pageSlice<any>(visibleEmployees, listPage).map(emp => (
                                 <div key={emp.id} className="flex flex-col overflow-hidden rounded-md border border-slate-300 bg-white">
                                     <div className="flex items-start justify-between gap-2 border-b border-slate-200 p-3">
                                         <div className="flex gap-3">
@@ -1372,7 +1379,7 @@ export const HRModule: React.FC = () => {
                                             </div>
                                             <div>
                                                 <h3 className="m-0 break-words font-black text-slate-900">{emp.name}</h3>
-                                                <p className="m-0 font-bold text-slate-500">{ROLES[emp.role]}</p>
+                                                <p className="m-0 font-bold text-slate-500">{ROLES[emp.role] || emp.role}</p>
                                             </div>
                                         </div>
                                         <span className={`inline-block shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-black ${STATUSES[normalizeEmployeeStatus(emp.status) as EmployeeStatus].color}`}>
@@ -1426,6 +1433,7 @@ export const HRModule: React.FC = () => {
                                 </div>
                             ))}
                         </div>
+                        <ListPager total={visibleEmployees.length} page={listPage} onPage={setListPage} />
                     </div>
                 )}
 
@@ -1557,6 +1565,16 @@ export const HRModule: React.FC = () => {
                                     />
                                     خصم التأمينات
                                 </label>
+                                <div>
+                                    <label htmlFor="hr-payroll-bank" className={voucherLabelClass}>حساب صرف الرواتب</label>
+                                    <select id="hr-payroll-bank" title="حساب صرف الرواتب"
+                                        value={payrollBankAccountId}
+                                        onChange={e => setPayrollBankAccountId(e.target.value)}
+                                        className={voucherInputClass}>
+                                        <option value="">غير مرتبط بحساب</option>
+                                        {(ledgerAccounts || []).filter((a: any) => a.status !== 'archived').map((a: any) => <option key={a.id} value={a.id}>{a.name}</option>)}
+                                    </select>
+                                </div>
                                 <button 
                                     onClick={handleGeneratePayroll}
                                     className={voucherBtnNavyClass}
@@ -1596,7 +1614,7 @@ export const HRModule: React.FC = () => {
                                                     </button>
                                                     {canApprovePayroll && remaining > 0 && !draft && (
                                                         <button type="button" disabled={recordingPayment || approvingPayroll || Boolean(paymentDraft)}
-                                                            onClick={() => setPaymentDraft({ payrollId: record.id, paymentId: makePayrollId('EP-'), amount: '', method: 'transfer' })}
+                                                            onClick={() => setPaymentDraft({ payrollId: record.id, paymentId: makePayrollId('EP-'), amount: '', method: 'transfer', bankAccountId: payrollBankAccountId })}
                                                             className={voucherBtnPrimaryClass}>
                                                             تسجيل دفعة
                                                         </button>
@@ -1619,6 +1637,15 @@ export const HRModule: React.FC = () => {
                                                                 <option value="transfer">تحويل</option>
                                                                 <option value="cash">نقدي</option>
                                                                 <option value="check">شيك</option>
+                                                            </select>
+                                                        </label>
+                                                        <label className="font-extrabold text-slate-700">
+                                                            حساب الصرف
+                                                            <select title="حساب صرف دفعة الراتب" value={draft.bankAccountId} disabled={recordingPayment}
+                                                                onChange={event => setPaymentDraft({ ...draft, bankAccountId: event.target.value })}
+                                                                className={`${voucherInputClass} mt-1`}>
+                                                                <option value="">غير مرتبط بحساب</option>
+                                                                {(ledgerAccounts || []).filter((a: any) => a.status !== 'archived').map((a: any) => <option key={a.id} value={a.id}>{a.name}</option>)}
                                                             </select>
                                                         </label>
                                                         <button type="submit" disabled={recordingPayment || approvingPayroll} className={voucherBtnPrimaryClass}>

@@ -1,4 +1,5 @@
 import { supabase } from './supabaseClient';
+import { fetchAllRangePages } from '../lib/syncGuards.mjs';
 
 export interface CostEstimateRecord {
   id: string;
@@ -36,12 +37,16 @@ const fromRow = (row: CostEstimateRow): CostEstimateRecord => ({
 });
 
 export async function listCostEstimates(): Promise<CostEstimateRecord[]> {
-  const { data, error } = await supabase
-    .from('calculator_estimates')
-    .select('id,title,status,data,created_at,updated_at')
-    .order('updated_at', { ascending: false });
-  if (error) throw error;
-  return ((data || []) as CostEstimateRow[]).map(fromRow);
+  const data = await fetchAllRangePages(async (from, to) => {
+    const { data, error } = await supabase
+      .from('calculator_estimates')
+      .select('id,title,status,data,created_at,updated_at')
+      .order('updated_at', { ascending: false }).order('id', { ascending: false })
+      .range(from, to);
+    if (error) throw error;
+    return data || [];
+  });
+  return (data as CostEstimateRow[]).map(fromRow);
 }
 
 export async function saveCostEstimate(input: SaveCostEstimateInput): Promise<CostEstimateRecord> {

@@ -9,6 +9,7 @@ import { useData } from '../contexts/DataContext.tsx';
 import { useInventory } from '../contexts/InventoryContext.tsx';
 import { usePurchase } from '../contexts/PurchaseContext.tsx';
 import { useProject } from '../contexts/ProjectContext.tsx';
+import { useManager } from '../contexts/ManagerContext.tsx';
 import { ShareButton } from './ShareButton';
 import { useAuth } from '../contexts/AuthContext.tsx';
 import {
@@ -22,6 +23,7 @@ import {
   voucherIconBtnClass, voucherThClass, voucherTdClass, VoucherBadge, VoucherStats,
   VoucherPrint,
 } from './VoucherPrint';
+import { ListPager, pageSlice } from './PagedList.tsx';
 
 type PurchaseTab = 'suppliers' | 'products' | 'invoices' | 'payments' | 'statement' | 'reports';
 
@@ -41,6 +43,7 @@ export const PurchaseModule: React.FC<{ initialTab?: PurchaseTab; reportOnly?: b
   } = usePurchase();
 
   const { projects } = useProject();
+  const { bankAccounts: ledgerAccounts } = useManager();
   const { supplierProducts: products, inventoryTransactions, saveInventoryRecord } = useInventory();
   const { currentUser, hasPermission } = useAuth();
   // Action permissions, not just screen visibility: view-only users are
@@ -57,6 +60,7 @@ export const PurchaseModule: React.FC<{ initialTab?: PurchaseTab; reportOnly?: b
   };
 
   const [activeTab, setActiveTab] = useState<PurchaseTab>(initialTab);
+  const [listPage, setListPage] = useState(1);
 
   // --- STATE ---
   const [config, setConfig] = useState<CompanyConfig>(INITIAL_CONFIG);
@@ -253,6 +257,9 @@ export const PurchaseModule: React.FC<{ initialTab?: PurchaseTab; reportOnly?: b
         id: invoiceId,
         number: currentInvoice.number || `PINV-${Date.now().toString().slice(-6)}`,
         date: currentInvoice.date || riyadhDateString(),
+        // Enterable due date for expected cash flow; defaults to the
+        // invoice date when left blank (A-08).
+        dueDate: currentInvoice.dueDate || currentInvoice.date || riyadhDateString(),
         totalAmount: subtotal,
         taxAmount: tax,
         grandTotal,
@@ -315,6 +322,7 @@ export const PurchaseModule: React.FC<{ initialTab?: PurchaseTab; reportOnly?: b
     const paymentData: SupplierPayment = {
       ...currentPayment as SupplierPayment,
       id: currentPayment.id || Date.now().toString(),
+      supplierName: suppliers.find(s => s.id === currentPayment.supplierId)?.name || currentPayment.supplierName,
     };
 
     if (!await saveRecord('jilco_supplier_payments', paymentData.id, paymentData)) {
@@ -388,7 +396,7 @@ setCurrentInvoice(prev => ({ ...prev, attachments: (prev.attachments || []).filt
   }[status]);
   const openNewInvoice = () => {
     setDetailsInvoice(null);
-    setCurrentInvoice({ date: riyadhDateString(), items: [], status: 'draft', paymentType: 'credit', attachments: [], paidAmount: 0, stockApplied: false });
+    setCurrentInvoice({ date: riyadhDateString(), dueDate: riyadhDateString(), items: [], status: 'draft', paymentType: 'credit', attachments: [], paidAmount: 0, stockApplied: false });
     setInvoiceDirty(true); setShowInvoiceEditor(true);
   };
   const openInvoice = (inv: PurchaseInvoice) => { setDetailsInvoice(null); setCurrentInvoice(inv); setInvoiceDirty(false); setShowInvoiceEditor(true); };
@@ -547,7 +555,7 @@ setCurrentInvoice(prev => ({ ...prev, attachments: (prev.attachments || []).filt
           <button disabled={!canEditPurchases} onClick={() => { setCurrentSupplier({}); setShowSupplierModal(true); }} className={`${voucherBtnPrimaryClass} disabled:opacity-40`}><Plus size={15} /> إضافة مورد</button>
         </div>
         <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
-          {filtered.map(supplier => (
+          {pageSlice<any>(filtered, listPage).map(supplier => (
             <div key={supplier.id} className="rounded-md border border-slate-300 bg-white p-3">
               <div className="flex items-start justify-between gap-2">
                 <div className="flex min-w-0 items-center gap-2.5">
@@ -572,6 +580,7 @@ setCurrentInvoice(prev => ({ ...prev, attachments: (prev.attachments || []).filt
           ))}
           {filtered.length === 0 && <div className="rounded-md border border-slate-300 bg-white p-8 text-center font-bold text-slate-400 sm:col-span-2 lg:col-span-3">لا يوجد موردون مطابقون</div>}
         </div>
+        <ListPager total={filtered.length} page={listPage} onPage={setListPage} />
       </div>
     );
   };
@@ -606,7 +615,7 @@ setCurrentInvoice(prev => ({ ...prev, attachments: (prev.attachments || []).filt
           <div className="overflow-x-auto"><table className="w-full min-w-[760px] border-collapse">
             <thead><tr>{['اسم المنتج', 'رقم القطعة', 'المورد', 'سعر الشراء', 'الوحدة', 'الكمية', 'إجراءات'].map(h => <th key={h} className={voucherThClass}>{h}</th>)}</tr></thead>
             <tbody>
-              {filtered.map(product => (
+              {pageSlice<any>(filtered, listPage).map(product => (
                 <tr key={product.id} className="hover:bg-[#f4f8f8]">
                   <td className={`${voucherTdClass} font-bold`}>{product.name}</td>
                   <td dir="ltr" className={`${voucherTdClass} text-right tabular-nums`}>{product.partNumber || '—'}</td>
@@ -623,6 +632,7 @@ setCurrentInvoice(prev => ({ ...prev, attachments: (prev.attachments || []).filt
               {filtered.length === 0 && <tr><td colSpan={7} className="p-8 text-center font-bold text-slate-400">لا توجد منتجات مطابقة</td></tr>}
             </tbody>
           </table></div>
+        <ListPager total={filtered.length} page={listPage} onPage={setListPage} />
         </div>
       </div>
     );
@@ -676,7 +686,7 @@ setCurrentInvoice(prev => ({ ...prev, attachments: (prev.attachments || []).filt
           <div className="overflow-x-auto"><table className="w-full min-w-[980px] border-collapse">
             <thead><tr>{['رقم الفاتورة', 'التاريخ', 'المورد', 'المشروع', 'الإجمالي شامل الضريبة', 'المدفوع', 'المتبقي', 'الحالة', 'سند الصرف', 'إجراءات'].map(h => <th key={h} className={voucherThClass}>{h}</th>)}</tr></thead>
             <tbody>
-              {filtered.map(inv => {
+              {pageSlice<any>(filtered, listPage).map(inv => {
                 const paid = paidOf(inv);
                 const linked = payments.filter(pay => pay.invoiceId === inv.id);
                 const meta = statusMeta(inv.status);
@@ -701,6 +711,7 @@ setCurrentInvoice(prev => ({ ...prev, attachments: (prev.attachments || []).filt
               {filtered.length === 0 && <tr><td colSpan={10} className="p-8 text-center font-bold text-slate-400">لا توجد فواتير شراء مطابقة</td></tr>}
             </tbody>
           </table></div>
+        <ListPager total={filtered.length} page={listPage} onPage={setListPage} />
         </div>
       </div>
     );
@@ -745,7 +756,9 @@ setCurrentInvoice(prev => ({ ...prev, attachments: (prev.attachments || []).filt
             <div><label className={voucherLabelClass}>رقم فاتورة المورد *</label>
               <input title="رقم فاتورة المورد" type="text" className={voucherInputClass} value={currentInvoice.number || ''} onChange={e => updateInvoice({ number: e.target.value })} /></div>
             <div><label className={voucherLabelClass}>تاريخ الفاتورة *</label>
-              <input title="تاريخ فاتورة الشراء" type="date" className={voucherInputClass} value={currentInvoice.date || ''} onChange={e => updateInvoice({ date: e.target.value })} /></div>
+              <input title="تاريخ فاتورة الشراء" type="date" className={voucherInputClass} value={currentInvoice.date || ''} onChange={e => updateInvoice({ date: e.target.value, dueDate: !currentInvoice.dueDate || currentInvoice.dueDate === currentInvoice.date ? e.target.value : currentInvoice.dueDate })} /></div>
+            <div><label className={voucherLabelClass}>تاريخ الاستحقاق</label>
+              <input title="تاريخ استحقاق فاتورة الشراء" type="date" className={voucherInputClass} value={currentInvoice.dueDate || currentInvoice.date || ''} onChange={e => updateInvoice({ dueDate: e.target.value })} /></div>
             <div><label className={voucherLabelClass}>الرقم الضريبي للمورد</label>
               <input title="الرقم الضريبي للمورد" type="text" disabled className={voucherInputClass} value={supplier?.vatNumber || ''} /></div>
             <div><label className={voucherLabelClass}>المشروع</label>
@@ -903,7 +916,7 @@ setCurrentInvoice(prev => ({ ...prev, attachments: (prev.attachments || []).filt
           <div className="overflow-x-auto"><table className="w-full min-w-[860px] border-collapse">
             <thead><tr>{['سند الصرف', 'المورد', 'التاريخ', 'المبلغ', 'طريقة الدفع', 'فاتورة الشراء', 'المرجع / ملاحظات', 'إجراءات'].map(h => <th key={h} className={voucherThClass}>{h}</th>)}</tr></thead>
             <tbody>
-              {filtered.map(pay => {
+              {pageSlice<any>(filtered, listPage).map(pay => {
                 const linked = pay.invoiceId ? invoices.find(inv => inv.id === pay.invoiceId) : undefined;
                 return <tr key={pay.id} className="hover:bg-[#f4f8f8]">
                   <td className={voucherTdClass}><VoucherBadge tone="in">PV-{pay.id.slice(-6)}</VoucherBadge></td>
@@ -919,6 +932,7 @@ setCurrentInvoice(prev => ({ ...prev, attachments: (prev.attachments || []).filt
               {filtered.length === 0 && <tr><td colSpan={8} className="p-8 text-center font-bold text-slate-400">لا توجد دفعات مطابقة</td></tr>}
             </tbody>
           </table></div>
+        <ListPager total={filtered.length} page={listPage} onPage={setListPage} />
         </div>
       </div>
     );
@@ -1272,6 +1286,14 @@ setCurrentInvoice(prev => ({ ...prev, attachments: (prev.attachments || []).filt
                   <option value="cash">نقد</option>
                   <option value="check">شيك</option>
                 </select>
+              </div>
+              <div>
+                <label className={voucherLabelClass}>حساب الصرف (دفتر البنك والصندوق)</label>
+                <select title="حساب صرف دفعة المورد" className={voucherInputClass} value={currentPayment.bankAccountId || ''} onChange={e => setCurrentPayment({ ...currentPayment, bankAccountId: e.target.value || undefined })}>
+                  <option value="">غير مرتبط بحساب</option>
+                  {(ledgerAccounts || []).filter((a: any) => a.status !== 'archived').map((a: any) => <option key={a.id} value={a.id}>{a.name}</option>)}
+                </select>
+                {(!ledgerAccounts || ledgerAccounts.length === 0) && <p className="mt-1 text-[11px] font-bold text-amber-700">لا حسابات بعد؛ أضفها من لوحة المدير قسم البنك والصندوق حتى تنقص السيولة بالدفعة.</p>}
               </div>
               <div>
                 <label className={voucherLabelClass}>ملاحظات / مرجع</label>

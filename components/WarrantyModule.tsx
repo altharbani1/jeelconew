@@ -526,7 +526,7 @@ const CertificateContent: React.FC<{
     };
 
     return (
-        <div dir="rtl" className={wrapperClass} style={{ ...wrapperStyle, fontFamily: "'Tajawal','Noto Kufi Arabic',system-ui,sans-serif" }}>
+        <div dir="rtl" className={wrapperClass} style={{ ...wrapperStyle, fontFamily: "'Cairo Variable','Noto Kufi Arabic',system-ui,sans-serif" }}>
             {/* ═══ MAIN CONTENT — padding inside the border ═══ */}
             <div className="warranty-certificate-content" style={{
                 flex: 1,

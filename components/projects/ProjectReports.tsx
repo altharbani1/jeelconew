@@ -27,7 +27,7 @@ export function ProjectPrintDocument({ project, phases, finance, config, kind, t
     ['العميل', project.clientName],
     ['الموقع', project.siteName || '—'],
     ['العقد', project.contractNumber || '—'],
-    ['الحالة', statusLabels[effectiveProjectStatus(project, phases)]],
+    ['الحالة', statusLabels[effectiveProjectStatus(project, phases)] || effectiveProjectStatus(project, phases)],
     ['البداية', fmtDate(project.startDate)],
     ['التسليم المستهدف', fmtDate(project.endDate)],
     ['نسبة الإنجاز', `${progress}%`],

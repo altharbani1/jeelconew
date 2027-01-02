@@ -15,7 +15,7 @@ export const fmtDate = (value?: string) => {
   if (!value) return 'غير محدد';
   const date = new Date(`${String(value).slice(0, 10)}T00:00:00`);
   return Number.isNaN(date.getTime()) ? value
-    : date.toLocaleDateString('ar-SA', { day: 'numeric', month: 'short', year: 'numeric' });
+    : date.toLocaleDateString('ar-SA-u-ca-gregory-nu-latn', { day: 'numeric', month: 'short', year: 'numeric' });
 };
 
 export const statusLabels: Record<ProjectStatus, string> = {
@@ -76,7 +76,7 @@ export function StatCards({ items }: { items: Array<{ label: string; value: stri
 }
 
 export function StatusBadge({ status }: { status: ProjectStatus }) {
-  return <span className={`inline-flex rounded-full px-2.5 py-0.5 text-[11px] font-black ${statusStyles[status]}`}>{statusLabels[status]}</span>;
+  return <span className={`inline-flex rounded-full px-2.5 py-0.5 text-[11px] font-black ${statusStyles[status] || 'bg-slate-100 text-slate-700'}`}>{statusLabels[status] || status}</span>;
 }
 
 export function ProgressBar({ value, late }: { value: number; late?: boolean }) {

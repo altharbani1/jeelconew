@@ -10,6 +10,8 @@ import {
   voucherFontStyle, voucherIconBtnClass, voucherInputClass, voucherLabelClass,
   voucherSectionClass, voucherSectionTitleClass, voucherTdClass, voucherThClass,
 } from './VoucherPrint.tsx';
+import { fetchAllKeysetPages } from '../lib/syncGuards.mjs';
+import { ListPager, pageSlice } from './PagedList.tsx';
 import { useAuth } from '../contexts/AuthContext.tsx';
 import { loggerService } from '../services/loggerService.ts';
 import { useSales } from '../contexts/SalesContext.tsx';
@@ -21,7 +23,7 @@ import { useSupabaseAuth } from '../contexts/SupabaseAuthContext';
 import { supabase } from '../services/supabaseClient';
 import { invoiceDraftKey, readInvoiceDraft, writeInvoiceDraft } from '../lib/invoiceDrafts.mjs';
 import {
-  amountInArabicWords, calculateInvoiceAmounts, calculateInvoiceLine,
+  allocateInvoiceLineTaxes, amountInArabicWords, calculateInvoiceAmounts, calculateInvoiceLine,
   formatInvoiceMoney, zatcaQrText,
 } from '../lib/invoiceCalculations.mjs';
 import {
@@ -110,6 +112,7 @@ export const InvoiceModule: React.FC = () => {
 
   const [viewMode, setViewMode] = useState<ViewMode>(restoredDraft ? 'editor' : 'list');
   const [listTab, setListTab] = useState<ListTab>('all');
+  const [listPage, setListPage] = useState(1);
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [typeFilter, setTypeFilter] = useState('all');
@@ -184,10 +187,17 @@ export const InvoiceModule: React.FC = () => {
     if (!missing || missing === mergedFieldNumbers.current) return;
     mergedFieldNumbers.current = missing;
     let cancelled = false;
-    void supabase.from('invoices')
-      .select('legacy_id,number,invoice_type,supply_date,po_ref,notes,customer_address,customer_phone,issued_at,qr_text')
-      .then(({ data, error }) => {
-        if (cancelled || error || !data?.length) return;
+    void fetchAllKeysetPages(async (cursor, pageSize) => {
+        let query = supabase.from('invoices')
+          .select('id,legacy_id,number,invoice_type,supply_date,po_ref,notes,customer_address,customer_phone,issued_at,qr_text')
+          .order('id', { ascending: true }).limit(pageSize);
+        if (cursor !== undefined) query = query.gt('id', cursor);
+        const { data, error } = await query;
+        if (error) throw error;
+        return data || [];
+      }, { cursorOf: (row: any) => row.id })
+      .then((data) => {
+        if (cancelled || !data?.length) return;
         const byNumber = new Map(data.map((row: any) => [row.number, row]));
         setInvoices((prev: InvoiceData[]) => prev.map(invoice => {
           const row: any = byNumber.get(invoice.number);
@@ -204,7 +214,8 @@ export const InvoiceModule: React.FC = () => {
             qrText: row.qr_text || invoice.qrText,
           };
         }));
-      });
+      })
+      .catch(() => { /* merge fields stay as loaded; next open retries */ });
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [invoices]);
@@ -680,6 +691,10 @@ export const InvoiceModule: React.FC = () => {
     notes?: string; banner?: string;
   }) => {
     const qrImage = doc.showQr ? qrFor(doc.qrText, doc.date, doc.qrTotal, doc.qrTax) : '';
+    // Line taxes are allocated from the document tax so displayed
+    // lines always sum to it to the halala (E07).
+    const printItems = (doc.items || []).filter(item => item.description.trim());
+    const printLines = allocateInvoiceLineTaxes(printItems, 0, doc.isTaxInclusive, doc.qrTax);
     return (
       <div id="printable-area" lang="ar" dir="rtl" style={voucherFontStyle}
         className="print-document jf-print-doc jf-tax-document relative mx-auto w-full max-w-[900px] overflow-hidden rounded-md border border-slate-400 bg-white text-[#14202e] print:max-w-none print:border-0">
@@ -738,8 +753,8 @@ export const InvoiceModule: React.FC = () => {
                   .map(h => <th key={h} className={`${voucherThClass} border border-slate-300`}>{h}</th>)}
               </tr></thead>
               <tbody>
-                {(doc.items || []).filter(item => item.description.trim()).map((item, index) => {
-                  const line = calculateInvoiceLine(item, doc.isTaxInclusive);
+                {printItems.map((item, index) => {
+                  const line = printLines[index];
                   return (
                     <tr key={item.id || index}>
                       <td className={`${voucherTdClass} border border-slate-200`} dir="ltr">{index + 1}</td>
@@ -756,7 +771,7 @@ export const InvoiceModule: React.FC = () => {
                     </tr>
                   );
                 })}
-                {(doc.items || []).filter(item => item.description.trim()).length === 0 && (
+                {printItems.length === 0 && (
                   <tr><td colSpan={10} className="border border-slate-200 px-2 py-6 text-center font-bold text-slate-400">لا توجد بنود مضافة</td></tr>
                 )}
               </tbody>
@@ -958,7 +973,7 @@ export const InvoiceModule: React.FC = () => {
             return [invoice.number, invoice.customerName, invoice.customerVatNumber || '',
               invoice.type === 'simplified' ? 'مبسطة' : 'ضريبية', invoice.date, invoice.dueDate || '',
               money(adjusted.subtotal), money(adjusted.taxAmount), money(adjusted.grandTotal),
-              money(adjusted.paidAmount), money(adjusted.remaining), STATUS_META[statusOf(invoice)].label];
+              money(adjusted.paidAmount), money(adjusted.remaining), (STATUS_META[statusOf(invoice)] || STATUS_META.pending).label];
           })];
       const csv = '﻿' + rows.map(row => row.map(cell => `"${String(cell).replace(/"/g, '""')}"`).join(',')).join('\n');
       const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
@@ -1062,7 +1077,7 @@ export const InvoiceModule: React.FC = () => {
                     .map(h => <th key={h} className={voucherThClass}>{h}</th>)}
                 </tr></thead>
                 <tbody>
-                  {filteredNotes.map(note => (
+                  {pageSlice<any>(filteredNotes, listPage).map(note => (
                     <tr key={note.id} className="hover:bg-slate-50">
                       <td className={`${voucherTdClass} font-black text-[#1b2b5b]`} dir="ltr">{note.number || 'مسودة'}</td>
                       <td className={voucherTdClass}><VoucherBadge tone={note.kind === 'credit' ? 'out' : 'in'}>{note.kind === 'credit' ? 'دائن' : 'مدين'}</VoucherBadge></td>
@@ -1092,9 +1107,9 @@ export const InvoiceModule: React.FC = () => {
                     .map(h => <th key={h} className={voucherThClass}>{h}</th>)}
                 </tr></thead>
                 <tbody>
-                  {filteredInvoices.map(invoice => {
+                  {pageSlice<any>(filteredInvoices, listPage).map(invoice => {
                     const adjusted = adjustedOf(invoice);
-                    const status = STATUS_META[statusOf(invoice)];
+                    const status = STATUS_META[statusOf(invoice)] || STATUS_META.pending;
                     const linkedNotes = issuedNotesForInvoice(allTaxNotes, invoice.number);
                     return (
                       <tr key={invoice.number} className="hover:bg-slate-50">
@@ -1136,6 +1151,7 @@ export const InvoiceModule: React.FC = () => {
                 </tbody>
               </table>
             </div>
+            <ListPager total={filteredInvoices.length} page={listPage} onPage={setListPage} />
           </section>
         )}
       </>
@@ -1150,6 +1166,8 @@ export const InvoiceModule: React.FC = () => {
     const amounts = calculateInvoiceAmounts(normalizedItems, currentInvoice.discountAmount, currentInvoice.isTaxInclusive);
     const lineDiscounts = (currentInvoice.items || []).reduce(
       (sum, item) => sum + calculateInvoiceLine(item, currentInvoice.isTaxInclusive).discount, 0);
+    const editorLines = allocateInvoiceLineTaxes(
+      currentInvoice.items || [], currentInvoice.discountAmount, currentInvoice.isTaxInclusive);
     const grossSubtotal = Math.round((amounts.subtotal + lineDiscounts) * 100) / 100;
     const totalDiscount = Math.round((amounts.discount + lineDiscounts) * 100) / 100;
 
@@ -1329,7 +1347,7 @@ export const InvoiceModule: React.FC = () => {
                   </tr></thead>
                   <tbody>
                     {(currentInvoice.items || []).map((item, index) => {
-                      const line = calculateInvoiceLine(item, currentInvoice.isTaxInclusive);
+                      const line = editorLines[index];
                       const updateItem = (patch: Partial<QuoteItem>) => setCurrentInvoice(prev => ({
                         ...prev,
                         items: (prev.items || []).map((it, i) => i === index ? { ...it, ...patch } : it),
@@ -1412,7 +1430,7 @@ export const InvoiceModule: React.FC = () => {
     const linkedNotes = allTaxNotes.filter(note => note.originalInvoiceNumber === invoice.number)
       .sort((a, b) => String(b.date).localeCompare(String(a.date)));
     const issuedLinked = issuedNotesForInvoice(allTaxNotes, invoice.number);
-    const status = STATUS_META[statusOf(invoice)];
+    const status = STATUS_META[statusOf(invoice)] || STATUS_META.pending;
     return shell(copy('تفاصيل فاتورة ضريبية', 'Tax invoice details'), (
       <>
         <div className="no-print flex flex-wrap items-center gap-2">
@@ -1496,6 +1514,7 @@ export const InvoiceModule: React.FC = () => {
       ? validateTaxNoteAgainstInvoice({ note, invoice: { ...noteOriginal, openingPaidAmount: 0 }, notes: allTaxNotes })
       : '';
     const setNote = (patch: Partial<TaxNoteData>) => setCurrentNote(prev => prev ? { ...prev, ...patch } : prev);
+    const noteLines = allocateInvoiceLineTaxes(note.items || [], note.discountAmount, note.isTaxInclusive);
 
     return shell(note.kind === 'credit' ? 'إشعار دائن ضريبي' : 'إشعار مدين ضريبي', (
       <>
@@ -1611,7 +1630,7 @@ export const InvoiceModule: React.FC = () => {
                     </tr></thead>
                     <tbody>
                       {(note.items || []).map((item, index) => {
-                        const line = calculateInvoiceLine(item, note.isTaxInclusive);
+                        const line = noteLines[index];
                         const updateItem = (patch: Partial<QuoteItem>) => setNote({
                           items: (note.items || []).map((it, i) => i === index ? { ...it, ...patch } : it),
                         });

@@ -12,6 +12,7 @@ import {
   voucherIconBtnClass, voucherInputClass, voucherLabelClass, voucherSectionClass,
   voucherSectionTitleClass, voucherTdClass, voucherThClass,
 } from './VoucherPrint.tsx';
+import { ListPager, pageSlice } from './PagedList.tsx';
 import {
   CONTRACT_STATUS_LABELS, amendmentChangeSummary, canEditContract, contractAmountsFromBeforeTax,
   contractClaimTotals, contractNumberTaken, createAmendment, hasOpenAmendment,
@@ -114,7 +115,7 @@ const STATUS_BADGE: Record<ContractStatus, string> = {
 };
 const StatusBadge = ({ status }: { status: ContractStatus }) => (
   <span className={`inline-block whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-black ${STATUS_BADGE[status]}`}>
-    {CONTRACT_STATUS_LABELS[status]}
+    {CONTRACT_STATUS_LABELS[status] || status}
   </span>
 );
 
@@ -212,7 +213,7 @@ const ContractPrintDocument: React.FC<{
               {[
                 ['رقم العقد', contract.number || '—'], ['تاريخ العقد', contract.date || '—'],
                 ['مرجع عرض السعر', contract.quoteNumber || '—'],
-                ['حالة العقد', CONTRACT_STATUS_LABELS[contract.status || 'approved']],
+                ['حالة العقد', CONTRACT_STATUS_LABELS[contract.status || 'approved'] || contract.status],
               ].map(([label, value]) => (
                 <div key={label} className="flex border-b border-slate-200 last:border-0">
                   <dt className="w-2/5 bg-slate-100 px-3 py-1.5 text-xs font-black text-slate-600">{label}</dt>
@@ -350,6 +351,7 @@ export const ContractModule: React.FC = () => {
   const specsDb = globalSpecsDb && Object.keys(globalSpecsDb).length > 0 ? globalSpecsDb : DEFAULT_OPTIONS;
 
   const [viewMode, setViewMode] = useState<ViewMode>('list');
+  const [listPage, setListPage] = useState(1);
   const [activeTab, setActiveTab] = useState<EditorTab>('details');
   const [statusTab, setStatusTab] = useState<'all' | ContractStatus>('all');
   const [searchTerm, setSearchTerm] = useState('');
@@ -512,7 +514,7 @@ export const ContractModule: React.FC = () => {
     }
     if (status === 'ended' && !window.confirm('إنهاء العقد؟ سيصبح للقراءة والطباعة فقط.')) return;
     if (status === 'active' && !window.confirm('تفعيل العقد (ساري / قيد التنفيذ)؟')) return;
-    await save(patch, `تم تحديث حالة العقد إلى «${CONTRACT_STATUS_LABELS[status]}».`);
+    await save(patch, `تم تحديث حالة العقد إلى «${CONTRACT_STATUS_LABELS[status] || status}».`);
   };
 
   const startAmendment = async () => {
@@ -687,7 +689,7 @@ export const ContractModule: React.FC = () => {
       const totals = totalsFor(record.data);
       rows.push([record.data.number, record.data.secondPartyName, record.data.location,
         String(record.data.totalValue), String(totals.claimedAmount), String(totals.remainingAmount),
-        record.data.date, record.data.expectedDeliveryDate || '', CONTRACT_STATUS_LABELS[record.data.status || 'approved']]);
+        record.data.date, record.data.expectedDeliveryDate || '', CONTRACT_STATUS_LABELS[record.data.status || 'approved'] || record.data.status]);
     }
     const csv = '﻿' + rows.map(row => row.map(cell => `"${String(cell ?? '').replace(/"/g, '""')}"`).join(',')).join('\n');
     const link = document.createElement('a');
@@ -801,7 +803,7 @@ export const ContractModule: React.FC = () => {
               ))}
             </tr></thead>
             <tbody>
-              {filtered.map(record => {
+              {pageSlice<any>(filtered, listPage).map(record => {
                 const totals = totalsFor(record.data);
                 return (
                   <tr key={record.id} className="hover:bg-slate-50">
@@ -835,6 +837,7 @@ export const ContractModule: React.FC = () => {
               )}
             </tbody>
           </table>
+          <ListPager total={filtered.length} page={listPage} onPage={setListPage} />
         </div>
       </>
     );

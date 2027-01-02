@@ -11,6 +11,7 @@ import {
   voucherFontStyle, voucherIconBtnClass, voucherInputClass, voucherLabelClass,
   voucherSectionClass, voucherSectionTitleClass, voucherTdClass, voucherThClass,
 } from './VoucherPrint.tsx';
+import { ListPager, pageSlice } from './PagedList.tsx';
 
 const INITIAL_CONFIG: CompanyConfig = {
   taxNumber: '', logo: null, stamp: null, headerTitle: 'جيلكو للمصاعد',
@@ -40,6 +41,7 @@ export const FinancialClaimModule: React.FC = () => {
   }).filter(Boolean);
 
   const [viewMode, setViewMode] = useState<'list' | 'editor'>('list');
+  const [listPage, setListPage] = useState(1);
   const [config, setConfig] = useState<CompanyConfig>(INITIAL_CONFIG);
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | FinancialClaim['status']>('all');
@@ -347,7 +349,7 @@ export const FinancialClaimModule: React.FC = () => {
                   <th className={voucherThClass}>الحالة</th><th className={voucherThClass}>إجراءات</th>
                 </tr></thead>
                 <tbody>
-                  {filteredClaims.length ? filteredClaims.map((claim: any) => {
+                  {filteredClaims.length ? pageSlice<any>(filteredClaims, listPage).map((claim: any) => {
                     const status = claim.status || 'pending';
                     return (
                       <tr key={claim.id} className="hover:bg-slate-50">
@@ -386,6 +388,7 @@ export const FinancialClaimModule: React.FC = () => {
                   </tr></tfoot>
                 )}
               </table>
+              <ListPager total={filteredClaims.length} page={listPage} onPage={setListPage} />
             </div>
           </section>
         </div>
@@ -398,7 +401,7 @@ export const FinancialClaimModule: React.FC = () => {
     <div dir="rtl" style={voucherFontStyle} className="min-h-0 flex-1 overflow-auto bg-[#eef1f3] text-[13px] text-[#14202e] print:overflow-visible print:bg-white">
       {shellHeader('محرر المطالبة المالية', (
         <>
-          <VoucherBadge tone={statusTone(currentClaim.status)}>{statusLabels[currentClaim.status]}</VoucherBadge>
+          <VoucherBadge tone={statusTone(currentClaim.status)}>{statusLabels[currentClaim.status] || currentClaim.status}</VoucherBadge>
           <button type="button" onClick={handleBack} className={voucherBtnClass}><ArrowRight size={15} />رجوع للمطالبات</button>
           <ShareButton
             disabled={isDirty || saving}
@@ -569,7 +572,7 @@ export const FinancialClaimModule: React.FC = () => {
             <div className="mb-3.5 flex flex-wrap justify-center gap-x-6 gap-y-1 font-extrabold text-slate-600">
               <span>رقم المطالبة: <b dir="ltr" className="text-[#1b2b5b]">{currentClaim.number || '—'}</b></span>
               <span>التاريخ: <b dir="ltr" className="text-[#1b2b5b]">{currentClaim.date || '—'}</b></span>
-              <span>الحالة: <b className="text-[#1b2b5b]">{statusLabels[currentClaim.status]}</b></span>
+              <span>الحالة: <b className="text-[#1b2b5b]">{statusLabels[currentClaim.status] || currentClaim.status}</b></span>
             </div>
 
             <dl className="m-0 overflow-hidden rounded border border-slate-300">

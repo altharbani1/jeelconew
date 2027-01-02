@@ -12,3 +12,8 @@ export function calculateInvoiceLine(item: { quantity?: number; unitPrice?: numb
   gross: number; discount: number; net: number; taxable: number; taxAmount: number; total: number;
 };
 export function zatcaQrText(input: { sellerName: string; vatNumber: string; timestamp: string; total: number; taxAmount: number }): string;
+export function roundInvoiceMoney(value: unknown): number;
+export function isTaxInclusiveFlag(value: unknown): boolean;
+export function allocateInvoiceLineTaxes(items: Array<{ quantity?: number; unitPrice?: number; discount?: number }>, discountAmount?: number, isTaxInclusive?: boolean, targetTaxAmount?: number): Array<{
+  gross: number; discount: number; net: number; taxable: number; taxAmount: number; total: number;
+}>;

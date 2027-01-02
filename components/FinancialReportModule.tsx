@@ -332,6 +332,12 @@ export const FinancialReportModule: React.FC = () => {
             {showAllDetails ? 'عرض أول ١٠ من كل بند' : 'عرض كل التفاصيل'}
           </button>
         </div>
+        {period === 'this_month' && (
+          <p role="status" className="mb-0 mt-2 rounded border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-xs font-bold text-amber-900">
+            التقرير يعرض الشهر الحالي فقط (<b dir="ltr" className="tabular-nums">{rangeLabel}</b>)؛
+            أصفار أول الشهر لا تعني ضياع بيانات — اختر «الشهر الماضي» أو «هذا العام» لعرض ما قبلها.
+          </p>
+        )}
         {customInvalid && (
           <p role="alert" className="mb-0 mt-2 rounded border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-xs font-bold text-amber-900">
             اختر تاريخي بداية ونهاية صحيحين (البداية قبل النهاية)؛ الطباعة معطلة حتى تصحح الفترة.

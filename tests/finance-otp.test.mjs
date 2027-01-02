@@ -76,7 +76,7 @@ test('migration and UI guardrails', () => {
     assert.ok(mig.includes(needle), needle);
   assert.match(mig,/revoke all on public\.login_phone_identities from public, anon, authenticated/);
   const app=fs.readFileSync(new URL('../App.tsx',import.meta.url),'utf8');
-  assert.ok(app.includes('return <FirstRunSetup />'), 'App renders FirstRunSetup as the actual sign-in screen');
+  assert.ok(app.includes('<FirstRunSetup />'), 'App renders FirstRunSetup as the actual sign-in screen');
   const login=fs.readFileSync(new URL('../components/FirstRunSetup.tsx',import.meta.url),'utf8');
   assert.ok(login.includes("browserSession.allowLogin()"));
   assert.ok(login.indexOf('browserSession.allowLogin()') < login.indexOf('supabase.auth.verifyOtp'));

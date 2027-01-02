@@ -1,6 +1,9 @@
 
 import { supabase } from './supabaseClient';
 import LZString from 'lz-string';
+import { fetchAllKeysetPages, RecordConflictError, isRecordConflict } from '../lib/syncGuards.mjs';
+
+export { RecordConflictError, isRecordConflict };
 
 // القائمة الشاملة لجميع مفاتيح التخزين
 const STORAGE_KEYS = [
@@ -57,6 +60,32 @@ async function getCurrentCompanyId(): Promise<string> {
     .single();
   if (error || !data?.company_id) throw error || new Error('User has no company');
   return data.company_id;
+}
+
+// Keyset-page a relational table by its uuid primary key so lists never
+// truncate silently at the PostgREST row cap (1000). Order is stable and
+// unique; fetchAllKeysetPages aborts rather than looping or cutting.
+async function loadTablePaged(table: string, select = '*', apply?: (query: any) => any) {
+  return fetchAllKeysetPages(async (cursor: string | undefined, pageSize: number) => {
+    let query = supabase.from(table).select(select).order('id', { ascending: true }).limit(pageSize);
+    if (apply) query = apply(query);
+    if (cursor !== undefined) query = query.gt('id', cursor);
+    const { data, error } = await query;
+    if (error) throw error;
+    return data || [];
+  }, { cursorOf: (row: any) => row.id });
+}
+
+// Page a legacy generic collection (migration tools) without truncation.
+async function loadLegacyCollection(collection: string) {
+  return fetchAllKeysetPages(async (cursor: string | undefined, pageSize: number) => {
+    let query = supabase.from('jilco_realtime_data').select('record_id, data')
+      .eq('collection', collection).order('record_id', { ascending: true }).limit(pageSize);
+    if (cursor !== undefined) query = query.gt('record_id', cursor);
+    const { data, error } = await query;
+    if (error) throw error;
+    return data || [];
+  }, { cursorOf: (row: any) => row.record_id });
 }
 
 const normalizeReceiptRecord = (recordId: string, record: any) => {
@@ -209,6 +238,31 @@ async function saveInvoiceRecord(recordId: string, record: any) {
 const getBackupKey = (username?: string) =>
   username ? `backup_${username}` : 'backup_default';
 
+
+// Optimistic-locking write for relational tables (customers/contracts):
+// conditional update on the loaded updated_at, insert-only for new records.
+async function relationalVersionedWrite(table: string, payload: any, legacyId: string, collection: string,
+  expectedVersion?: string | null, onVersion?: (version: string) => void): Promise<{ error: any }> {
+  if (expectedVersion === null) {
+    const { data, error } = await supabase.from(table).insert(payload).select('updated_at');
+    if (error?.code === '23505') throw new RecordConflictError(collection, legacyId);
+    if (!error && data?.[0]?.updated_at) onVersion?.(data[0].updated_at);
+    return { error };
+  }
+  if (typeof expectedVersion === 'string') {
+    const { data, error } = await supabase.from(table).update(payload)
+      .eq('legacy_id', legacyId).eq('updated_at', expectedVersion).select('updated_at');
+    if (error) return { error };
+    if (!data?.length) throw new RecordConflictError(collection, legacyId);
+    if (data[0]?.updated_at) onVersion?.(data[0].updated_at);
+    return { error: null };
+  }
+  const { data, error } = await supabase.from(table)
+    .upsert(payload, { onConflict: 'legacy_id' }).select('updated_at');
+  if (!error && data?.[0]?.updated_at) onVersion?.(data[0].updated_at);
+  return { error };
+}
+
 export const cloudService = {
   getCurrentCompanyId,
 
@@ -237,7 +291,7 @@ export const cloudService = {
           company_id: companyId,
           data: configData,
           updated_at: new Date().toISOString()
-        }, { onConflict: 'collection, record_id' });
+        }, { onConflict: 'company_id, collection, record_id' });
       if (error) throw error;
       return true;
     } catch (error) {
@@ -564,8 +618,7 @@ export const cloudService = {
   async loadCollection(collection: string, quoteLegacyId?: string, maintenanceCompany?: Promise<string>) {
     try {
       if (collection === 'jilco_customers') {
-        const { data, error } = await supabase.from('customers').select('*');
-        if (error) throw error;
+        const data = await loadTablePaged('customers');
         return (data || []).map((row: any) => ({
           record_id: row.legacy_id || row.id,
           data: {
@@ -587,21 +640,27 @@ export const cloudService = {
             lastContactDate: row.last_contact_date,
             notes: Array.isArray(row.notes) ? row.notes.filter((n:any)=>!n?.__customerMeta) : row.notes,
             createdAt: row.created_at
-          }
+          },
+          updated_at: row.updated_at || null
         }));
       }
 
       if (collection === 'jilco_quotes_archive') {
-         let query = supabase.from('quotes').select('*, quote_items(*), quote_specs(*)');
-         if (quoteLegacyId) query = query.eq('legacy_id', quoteLegacyId);
-         const { data: quotes, error: qErr } = await query;
-         if (qErr) throw qErr;
+         const quotes = quoteLegacyId
+           ? await (async () => {
+               const { data, error } = await supabase.from('quotes')
+                 .select('*, quote_items(*), quote_specs(*)').eq('legacy_id', quoteLegacyId);
+               if (error) throw error;
+               return data || [];
+             })()
+           : await loadTablePaged('quotes', '*, quote_items(*), quote_specs(*)');
          return (quotes || []).map((row: any) => {
              const gallery = row.gallery_images && typeof row.gallery_images === 'object' ? row.gallery_images : {};
              const meta = gallery.__quoteMeta && typeof gallery.__quoteMeta === 'object' ? gallery.__quoteMeta : {};
              const { __quoteMeta, ...galleryImages } = gallery;
              return {
              record_id: row.legacy_id || row.id,
+             updated_at: row.updated_at || null,
              data: {
                  id: row.legacy_id || row.id,
                  ...row,
@@ -756,42 +815,36 @@ export const cloudService = {
 
       if (phase3Collections[collection]) {
           const cfg = phase3Collections[collection];
-          const { data, error } = await supabase.from(cfg.table).select('*');
-          if (error) throw error;
-          return (data || []).map((row: any) => ({ record_id: row.legacy_id || row.id, data: cfg.mapFn(row) }));
+          const data = await loadTablePaged(cfg.table);
+          return (data || []).map((row: any) => ({ record_id: row.legacy_id || row.id, data: cfg.mapFn(row), updated_at: row.updated_at || null }));
       }
 
       if (collection.startsWith('jilco_maintenance_')) {
         const company = await (maintenanceCompany ?? getCurrentCompanyId());
-        const rows = [];
-        let cursor: string | undefined;
-        // Keyset paging avoids offset scans and also works with lower PostgREST caps.
-        for (;;) {
-          let page = supabase.from('jilco_realtime_data').select('record_id,data', cursor === undefined ? { count: 'exact' } : {})
-            .eq('company_id', company).eq('collection', collection).order('record_id').limit(1000);
+        return fetchAllKeysetPages(async (cursor: string | undefined, pageSize: number) => {
+          let page = supabase.from('jilco_realtime_data').select('record_id,data,updated_at')
+            .eq('company_id', company).eq('collection', collection).order('record_id').limit(pageSize);
           if (cursor !== undefined) page = page.gt('record_id', cursor);
-          const { data, error, count } = await page;
+          const { data, error } = await page;
           if (error) throw error;
-          if (!data.length) return rows;
-          rows.push(...data);
-          if (count != null && rows.length >= count) return rows;
-          cursor = data[data.length - 1].record_id;
-        }
+          return data || [];
+        }, { cursorOf: (row: any) => row.record_id });
       }
 
-      let query = supabase
-        .from('jilco_realtime_data')
-        .select('record_id, data')
-        .eq('collection', collection);
-
-      if (isHRCollection(collection)) {
-        query = query.eq('company_id', await getCurrentCompanyId());
-      }
-
-      const { data, error } = await query;
-
-      if (error) throw error;
-      return data || [];
+      const companyId = isHRCollection(collection) ? await getCurrentCompanyId() : null;
+      return fetchAllKeysetPages(async (cursor: string | undefined, pageSize: number) => {
+        let query = supabase
+          .from('jilco_realtime_data')
+          .select('record_id, data, updated_at')
+          .eq('collection', collection)
+          .order('record_id', { ascending: true })
+          .limit(pageSize);
+        if (companyId) query = query.eq('company_id', companyId);
+        if (cursor !== undefined) query = query.gt('record_id', cursor);
+        const { data, error } = await query;
+        if (error) throw error;
+        return data || [];
+      }, { cursorOf: (row: any) => row.record_id });
     } catch (e) {
       console.error(`Failed to load collection ${collection}:`, e);
       // A network/RLS failure must surface as an error for every
@@ -803,7 +856,14 @@ export const cloudService = {
   },
 
   // 11. إضافة أو تحديث سجل واحد فقط (Upsert Record)
-  async saveRecord(collection: string, recordId: string, dataObj: any, previousCustomer?: { status: string; notes: unknown[] }, onStored?: (value: any) => void) {
+  async saveRecord(collection: string, recordId: string, dataObj: any, previousCustomer?: { status: string; notes: unknown[] }, onStored?: (value: any) => void, expectedVersion?: string | null, onVersion?: (version: string) => void) {
+    // expectedVersion (generic jilco_realtime_data collections only):
+    //   string    -> conditional update; 0 matched rows = another session
+    //                saved first -> RecordConflictError, nothing overwritten.
+    //   null      -> insert-only for a brand-new record; a duplicate key is
+    //                a conflict, not a silent overwrite.
+    //   undefined -> legacy unconditional upsert (direct/migration callers
+    //                that hold no loaded version).
     if (collection === 'jilco_receipts_archive') {
       return (await saveReceiptWithInvoiceRecalculation(recordId, dataObj)).success;
     }
@@ -844,7 +904,7 @@ export const cloudService = {
           if (error) throw error;
           return Boolean(data);
         }
-        const { error } = await supabase.from('customers').upsert(payload, { onConflict: 'legacy_id' });
+        const { error } = await relationalVersionedWrite('customers', payload, recordId, collection, expectedVersion, onVersion);
         if (!error) return true;
         if (!/column|schema cache|PGRST204/i.test(`${error.code || ''} ${error.message || ''}`)) throw error;
         const { company_name, national_address_short, primary_contact_name, contacts, ...legacyPayload } = payload as any;
@@ -959,12 +1019,17 @@ export const cloudService = {
          // The quote, replacement items and optional specs are committed together.
          // A failed insert leaves the previously persisted quote details intact.
          const { data: quoteId, error: saveQuoteError } = await supabase.rpc('save_quote_with_items', {
-           p_quote: quotePayload,
+           p_quote: { ...quotePayload,
+             ...(expectedVersion === null ? { __expected_new: 'true' } : {}),
+             ...(typeof expectedVersion === 'string' ? { __expected_updated_at: expectedVersion } : {}) },
            p_items: itemsPayload,
            p_specs: specsPayload
          });
+         if (saveQuoteError?.code === '40001') throw new RecordConflictError(collection, recordId);
          if (saveQuoteError || !quoteId) throw saveQuoteError || new Error('تعذر حفظ عرض السعر');
-
+         const { data: savedQuote } = await supabase.from('quotes')
+           .select('updated_at').eq('legacy_id', quotePayload.legacy_id).maybeSingle();
+         if (savedQuote?.updated_at) onVersion?.(savedQuote.updated_at);
          return true;
       }
 
@@ -1040,7 +1105,7 @@ export const cloudService = {
       if (phase3Upserts[collection]) {
           const cfg = phase3Upserts[collection];
           const payload = cfg.mapFn(dataObj);
-          const { error } = await supabase.from(cfg.table).upsert(payload, { onConflict: 'legacy_id' });
+          const { error } = await relationalVersionedWrite(cfg.table, payload, payload.legacy_id, collection, expectedVersion, onVersion);
           if (!error) return true;
           // Contracts lifecycle columns arrive with migration
           // 20261231033000. Before it is applied, keep the new fields in
@@ -1076,33 +1141,49 @@ export const cloudService = {
           throw error;
       }
 
-      const companyId = isHRCollection(collection) ? await getCurrentCompanyId() : null;
-      const write = supabase
-        .from('jilco_realtime_data')
-        .upsert(
-          {
-            collection,
-            record_id: recordId,
-            data: dataObj,
-            ...(companyId ? { company_id: companyId } : {}),
-            updated_at: new Date().toISOString()
-          },
-          { onConflict: 'collection, record_id' }
-        ).abortSignal(AbortSignal.timeout(20000));
-
-      if (collection.startsWith('jilco_maintenance_')) {
+      const companyId = await getCurrentCompanyId();
+      const isMaintenance = collection.startsWith('jilco_maintenance_');
+      const expectedMs = expectedVersion ? Date.parse(expectedVersion) : NaN;
+      const stamp = new Date(Math.max(Date.now(), Number.isFinite(expectedMs) ? expectedMs + 1 : 0)).toISOString();
+      const row = { collection, record_id: recordId, data: dataObj, company_id: companyId, updated_at: stamp };
+      if (!isMaintenance && expectedVersion !== undefined) {
+        if (expectedVersion === null) {
+          const { data, error } = await supabase.from('jilco_realtime_data')
+            .insert(row).select('updated_at').abortSignal(AbortSignal.timeout(20000));
+          if (error) {
+            if (error.code === '23505') throw new RecordConflictError(collection, recordId);
+            throw error;
+          }
+          if (data?.[0]?.updated_at) onVersion?.(data[0].updated_at);
+          return true;
+        }
+        const { data, error } = await supabase.from('jilco_realtime_data')
+          .update({ data: dataObj, updated_at: stamp, company_id: companyId })
+          .eq('company_id', companyId).eq('collection', collection).eq('record_id', recordId).eq('updated_at', expectedVersion)
+          .select('updated_at').abortSignal(AbortSignal.timeout(20000));
+        if (error) throw error;
+        if (!data?.length) throw new RecordConflictError(collection, recordId);
+        onVersion?.(data[0].updated_at);
+        return true;
+      }
+      const write = supabase.from('jilco_realtime_data')
+        .upsert(row, { onConflict: 'company_id, collection, record_id' })
+        .abortSignal(AbortSignal.timeout(20000));
+      if (isMaintenance) {
         const { data, error } = await write.select('data').single();
         if (error || !data) throw new Error(error?.message || 'تعذر تأكيد حفظ سجل الصيانة.');
         onStored?.(data.data);
         return true;
       }
-      const { error } = await write;
+      const { data: written, error } = await write.select('updated_at');
       if (error) {
         console.error(`Supabase Upsert Error in ${collection}:`, error);
         throw error;
       }
+      if (written?.[0]?.updated_at) onVersion?.(written[0].updated_at);
       return true;
     } catch (e) {
+      if (isRecordConflict(e)) throw e;
       console.error(`Failed to save record ${recordId} in ${collection}:`, e);
       if (collection.startsWith('jilco_maintenance_')) throw e;
       // Quote lists load only relational rows. A legacy fallback must not turn
@@ -1114,7 +1195,7 @@ export const cloudService = {
       try {
         const { error: fallbackError } = await supabase
           .from('jilco_realtime_data')
-          .upsert({ collection, record_id: recordId, data: dataObj, updated_at: new Date().toISOString() }, { onConflict: 'collection, record_id' });
+          .upsert({ collection, record_id: recordId, company_id: await getCurrentCompanyId(), data: dataObj, updated_at: new Date().toISOString() }, { onConflict: 'company_id, collection, record_id' });
         if (!fallbackError) return true;
       } catch {
         // Preserve the original failure result when the fallback also fails.
@@ -1239,12 +1320,15 @@ export const cloudService = {
     }
   },
 
-  async recordHRPayrollPayment(payrollId: string, paymentId: string, amount: number, method: 'cash' | 'transfer' | 'check'): Promise<{ success: boolean; error?: string }> {
+  async recordHRPayrollPayment(payrollId: string, paymentId: string, amount: number, method: 'cash' | 'transfer' | 'check', bankAccountId?: string): Promise<{ success: boolean; error?: string }> {
     const { error } = await supabase.rpc('record_hr_payroll_payment', {
       p_payroll_id: payrollId,
       p_payment_id: paymentId,
       p_amount: amount,
-      p_payment_method: method
+      p_payment_method: method,
+      // Only sent when an account was chosen; the migration
+      // 20270102130000 adds p_bank_account_id to the RPC.
+      ...(bankAccountId ? { p_bank_account_id: bankAccountId } : {})
     });
     return error ? { success: false, error: error.message } : { success: true };
   },
@@ -1253,12 +1337,8 @@ export const cloudService = {
   async migrateLegacyCustomers() {
     try {
       // 1. Load legacy records from JSON store
-      const { data, error } = await supabase
-        .from('jilco_realtime_data')
-        .select('record_id, data')
-        .eq('collection', 'jilco_customers');
-      
-      if (error || !data) return false;
+      const data = await loadLegacyCollection('jilco_customers').catch(() => null);
+      if (!data) return false;
       
       let migrated = 0;
       for (const row of data) {
@@ -1286,12 +1366,7 @@ export const cloudService = {
   // 14. Data Migration Tool for Quotes
   async migrateLegacyQuotes() {
       try {
-        const { data, error } = await supabase
-          .from('jilco_realtime_data')
-          .select('record_id, data')
-          .eq('collection', 'jilco_quotes_archive');
-        
-        if (error || !data) throw error || new Error('تعذر قراءة عروض الأسعار القديمة');
+        const data = await loadLegacyCollection('jilco_quotes_archive');
 
         let migrated = 0;
         const failed: string[] = [];
@@ -1310,8 +1385,8 @@ export const cloudService = {
   // 15. Data Migration Tool for Contracts
   async migrateLegacyContracts() {
       try {
-        const { data, error } = await supabase.from('jilco_realtime_data').select('record_id, data').eq('collection', 'jilco_contracts_archive');
-        if (error || !data) return false;
+        const data = await loadLegacyCollection('jilco_contracts_archive').catch(() => null);
+        if (!data) return false;
         let migrated = 0;
         for (const row of data) { await this.saveRecord('jilco_contracts_archive', row.record_id, row.data); migrated++; }
         return migrated;
@@ -1321,8 +1396,8 @@ export const cloudService = {
   // 16. Data Migration Tool for Invoices
   async migrateLegacyInvoices() {
       try {
-        const { data, error } = await supabase.from('jilco_realtime_data').select('record_id, data').eq('collection', 'jilco_invoices_archive');
-        if (error) return { migrated: 0, failed: 1 };
+        const data = await loadLegacyCollection('jilco_invoices_archive').catch(() => null);
+        if (!data) return { migrated: 0, failed: 1 };
         if (!data) return { migrated: 0, failed: 0 };
         let migrated = 0;
         let failed = 0;
@@ -1349,8 +1424,8 @@ export const cloudService = {
   // 17. Data Migration Tool for Receipts
   async migrateLegacyReceipts() {
       try {
-        const { data, error } = await supabase.from('jilco_realtime_data').select('record_id, data').eq('collection', 'jilco_receipts_archive');
-        if (error || !data) return false;
+        const data = await loadLegacyCollection('jilco_receipts_archive').catch(() => null);
+        if (!data) return false;
         let migrated = 0;
         for (const row of data) { await this.saveRecord('jilco_receipts_archive', row.record_id, row.data); migrated++; }
         return migrated;

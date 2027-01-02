@@ -11,6 +11,7 @@ import {
     voucherSectionTitleClass, voucherBtnClass, voucherBtnPrimaryClass, voucherBtnNavyClass,
     voucherIconBtnClass, voucherThClass, voucherTdClass, VoucherStats, VoucherBadge,
 } from './VoucherPrint.tsx';
+import { ListPager, pageSlice } from './PagedList.tsx';
 
 // One reorder rule with the manager dashboard: only an explicit
 // reorderLevel alerts (no hidden default), negative stock is separate.
@@ -27,6 +28,7 @@ export const InventoryModule: React.FC = () => {
         && (['admin', 'manager', 'accountant'].includes(currentUser?.role || '')
             || hasPermission('approve_payments') || hasPermission('manage_maintenance_parts'));
     const [searchTerm, setSearchTerm] = useState('');
+    const [listPage, setListPage] = useState(1);
     const [activeTab, setActiveTab] = useState<'stock' | 'transactions'>('stock');
     const [stockFilter, setStockFilter] = useState<'all' | 'ok' | 'low' | 'out' | 'negative'>('all');
     const [typeFilter, setTypeFilter] = useState<'all' | 'in' | 'out'>('all');
@@ -297,7 +299,7 @@ export const InventoryModule: React.FC = () => {
             </section>
 
             <section className="overflow-hidden rounded-md border border-slate-300 bg-white">
-                {activeTab === 'stock' ? stockTable(filteredProducts, true) : (
+                {activeTab === 'stock' ? <>{stockTable(pageSlice<any>(filteredProducts, listPage), true)}<ListPager total={filteredProducts.length} page={listPage} onPage={setListPage} /></> : (
                     <div className="overflow-x-auto">
                         <table className="w-full min-w-[820px] border-collapse text-right print:min-w-0 print:table-fixed">
                             <colgroup>{['30%','14%','12%','10%','14%','20%'].map((w, i) => <col key={i} style={{ width: w }} />)}</colgroup>
@@ -312,7 +314,7 @@ export const InventoryModule: React.FC = () => {
                                 </tr>
                             </thead>
                             <tbody>
-                                {filteredTransactions.map(trx => (
+                                {pageSlice<any>(filteredTransactions, listPage).map(trx => (
                                     <tr key={trx.id} className="hover:bg-[#f4f8f8]">
                                         <td className={`${voucherTdClass} whitespace-normal break-words font-black text-slate-900`}>{trx.productName}</td>
                                         <td className={`${voucherTdClass} tabular-nums text-slate-500`} dir="ltr">{trx.date}</td>
@@ -329,6 +331,7 @@ export const InventoryModule: React.FC = () => {
                                 )}
                             </tbody>
                         </table>
+                        <ListPager total={filteredTransactions.length} page={listPage} onPage={setListPage} />
                     </div>
                 )}
             </section>

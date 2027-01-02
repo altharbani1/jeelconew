@@ -46,7 +46,7 @@ test('voucher pages use the approved Al Amana-style layout', async () => {
     assert.match(source, /methodFilter/);
     assert.match(source, /رجوع للسندات/);
   }
-  assert.match(print, /Tajawal/);
+  assert.match(print, /Cairo Variable/);
   assert.match(print, /#eef1f3/);
-  assert.match(index, /family=Tajawal/);
+  assert.doesNotMatch(index, /fonts\.googleapis/); // bundled Cairo, no external font request
 });

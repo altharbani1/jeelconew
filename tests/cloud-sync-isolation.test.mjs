@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import ts from 'typescript';
+import * as syncGuards from '../lib/syncGuards.mjs';
 
 const source = readFileSync(new URL('../lib/useCloudSync.ts', import.meta.url), 'utf8');
 const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText;
@@ -26,7 +27,7 @@ async function run(scope, rows) {
     exports: module.exports,
     require: name => name === 'react'
       ? { useState: () => ['idle', () => {}], useRef: current => ({ current }), useEffect: effect => effects.push(effect) }
-      : { cloudService: cloud },
+      : name.includes('syncGuards') ? syncGuards : { cloudService: cloud },
     localStorage: { getItem: key => cache.get(key) ?? null, setItem: (key, value) => cache.set(key, value) },
     window: { addEventListener() {}, removeEventListener() {} },
     console,

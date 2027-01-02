@@ -71,7 +71,14 @@ export const ReceiptModule: React.FC<{ initialView?: 'list' | 'editor' | 'statem
     // updates the same record instead of creating a second receipt.
     const [originalReceiptId, setOriginalReceiptId] = useState<string | null>(null);
     const linkedInvoice = invoices.find(invoice => invoice.number === currentReceipt.invoiceId);
-    const isDirty = savedSnapshot === null || JSON.stringify(currentReceipt) !== savedSnapshot;
+    // amountInWords is recomputed by an effect on open; a stored receipt
+    // whose saved wording differs (or is empty) must not look like an
+    // unsaved draft. Compare with the wording normalised on both sides.
+    const snapshotOf = (receipt: any) => JSON.stringify({
+        ...receipt,
+        amountInWords: receipt?.amount > 0 ? amountInArabicWords(receipt.amount) : '',
+    });
+    const isDirty = savedSnapshot === null || snapshotOf(currentReceipt) !== savedSnapshot;
     useEffect(() => {
         if (companyConfig) setConfig({ ...INITIAL_CONFIG, ...companyConfig });
     }, [companyConfig]);
@@ -121,7 +128,7 @@ export const ReceiptModule: React.FC<{ initialView?: 'list' | 'editor' | 'statem
     const openReceipt = (receipt: any, print = false) => {
         setCurrentReceipt(receipt);
         setOriginalReceiptId(receipt.id || receipt.number);
-        setSavedSnapshot(JSON.stringify(receipt));
+        setSavedSnapshot(snapshotOf(receipt));
         setViewMode('editor');
         if (print) setTimeout(window.print, 500);
     };
@@ -206,7 +213,7 @@ export const ReceiptModule: React.FC<{ initialView?: 'list' | 'editor' | 'statem
         }
         setCurrentReceipt(receipt);
         setOriginalReceiptId(receiptId);
-        setSavedSnapshot(JSON.stringify(receipt));
+        setSavedSnapshot(snapshotOf(receipt));
     };
 
     const handleDelete = async (receipt: any) => {
@@ -325,7 +332,8 @@ export const ReceiptModule: React.FC<{ initialView?: 'list' | 'editor' | 'statem
         const monthPrefix = riyadhToday().slice(0, 7);
         const monthTotal = receipts.filter(r => r.date.startsWith(monthPrefix)).reduce((sum, r) => sum + r.amount, 0);
         const periodTotal = filteredReceipts.reduce((sum, r) => sum + r.amount, 0);
-        const money = (value: number) => `${value.toLocaleString(undefined, { maximumFractionDigits: 2 })} ر.س`;
+        const outsidePeriod = receipts.filter(r => r.date < startDate || r.date > endDate).length;
+        const money = (value: number) => `${value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ر.س`;
         return (
             <VoucherPage title="السندات" searchTerm={searchTerm} onSearch={setSearchTerm} userName={currentUser?.name || currentUser?.username} activeKind="receipt" onSwitchKind={onSwitchVoucher}>
                 <div className="flex flex-wrap items-center gap-2">
@@ -348,6 +356,13 @@ export const ReceiptModule: React.FC<{ initialView?: 'list' | 'editor' | 'statem
                         <div><label className={voucherLabelClass}>إلى تاريخ</label><input title="إلى تاريخ" type="date" value={endDate} onChange={e => setEndDate(e.target.value)} className={voucherInputClass} /></div>
                     </div>
                 </div>
+                {outsidePeriod > 0 && (
+                    <p role="status" className="flex flex-wrap items-center gap-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-900">
+                        المعروض سندات الفترة <b dir="ltr" className="tabular-nums">{startDate} — {endDate}</b> فقط؛
+                        يوجد {outsidePeriod} سند خارج هذه الفترة (بياناتك محفوظة وليست ضائعة).
+                        <button type="button" className={voucherBtnClass} onClick={() => { setStartDate(`${riyadhToday().slice(0, 4)}-01-01`); setEndDate(`${riyadhToday().slice(0, 4)}-12-31`); }}>عرض كل السنة</button>
+                    </p>
+                )}
                 <div className="overflow-hidden rounded-md border border-slate-300 bg-white">
                     <div className="overflow-x-auto">
                         <table className="w-full min-w-[860px] border-collapse text-right">

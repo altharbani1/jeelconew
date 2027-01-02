@@ -19,7 +19,7 @@ const warrantyPeriod = (years: string) => {
 
 // --- SHARED HEADER COMPONENT ---
 const QuoteHeader: React.FC<{ config: CompanyConfig }> = ({ config }) => (
-    <header className="px-10 py-4 border-b-2 border-jilco-100 flex justify-between items-center bg-white min-h-[160px] relative shrink-0 print:min-h-0 print:px-8 print:py-2">
+    <header className="px-10 py-4 border-b-2 border-jilco-100 flex justify-between items-center bg-white min-h-[160px] relative shrink-0 print:min-h-0 print:px-4 print:py-2">
         <div className="w-1/3 text-right">
             <h1 className="text-2xl font-black text-jilco-900 mb-0.5">{config.headerTitle || 'جيلكو للمصاعد'}</h1>
             {config.commercialRegistration?.trim() && <p className="text-[9px] text-gray-500 font-bold border-r-2 border-[#087474] pr-2 leading-tight">سجل تجاري: {config.commercialRegistration}</p>}
@@ -109,19 +109,19 @@ export const QuotePreview: React.FC<QuotePreviewProps> = ({ items, details, tech
                             <div className="relative z-10 flex flex-col flex-1 m-[28px] bg-white print:m-0">
                                 <QuoteHeader config={config} />
 
-                                <div className="px-10 py-6 flex-1 flex flex-col print:px-8 print:py-3 relative">
+                                <div className="px-10 py-6 flex-1 flex flex-col print:px-4 print:py-3 relative">
 
                                     {/* Title - show on first page only */}
-                                        <div className="text-center mb-6">
+                                        <div className="text-center mb-6 print:mb-3">
                                             <h2 className="text-xl font-black text-white bg-jilco-900 py-2.5 px-12 rounded-lg inline-block shadow-md border-b-4 border-[#087474] uppercase">عرض سعر توريد وتركيب مصعد</h2>
                                         </div>
 
 
                                     {/* Client Section - first page only */}
-                                        <div className="grid grid-cols-2 gap-6 mb-6 bg-gray-50/80 p-5 rounded-xl border border-gray-100">
+                                        <div className="grid grid-cols-2 gap-6 print:gap-3 mb-6 print:mb-3 bg-gray-50/80 p-5 print:p-3 rounded-xl border border-gray-100">
                                             <div className="text-right">
                                                 <p className="text-[9px] font-black text-gray-400 mb-1 uppercase">اسم العميل / Customer Name</p>
-                                                <p className="font-black text-xl text-black mb-1 underline decoration-[#087474] decoration-4 underline-offset-8">
+                                                <p className="font-black text-xl print:text-base text-black mb-1 underline decoration-[#087474] decoration-4 underline-offset-8">
                                                     السادة / {details.customerName || 'المحترمين'}
                                                 </p>
                                                 {details.customerAddress?.trim() && <p className="text-xs font-bold text-gray-600 flex items-center gap-2 mt-3"><MapPin size={14} className="text-[#087474]" /> {details.customerAddress}</p>}
@@ -156,7 +156,7 @@ export const QuotePreview: React.FC<QuotePreviewProps> = ({ items, details, tech
                                                                 <div className="w-1.5 h-1.5 bg-[#087474] rounded-full"></div>
                                                                 {item.description}
                                                             </p>
-                                                            <div className="bg-gray-100 p-4 rounded-xl text-[13px] font-black text-black whitespace-pre-line leading-relaxed shadow-inner border border-gray-200">
+                                                            <div className="bg-gray-100 p-4 print:p-2 rounded-xl text-[13px] font-black text-black whitespace-pre-line leading-relaxed shadow-inner border border-gray-200">
                                                                 {item.details}
                                                             </div>
                                                         </td>
@@ -172,8 +172,8 @@ export const QuotePreview: React.FC<QuotePreviewProps> = ({ items, details, tech
                                     {/* Totals + Signature - LAST page only */}
                                         <>
                                             {/* Financials Totals */}
-                                            <div className="jf-keep flex justify-end mt-6 mb-4 print:break-inside-avoid">
-                                                <div className="w-80 bg-white p-5 rounded-2xl print:p-4 border-4 border-jilco-900 shadow-xl space-y-3 relative overflow-hidden">
+                                            <div className="jf-keep flex justify-end mt-6 print:mt-3 mb-4 print:mb-2 print:break-inside-avoid">
+                                                <div className="w-80 print:w-64 bg-white p-5 rounded-2xl print:p-2.5 border-4 border-jilco-900 shadow-xl space-y-3 print:space-y-1.5 relative overflow-hidden">
                                                     <div className="absolute top-0 right-0 w-full h-1.5 bg-[#087474]"></div>
                                                     <div className="flex justify-between text-[10px] font-black text-gray-500 uppercase">
                                                         <span>قبل الخصم:</span>
@@ -202,9 +202,9 @@ export const QuotePreview: React.FC<QuotePreviewProps> = ({ items, details, tech
                                             </div>
 
                                             {/* Signature & Stamp Section */}
-                                            <div className="jf-keep grid grid-cols-2 gap-16 px-6 mt-auto pb-6 relative print:break-inside-avoid">
+                                            <div className="jf-keep grid grid-cols-2 gap-16 print:gap-8 px-6 print:px-2 mt-auto pb-6 print:pb-2 relative print:break-inside-avoid">
                                                 <div className="text-center relative">
-                                                    <p className="font-black text-[9px] mb-12 text-gray-400 uppercase tracking-[0.2em]">Authorized Signature</p>
+                                                    <p className="font-black text-[9px] mb-12 print:mb-4 text-gray-400 uppercase tracking-[0.2em]">Authorized Signature</p>
                                                     <div className="border-b-2 border-jilco-900 mx-auto w-48 mb-2"></div>
                                                     <p className="font-black text-jilco-900 text-xs uppercase">{config.headerTitle || 'الشركة'}</p>
                                                     {config.stamp && (details.status === 'sent' || details.status === 'accepted') && (
@@ -214,7 +214,7 @@ export const QuotePreview: React.FC<QuotePreviewProps> = ({ items, details, tech
                                                     )}
                                                 </div>
                                                 <div className="text-center">
-                                                    <p className="font-black text-[9px] mb-12 text-gray-400 uppercase tracking-[0.2em]">Customer Approval</p>
+                                                    <p className="font-black text-[9px] mb-12 print:mb-4 text-gray-400 uppercase tracking-[0.2em]">Customer Approval</p>
                                                     <div className="border-b-2 border-gray-200 mx-auto w-48 mb-2"></div>
                                                     <p className="font-black text-gray-400 text-xs uppercase">موافقة وتوقيع العميل</p>
                                                 </div>
@@ -237,8 +237,8 @@ export const QuotePreview: React.FC<QuotePreviewProps> = ({ items, details, tech
                     <div className="relative z-10 flex flex-col flex-1 m-[28px] bg-white print:m-0">
                         <QuoteHeader config={config} />
 
-                        <div className="px-10 py-6 flex-1 flex flex-col print:px-8 print:py-3">
-                            <div className="flex items-center justify-between border-b-2 border-jilco-900 pb-4 mb-6">
+                        <div className="px-10 py-6 flex-1 flex flex-col print:px-4 print:py-3">
+                            <div className="flex items-center justify-between border-b-2 border-jilco-900 pb-4 print:pb-2 mb-6 print:mb-3">
                                 <h3 className="text-xl font-black text-jilco-900 flex items-center gap-3 uppercase">
                                     <div className="w-10 h-10 bg-jilco-900 text-[#087474] flex items-center justify-center rounded-xl shadow-lg"><Zap size={20} /></div>
                                     جدول المواصفات الفنية المعتمدة
@@ -246,7 +246,7 @@ export const QuotePreview: React.FC<QuotePreviewProps> = ({ items, details, tech
                                 <span className="text-[10px] font-black text-gray-400 uppercase tracking-[0.3em]">Technical Data</span>
                             </div>
 
-                            <div className="grid grid-cols-1 border border-gray-200 rounded-2xl overflow-hidden shadow-sm mb-8">
+                            <div className="grid grid-cols-1 border border-gray-200 rounded-2xl overflow-hidden shadow-sm mb-8 print:mb-3">
                                 {[
                                     { label: 'نوع المصعد (Elevator Type)', value: techSpecs.elevatorType },
                                     { label: 'الحمولة (Capacity)', value: techSpecs.capacity },
@@ -265,8 +265,8 @@ export const QuotePreview: React.FC<QuotePreviewProps> = ({ items, details, tech
                                     { label: 'جهاز الطوارئ (Emergency)', value: techSpecs.emergency },
                                 ].filter(row => row.value?.trim()).map((row, i) => (
                                     <div key={i} className={`flex border-b border-gray-100 last:border-0 ${i % 2 === 0 ? 'bg-gray-50/50' : 'bg-white'}`}>
-                                        <div className="w-1/3 p-3.5 font-black text-[11px] text-jilco-700 bg-gray-100/30 border-l border-gray-100 uppercase">{row.label}</div>
-                                        <div className="w-2/3 p-3.5 text-[13px] font-black text-black uppercase">{row.value}</div>
+                                        <div className="w-1/3 p-3.5 print:p-2 font-black text-[11px] text-jilco-700 bg-gray-100/30 border-l border-gray-100 uppercase">{row.label}</div>
+                                        <div className="w-2/3 p-3.5 print:p-2 text-[13px] font-black text-black uppercase">{row.value}</div>
                                     </div>
                                 ))}
                             </div>
@@ -286,8 +286,8 @@ export const QuotePreview: React.FC<QuotePreviewProps> = ({ items, details, tech
                     <div className="relative z-10 flex flex-col flex-1 m-[28px] bg-white print:m-0">
                         <QuoteHeader config={config} />
 
-                        <div className="px-10 py-6 flex-1 flex flex-col print:px-8 print:py-3">
-                            <div className="flex items-center justify-between border-b-2 border-jilco-900 pb-4 mb-6">
+                        <div className="px-10 py-6 flex-1 flex flex-col print:px-4 print:py-3">
+                            <div className="flex items-center justify-between border-b-2 border-jilco-900 pb-4 print:pb-2 mb-6 print:mb-3">
                                 <h3 className="text-xl font-black text-jilco-900 flex items-center gap-3 uppercase">
                                     <div className="w-10 h-10 bg-jilco-900 text-[#087474] flex items-center justify-center rounded-xl shadow-lg"><Star size={20} /></div>
                                     مزايا المصعد الإضافية
@@ -413,8 +413,8 @@ export const QuotePreview: React.FC<QuotePreviewProps> = ({ items, details, tech
                     <div className="relative z-10 flex flex-col flex-1 m-[28px] bg-white print:m-0">
                         <QuoteHeader config={config} />
 
-                        <div className="px-10 py-6 flex-1 flex flex-col print:px-8 print:py-3">
-                            <div className="flex items-center justify-between border-b-2 border-jilco-900 pb-4 mb-6">
+                        <div className="px-10 py-6 flex-1 flex flex-col print:px-4 print:py-3">
+                            <div className="flex items-center justify-between border-b-2 border-jilco-900 pb-4 print:pb-2 mb-6 print:mb-3">
                                 <h3 className="text-xl font-black text-jilco-900 flex items-center gap-3 uppercase">
                                     <div className="w-10 h-10 bg-jilco-900 text-[#087474] flex items-center justify-center rounded-xl shadow-lg"><ShieldCheck size={20} /></div>
                                     التسليم والضمان
@@ -441,8 +441,8 @@ export const QuotePreview: React.FC<QuotePreviewProps> = ({ items, details, tech
                     <div className="relative z-10 flex flex-col flex-1 m-[28px] bg-white print:m-0">
                         <QuoteHeader config={config} />
 
-                        <div className="px-10 py-6 flex-1 flex flex-col print:px-8 print:py-3">
-                            <div className="flex items-center justify-between border-b-2 border-jilco-900 pb-4 mb-6">
+                        <div className="px-10 py-6 flex-1 flex flex-col print:px-4 print:py-3">
+                            <div className="flex items-center justify-between border-b-2 border-jilco-900 pb-4 print:pb-2 mb-6 print:mb-3">
                                 <h3 className="text-xl font-black text-jilco-900 flex items-center gap-3 uppercase">
                                     <div className="w-10 h-10 bg-jilco-900 text-[#087474] flex items-center justify-center rounded-xl shadow-lg"><FileText size={20} /></div>
                                     الشروط والأحكام العامة
@@ -524,8 +524,8 @@ export const QuotePreview: React.FC<QuotePreviewProps> = ({ items, details, tech
                         <div className="relative z-10 flex flex-col flex-1 m-[28px] bg-white print:m-0">
                             <QuoteHeader config={config} />
 
-                            <div className="px-10 py-6 flex-1 flex flex-col print:px-8 print:py-3">
-                                <div className="flex items-center justify-between border-b-2 border-jilco-900 pb-4 mb-6">
+                            <div className="px-10 py-6 flex-1 flex flex-col print:px-4 print:py-3">
+                                <div className="flex items-center justify-between border-b-2 border-jilco-900 pb-4 print:pb-2 mb-6 print:mb-3">
                                     <h3 className="text-xl font-black text-jilco-900 flex items-center gap-3 uppercase">
                                         <div className="w-10 h-10 bg-jilco-900 text-[#087474] flex items-center justify-center rounded-xl shadow-lg"><ImageIcon size={20} /></div>
                                         صور توضيحية للمواصفات المختارة

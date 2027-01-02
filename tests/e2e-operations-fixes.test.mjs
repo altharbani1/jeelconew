@@ -105,7 +105,9 @@ const stats = subcontractStats([
 ], '2027-01-02');
 assert.equal(stats.totalCommitted, 100000);
 assert.equal(stats.totalPaid, 30000);
-assert.equal(stats.totalPending, 9000);
+assert.equal(stats.totalPending, 0, 'pending is awaiting approval only');
+assert.equal(stats.totalApproved, 9000, 'approved awaiting payment is separate');
+assert.equal(stats.totalUnpaid, 9000);
 assert.equal(stats.overduePending, 0);
 
 // 20/38: EOS stops at termination and follows reason; vacation/on_leave

@@ -68,8 +68,8 @@ test('approvals collect pending states, skip decided, escalate old, enforce limi
   const items = collectPendingApprovals({
     purchaseInvoices: [{ id: 'p1', number: 'PI-1', grandTotal: 60000, status: 'draft', createdAt: '2026-12-29T00:00:00Z' }],
     contracts: [{ id: 'c1', number: 'CT-1', totalValue: 100000, status: 'draft', date: '2027-01-01' }],
-    claims: [{ id: 'cl1', claimAmount: 5000, status: 'submitted', date: '2027-01-01' }],
-    approvals: [{ documentType: 'claim', documentId: 'cl1', status: 'approved' }],
+    claims: [{ id: 'cl1', claimAmount: 5000, status: 'submitted', date: '2027-01-01', updatedAt: '2027-01-01T08:00:00Z' }],
+    approvals: [{ documentType: 'claim', documentId: 'cl1', status: 'approved', decidedAt: '2027-01-01T09:00:00Z' }],
     payrolls: [
       { id: 'w1', month: '2026-12', netSalary: 3000, status: 'draft' },
       { id: 'w2', month: '2026-12', netSalary: 2000, status: 'pending' },

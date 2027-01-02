@@ -227,7 +227,7 @@ export const UserManagementModule: React.FC<{ onTechnicianClose?: (created: bool
                 </div>
 
                 <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 bg-slate-50 px-3 py-2">
-                    <span className="flex items-center gap-1 font-black text-[#1b2b5b]"><Key size={13} /> {ROLE_LABELS[user.role]}</span>
+                    <span className="flex items-center gap-1 font-black text-[#1b2b5b]"><Key size={13} /> {ROLE_LABELS[user.role] || user.role}</span>
                     <span className="font-bold tabular-nums text-slate-500">{user.lastLogin ? `آخر دخول: ${new Date(user.lastLogin).toLocaleDateString('en-GB')}` : 'لم يسجل دخول'}</span>
                 </div>
 
