@@ -7,6 +7,8 @@ import { FormRecord, listFormRecords, saveFormRecord, deleteFormRecord } from '.
 import { shareFormDocument, generatePdfBlob } from '../lib/pdfShareService';
 import { normalizeWhatsAppPhone } from '../lib/whatsappShare';
 import { useData } from '../contexts/DataContext.tsx';
+import { ListPager, pageSlice, useListPage } from './PagedList.tsx';
+import { useDebouncedValue } from '../lib/useDebouncedValue.ts';
 import { VoucherStats, VoucherBadge, voucherFontStyle, voucherInputClass, voucherLabelClass, voucherBtnClass, voucherBtnPrimaryClass, voucherBtnNavyClass, voucherThClass, voucherTdClass } from './VoucherPrint.tsx';
 
 const INITIAL_CONFIG: CompanyConfig = {
@@ -39,6 +41,8 @@ export const FormsModule: React.FC = () => {
   const [sharing, setSharing] = useState(false);
   const [archiveLoading, setArchiveLoading] = useState(true);
   const [archiveSearch, setArchiveSearch] = useState('');
+  const debouncedArchiveSearch = useDebouncedValue(archiveSearch);
+  const { page: listPage, setPage: setListPage } = useListPage([debouncedArchiveSearch]);
   const [archiveType, setArchiveType] = useState('all');
   const [archiveStatus, setArchiveStatus] = useState('all');
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -192,7 +196,7 @@ export const FormsModule: React.FC = () => {
     .filter(record => archiveType === 'all' || record.formType === archiveType)
     .filter(record => archiveStatus === 'all' || record.status === archiveStatus)
     .filter(record => {
-      const search = archiveSearch.trim().toLocaleLowerCase();
+      const search = debouncedArchiveSearch.trim().toLocaleLowerCase();
       return !search || [record.title, forms.find(form => form.id === record.formType)?.title, String(record.data.customer || ''), String(record.data.surveyNumber || '')]
         .some(value => String(value || '').toLocaleLowerCase().includes(search));
     })
@@ -201,16 +205,16 @@ export const FormsModule: React.FC = () => {
   // --- Shared Header & Footer Components ---
   const FormHeader = ({ title }: { title: string }) => (
     <>
-      <div className="mb-4 print:mb-2 flex flex-wrap items-center justify-between gap-3 rounded border-b-[3px] border-[#087474] bg-[#1b2b5b] px-3.5 py-2.5 print:py-1.5 text-white">
+      <div className="mb-4 print:mb-2 flex flex-wrap items-center justify-between gap-3 rounded border-b-[3px] border-brand-teal bg-brand-navy px-3.5 py-2.5 print:py-1.5 text-white">
         <div className="flex min-w-0 items-center gap-3">
           {config.logo && <img src={config.logo} alt="جيلكو للمصاعد" className="h-11 max-w-[40mm] rounded bg-white object-contain p-1" />}
           <div className="min-w-0">
             <b className="block truncate text-[17px] font-black">{config.headerTitle || 'جيلكو للمصاعد'}</b>
-            <div className="text-[11px] font-bold text-[#b9c6e4]">{config.headerSubtitle || 'JEELCO Elevators'}</div>
+            <div className="text-[11px] font-bold text-brand-navy-soft">{config.headerSubtitle || 'JEELCO Elevators'}</div>
           </div>
         </div>
         {(config.commercialRegistration || config.taxNumber || config.contactPhone || config.contactEmail) && (
-          <div className="text-left text-[11px] font-bold text-[#b9c6e4]">
+          <div className="text-left text-[11px] font-bold text-brand-navy-soft">
             {config.commercialRegistration && <div>سجل تجاري <b dir="ltr" className="text-white">{config.commercialRegistration}</b></div>}
             {config.taxNumber && <div>الرقم الضريبي <b dir="ltr" className="text-white">{config.taxNumber}</b></div>}
             {config.contactPhone && <div dir="ltr" className="text-white">{config.contactPhone}</div>}
@@ -219,7 +223,7 @@ export const FormsModule: React.FC = () => {
         )}
       </div>
       <div className="mb-4 print:mb-2 text-center">
-          <h2 className="m-0 text-[22px] font-black text-[#1b2b5b]">{title}</h2>
+          <h2 className="m-0 text-[22px] font-black text-brand-navy">{title}</h2>
           {dirty && <div className="jf-draft-banner mx-auto mt-2 max-w-md border border-amber-200 bg-amber-50 p-2 text-sm font-bold text-amber-900">مسودة غير محفوظة — احفظ النموذج أولًا</div>}
       </div>
     </>
@@ -269,16 +273,16 @@ export const FormsModule: React.FC = () => {
 
             {/* Checklist Table */}
             <div className="mt-6 flex-1">
-                <h3 className="font-bold text-sm mb-3 border-b-2 border-[#087474] pb-2 text-[#14202e]">قائمة الفحص والتسليم</h3>
+                <h3 className="font-bold text-sm mb-3 border-b-2 border-brand-teal pb-2 text-brand-ink">قائمة الفحص والتسليم</h3>
                 <div className="space-y-3">
                     {['غرفة الماكينة (الماكينة، اللوحة، المنظم)', 'الكابينة (الأزرار، الإضاءة، الباب، الإنتركوم)', 'بئر المصعد (الأبواب، السكك، الحبال)', 'التشغيل (الحركة، التوقف، النعومة)'].map((item, idx) => (
                         <div key={idx} className="flex items-center justify-between border-b border-slate-200 pb-2">
-                            <span className="text-sm font-bold text-[#14202e] flex items-center gap-2">
+                            <span className="text-sm font-bold text-brand-ink flex items-center gap-2">
                                 <div className="w-1.5 h-1.5 bg-black rounded-full"></div> {item}
                             </span>
                             <div className="grid gap-3 sm:grid-cols-3">
-                                <label className="flex items-center gap-2 text-xs cursor-pointer font-bold"><input type="checkbox" className="w-4 h-4 accent-[#087474]" /> سليم</label>
-                                <label className="flex items-center gap-2 text-xs cursor-pointer font-bold"><input type="checkbox" className="w-4 h-4 accent-[#087474]" /> ملاحظات</label>
+                                <label className="flex items-center gap-2 text-xs cursor-pointer font-bold"><input type="checkbox" className="w-4 h-4 accent-brand-teal" /> سليم</label>
+                                <label className="flex items-center gap-2 text-xs cursor-pointer font-bold"><input type="checkbox" className="w-4 h-4 accent-brand-teal" /> ملاحظات</label>
                             </div>
                         </div>
                     ))}
@@ -287,23 +291,23 @@ export const FormsModule: React.FC = () => {
 
             {/* Warranty & Handover Statement */}
             <div className="bg-slate-50 p-4 rounded border border-slate-300 text-[10px] leading-loose text-justify mt-4 shrink-0">
-                <p className="font-bold mb-1 text-[#14202e] underline">إقرار الاستلام:</p>
-                <p className="text-[#14202e] font-medium">أقر أنا الموقع أدناه بصفتي (المالك / ممثل المالك) بأنني استلمت المصعد المذكور أعلاه وهو بحالة تشغيلية ممتازة، وتم استلام مفاتيح التشغيل وغرفة الماكينة، وتم تدريبي على كيفية استخدام المصعد في الحالات العادية والطارئة. يبدأ سريان فترة الضمان من تاريخ هذا المحضر.</p>
+                <p className="font-bold mb-1 text-brand-ink underline">إقرار الاستلام:</p>
+                <p className="text-brand-ink font-medium">أقر أنا الموقع أدناه بصفتي (المالك / ممثل المالك) بأنني استلمت المصعد المذكور أعلاه وهو بحالة تشغيلية ممتازة، وتم استلام مفاتيح التشغيل وغرفة الماكينة، وتم تدريبي على كيفية استخدام المصعد في الحالات العادية والطارئة. يبدأ سريان فترة الضمان من تاريخ هذا المحضر.</p>
             </div>
         </div>
 
         {/* Signatures */}
         <div className="jf-keep mt-6 print:mt-3 grid grid-cols-1 gap-4 sm:grid-cols-3 shrink-0 mb-4 print:mb-1">
             <div className="text-center">
-                <p className="font-bold mb-6 print:mb-2 text-[#14202e] text-xs">مهندس التركيب</p>
+                <p className="font-bold mb-6 print:mb-2 text-brand-ink text-xs">مهندس التركيب</p>
                 <input type="text" className={`${voucherInputClass} text-center`} placeholder="التوقيع" />
             </div>
             <div className="text-center">
-                <p className="font-bold mb-6 print:mb-2 text-[#14202e] text-xs">مدير المشاريع</p>
+                <p className="font-bold mb-6 print:mb-2 text-brand-ink text-xs">مدير المشاريع</p>
                 <input type="text" className={`${voucherInputClass} text-center`} placeholder="التوقيع" />
             </div>
             <div className="text-center">
-                <p className="font-bold mb-6 print:mb-2 text-[#14202e] text-xs">توقيع العميل</p>
+                <p className="font-bold mb-6 print:mb-2 text-brand-ink text-xs">توقيع العميل</p>
                 <input type="text" className={`${voucherInputClass} text-center`} placeholder="التوقيع" />
             </div>
         </div>
@@ -340,7 +344,7 @@ export const FormsModule: React.FC = () => {
                 <table className="w-full min-w-[560px] border-collapse print:min-w-0 print:table-fixed">
                     <colgroup><col className="w-[8%]" /><col className="w-[38%]" /><col className="w-[14%]" /><col className="w-[14%]" /><col className="w-[26%]" /></colgroup>
                     <thead>
-                        <tr className="bg-[#1b2b5b] text-white">
+                        <tr className="bg-brand-navy text-white">
                             <th className="p-2 border border-slate-300 w-10 text-center rounded-tr-lg">#</th>
                             <th className={voucherThClass}>وصف المادة (Description)</th>
                             <th className={voucherThClass}>العدد</th>
@@ -370,15 +374,15 @@ export const FormsModule: React.FC = () => {
 
         <div className="jf-keep mt-6 print:mt-3 grid grid-cols-1 gap-4 sm:grid-cols-3 shrink-0 mb-4 print:mb-1">
             <div className="text-center">
-                <p className="font-bold mb-6 print:mb-2 text-[#14202e] text-xs">أمين المستودع</p>
+                <p className="font-bold mb-6 print:mb-2 text-brand-ink text-xs">أمين المستودع</p>
                 <input type="text" className={`${voucherInputClass} text-center`} placeholder="التوقيع" />
             </div>
             <div className="text-center">
-                <p className="font-bold mb-6 print:mb-2 text-[#14202e] text-xs">الناقل / السائق</p>
+                <p className="font-bold mb-6 print:mb-2 text-brand-ink text-xs">الناقل / السائق</p>
                 <input type="text" className={`${voucherInputClass} text-center`} placeholder="التوقيع" />
             </div>
             <div className="text-center">
-                <p className="font-bold mb-6 print:mb-2 text-[#14202e] text-xs">استلام العميل</p>
+                <p className="font-bold mb-6 print:mb-2 text-brand-ink text-xs">استلام العميل</p>
                 <input type="text" className={`${voucherInputClass} text-center`} placeholder="التوقيع" />
             </div>
         </div>
@@ -392,53 +396,53 @@ export const FormsModule: React.FC = () => {
         <FormHeader title="قائمة التحقق من جاهزية الموقع (Site Readiness Checklist)" />
 
         <div className="mb-3 shrink-0 rounded border border-slate-300 bg-slate-50 p-3 text-xs font-bold">
-            <p className="font-bold text-[#14202e] mb-2 flex items-center gap-2"><AlertTriangle size={14}/> تنبيه هام للعميل:</p>
-            <p className="leading-relaxed text-[#14202e] font-medium">لضمان سير أعمال التركيب في الموعد المحدد وبدون تأخير، يرجى التأكد من استيفاء جميع المتطلبات التالية. عدم جاهزية الموقع قد تؤدي إلى تأجيل موعد التركيب وحساب تكاليف إضافية.</p>
+            <p className="font-bold text-brand-ink mb-2 flex items-center gap-2"><AlertTriangle size={14}/> تنبيه هام للعميل:</p>
+            <p className="leading-relaxed text-brand-ink font-medium">لضمان سير أعمال التركيب في الموعد المحدد وبدون تأخير، يرجى التأكد من استيفاء جميع المتطلبات التالية. عدم جاهزية الموقع قد تؤدي إلى تأجيل موعد التركيب وحساب تكاليف إضافية.</p>
         </div>
 
         <div className="space-y-4 text-sm flex-1">
             <div className="overflow-hidden rounded border border-slate-300">
-                <div className="flex items-center justify-between bg-[#1b2b5b] px-3 py-2 text-xs font-black text-white">
+                <div className="flex items-center justify-between bg-brand-navy px-3 py-2 text-xs font-black text-white">
                     <span>1. الأعمال المدنية (Civil Works)</span>
                     <CheckSquare size={14}/>
                 </div>
                 <div className="p-4 space-y-3">
                     <label className="flex items-start gap-3 p-1 hover:bg-slate-50 rounded cursor-pointer">
-                        <input type="checkbox" className="w-5 h-5 accent-[#087474] mt-0.5" />
-                        <span className="font-bold text-[#14202e]">نظافة بئر المصعد من المخلفات والخشب ومواد البناء.</span>
+                        <input type="checkbox" className="w-5 h-5 accent-brand-teal mt-0.5" />
+                        <span className="font-bold text-brand-ink">نظافة بئر المصعد من المخلفات والخشب ومواد البناء.</span>
                     </label>
                     <label className="flex items-start gap-3 p-1 hover:bg-slate-50 rounded cursor-pointer">
-                        <input type="checkbox" className="w-5 h-5 accent-[#087474] mt-0.5" />
-                        <span className="font-bold text-[#14202e]">لياسة بئر المصعد من الداخل (إذا كان خرسانة/بلك) وسد الفتحات بشكل كامل.</span>
+                        <input type="checkbox" className="w-5 h-5 accent-brand-teal mt-0.5" />
+                        <span className="font-bold text-brand-ink">لياسة بئر المصعد من الداخل (إذا كان خرسانة/بلك) وسد الفتحات بشكل كامل.</span>
                     </label>
                     <label className="flex items-start gap-3 p-1 hover:bg-slate-50 rounded cursor-pointer">
-                        <input type="checkbox" className="w-5 h-5 accent-[#087474] mt-0.5" />
-                        <span className="font-bold text-[#14202e]">تجهيز السقالات (Scaffolding) داخل البئر حسب المواصفات المطلوبة للتركيب.</span>
+                        <input type="checkbox" className="w-5 h-5 accent-brand-teal mt-0.5" />
+                        <span className="font-bold text-brand-ink">تجهيز السقالات (Scaffolding) داخل البئر حسب المواصفات المطلوبة للتركيب.</span>
                     </label>
                     <label className="flex items-start gap-3 p-1 hover:bg-slate-50 rounded cursor-pointer">
-                        <input type="checkbox" className="w-5 h-5 accent-[#087474] mt-0.5" />
-                        <span className="font-bold text-[#14202e]">توفير غرفة ماكينة (للمصاعد العلوية) مع تهوية وإضاءة وباب محكم الإغلاق.</span>
+                        <input type="checkbox" className="w-5 h-5 accent-brand-teal mt-0.5" />
+                        <span className="font-bold text-brand-ink">توفير غرفة ماكينة (للمصاعد العلوية) مع تهوية وإضاءة وباب محكم الإغلاق.</span>
                     </label>
                 </div>
             </div>
 
             <div className="overflow-hidden rounded border border-slate-300">
-                <div className="flex items-center justify-between bg-[#1b2b5b] px-3 py-2 text-xs font-black text-white">
+                <div className="flex items-center justify-between bg-brand-navy px-3 py-2 text-xs font-black text-white">
                     <span>2. الأعمال الكهربائية (Electrical Works)</span>
                     <CheckSquare size={14}/>
                 </div>
                 <div className="p-4 space-y-3">
                     <label className="flex items-start gap-3 p-1 hover:bg-slate-50 rounded cursor-pointer">
-                        <input type="checkbox" className="w-5 h-5 accent-[#087474] mt-0.5" />
-                        <span className="font-bold text-[#14202e]">توفير مصدر تيار كهربائي (3 Phase) واصل لغرفة الماكينة/أعلى البئر.</span>
+                        <input type="checkbox" className="w-5 h-5 accent-brand-teal mt-0.5" />
+                        <span className="font-bold text-brand-ink">توفير مصدر تيار كهربائي (3 Phase) واصل لغرفة الماكينة/أعلى البئر.</span>
                     </label>
                     <label className="flex items-start gap-3 p-1 hover:bg-slate-50 rounded cursor-pointer">
-                        <input type="checkbox" className="w-5 h-5 accent-[#087474] mt-0.5" />
-                        <span className="font-bold text-[#14202e]">تركيب القاطع الرئيسي (Circuit Breaker) بالمواصفات المطلوبة (63A/40A).</span>
+                        <input type="checkbox" className="w-5 h-5 accent-brand-teal mt-0.5" />
+                        <span className="font-bold text-brand-ink">تركيب القاطع الرئيسي (Circuit Breaker) بالمواصفات المطلوبة (63A/40A).</span>
                     </label>
                     <label className="flex items-start gap-3 p-1 hover:bg-slate-50 rounded cursor-pointer">
-                        <input type="checkbox" className="w-5 h-5 accent-[#087474] mt-0.5" />
-                        <span className="font-bold text-[#14202e]">توفير إضاءة مؤقتة داخل البئر للعمل بأمان.</span>
+                        <input type="checkbox" className="w-5 h-5 accent-brand-teal mt-0.5" />
+                        <span className="font-bold text-brand-ink">توفير إضاءة مؤقتة داخل البئر للعمل بأمان.</span>
                     </label>
                 </div>
             </div>
@@ -446,11 +450,11 @@ export const FormsModule: React.FC = () => {
 
         <div className="jf-keep mt-6 print:mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2 shrink-0 mb-4 print:mb-1">
             <div className="text-center">
-                <p className="font-bold mb-6 print:mb-2 text-[#14202e] text-xs">مهندس الموقع (جيلكو)</p>
+                <p className="font-bold mb-6 print:mb-2 text-brand-ink text-xs">مهندس الموقع (جيلكو)</p>
                 <input type="text" className={`${voucherInputClass} text-center`} placeholder="التوقيع" />
             </div>
             <div className="text-center">
-                <p className="font-bold mb-6 print:mb-2 text-[#14202e] text-xs">إقرار العميل بالجاهزية</p>
+                <p className="font-bold mb-6 print:mb-2 text-brand-ink text-xs">إقرار العميل بالجاهزية</p>
                 <input type="text" className={`${voucherInputClass} text-center`} placeholder="التوقيع" />
             </div>
         </div>
@@ -484,21 +488,21 @@ export const FormsModule: React.FC = () => {
             </div>
 
             <div className="shrink-0">
-                <label className="block text-xs font-bold text-[#14202e] mb-2">وصف العطل / المشكلة</label>
+                <label className="block text-xs font-bold text-brand-ink mb-2">وصف العطل / المشكلة</label>
                 <textarea className={`${voucherInputClass} h-24 resize-none`} placeholder="اكتب وصف المشكلة هنا..."></textarea>
             </div>
 
             <div className="shrink-0">
-                <label className="block text-xs font-bold text-[#14202e] mb-2">نوع الصيانة المطلوبة</label>
+                <label className="block text-xs font-bold text-brand-ink mb-2">نوع الصيانة المطلوبة</label>
                 <div className="flex flex-wrap gap-4 rounded border border-slate-300 bg-slate-50 p-3">
-                    <label className="flex items-center gap-3 cursor-pointer"><input type="checkbox" className="w-5 h-5 accent-[#087474]" /> <span className="text-sm font-bold text-[#14202e]">دورية (Periodic)</span></label>
-                    <label className="flex items-center gap-3 cursor-pointer"><input type="checkbox" className="w-5 h-5 accent-[#087474]" /> <span className="text-sm font-bold text-[#14202e]">طارئة (Emergency)</span></label>
-                    <label className="flex items-center gap-3 cursor-pointer"><input type="checkbox" className="w-5 h-5 accent-[#087474]" /> <span className="text-sm font-bold text-[#14202e]">قطع غيار (Spare Parts)</span></label>
+                    <label className="flex items-center gap-3 cursor-pointer"><input type="checkbox" className="w-5 h-5 accent-brand-teal" /> <span className="text-sm font-bold text-brand-ink">دورية (Periodic)</span></label>
+                    <label className="flex items-center gap-3 cursor-pointer"><input type="checkbox" className="w-5 h-5 accent-brand-teal" /> <span className="text-sm font-bold text-brand-ink">طارئة (Emergency)</span></label>
+                    <label className="flex items-center gap-3 cursor-pointer"><input type="checkbox" className="w-5 h-5 accent-brand-teal" /> <span className="text-sm font-bold text-brand-ink">قطع غيار (Spare Parts)</span></label>
                 </div>
             </div>
             
             <div className="mt-3 print:mt-1 flex-1 rounded border border-slate-300 bg-white p-3 print:p-2">
-                <h3 className="font-bold text-sm mb-4 border-b border-slate-300 pb-2 text-[#14202e] flex items-center gap-2">
+                <h3 className="font-bold text-sm mb-4 border-b border-slate-300 pb-2 text-brand-ink flex items-center gap-2">
                     <FileText size={16}/> تقرير الفني (للاستخدام الداخلي)
                 </h3>
                 <div className="space-y-4 print:space-y-2">
@@ -515,11 +519,11 @@ export const FormsModule: React.FC = () => {
 
         <div className="jf-keep mt-6 print:mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2 shrink-0 mb-4 print:mb-1">
             <div className="text-center">
-                <p className="font-bold mb-6 print:mb-2 text-[#14202e] text-xs">توقيع الفني</p>
+                <p className="font-bold mb-6 print:mb-2 text-brand-ink text-xs">توقيع الفني</p>
                 <input type="text" className={`${voucherInputClass} text-center`} placeholder="التوقيع" />
             </div>
             <div className="text-center">
-                <p className="font-bold mb-6 print:mb-2 text-[#14202e] text-xs">مصادقة العميل على الإنجاز</p>
+                <p className="font-bold mb-6 print:mb-2 text-brand-ink text-xs">مصادقة العميل على الإنجاز</p>
                 <input type="text" className={`${voucherInputClass} text-center`} placeholder="التوقيع" />
             </div>
         </div>
@@ -548,7 +552,7 @@ export const FormsModule: React.FC = () => {
   );
 
   return (
-    <div dir="rtl" style={voucherFontStyle} className="min-h-0 flex-1 overflow-auto bg-[#eef1f3] text-[13px] text-[#14202e] print:overflow-visible print:bg-white">
+    <div dir="rtl" style={voucherFontStyle} className="min-h-0 flex-1 overflow-auto bg-brand-surface text-[13px] text-brand-ink print:overflow-visible print:bg-white">
         {/* Print anchor + form-field print sizing: the sheet starts on page 1;
             the central page border is the only frame (no inner A4 frame). */}
         <style>{`@media print{
@@ -564,7 +568,7 @@ export const FormsModule: React.FC = () => {
         }`}</style>
         {!selectedForm ? (<>
             <header className="sticky top-0 z-20 flex flex-wrap items-center gap-2.5 border-b border-slate-300 bg-white px-3 py-2">
-                <h1 className="m-0 flex items-center gap-2 text-[15px] font-black text-[#1b2b5b]"><FileText size={17} className="text-[#087474]" /> النماذج والمستندات</h1>
+                <h1 className="m-0 flex items-center gap-2 text-[15px] font-black text-brand-navy"><FileText size={17} className="text-brand-teal" /> النماذج والمستندات</h1>
                 <div className="relative order-first w-full sm:order-none sm:max-w-[420px] sm:flex-1">
                     <input type="search" aria-label="البحث في أرشيف النماذج" placeholder="ابحث بالعنوان أو العميل أو رقم المقايسة…" value={archiveSearch} onChange={event => setArchiveSearch(event.target.value)} className={voucherInputClass} />
                 </div>
@@ -577,13 +581,13 @@ export const FormsModule: React.FC = () => {
                     { label: 'معتمدة', value: String(records.filter(r => r.status === 'approved').length) },
                 ]} />
                 <section className="rounded-md border border-slate-300 bg-white p-3">
-                    <h2 className="mb-2.5 inline-block border-b-2 border-[#087474] pb-2 text-sm font-black text-[#1b2b5b]">إنشاء نموذج جديد</h2>
+                    <h2 className="mb-2.5 inline-block border-b-2 border-brand-teal pb-2 text-sm font-black text-brand-navy">إنشاء نموذج جديد</h2>
                     <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
                         {forms.map(form => (
                             <button key={form.id} type="button" onClick={() => openNew(form.id)}
-                                className="flex min-h-11 items-center gap-2.5 rounded border border-slate-300 bg-white px-3 py-2 text-start transition hover:bg-[#eef6f6]">
-                                <span className="grid h-9 w-9 shrink-0 place-items-center rounded bg-[#eef6f6] text-[#087474]"><form.icon size={18} /></span>
-                                <span className="min-w-0"><b className="block break-words text-[#1b2b5b]">{form.title}</b>
+                                className="flex min-h-11 items-center gap-2.5 rounded border border-slate-300 bg-white px-3 py-2 text-start transition hover:bg-brand-teal-soft">
+                                <span className="grid h-9 w-9 shrink-0 place-items-center rounded bg-brand-teal-soft text-brand-teal"><form.icon size={18} /></span>
+                                <span className="min-w-0"><b className="block break-words text-brand-navy">{form.title}</b>
                                 <span className="text-[11px] font-bold text-slate-500">إنشاء نموذج جديد</span></span>
                             </button>
                         ))}
@@ -591,7 +595,7 @@ export const FormsModule: React.FC = () => {
                 </section>
                 <section className="overflow-hidden rounded-md border border-slate-300 bg-white">
                     <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-300 px-3 py-2">
-                        <h2 className="inline-block border-b-2 border-[#087474] pb-1 text-sm font-black text-[#1b2b5b]">أرشيف النماذج</h2>
+                        <h2 className="inline-block border-b-2 border-brand-teal pb-1 text-sm font-black text-brand-navy">أرشيف النماذج</h2>
                         <span aria-live="polite" className="text-xs font-extrabold text-slate-500">{visibleRecords.length} من {records.length} نموذج</span>
                     </div>
                     <div className="grid gap-2 border-b border-slate-300 p-3 sm:grid-cols-3">
@@ -619,9 +623,9 @@ export const FormsModule: React.FC = () => {
                                     <th className={voucherThClass}>الحالة</th><th className={voucherThClass}>آخر تحديث</th><th className={voucherThClass}>إجراء</th>
                                 </tr></thead>
                                 <tbody>
-                                    {visibleRecords.map(record => (
+                                    {pageSlice(visibleRecords, listPage).map(record => (
                                         <tr key={record.id} className="hover:bg-slate-50">
-                                            <td className={`${voucherTdClass} whitespace-normal font-bold text-[#1b2b5b]`}>{record.title}</td>
+                                            <td className={`${voucherTdClass} whitespace-normal font-bold text-brand-navy`}>{record.title}</td>
                                             <td className={`${voucherTdClass} whitespace-normal`}>{forms.find(form => form.id === record.formType)?.title || record.formType}</td>
                                             <td className={voucherTdClass}><VoucherBadge tone={record.status === 'approved' ? 'ok' : 'draft'}>{record.status === 'approved' ? 'معتمد' : 'مسودة'}</VoucherBadge></td>
                                             <td className={`${voucherTdClass} tabular-nums`}>{new Date(record.updatedAt).toLocaleDateString('ar-SA')}</td>
@@ -632,10 +636,10 @@ export const FormsModule: React.FC = () => {
                             </table>
                         </div>
                         <div className="divide-y divide-slate-200 md:hidden">
-                            {visibleRecords.map(record => (
+                            {pageSlice(visibleRecords, listPage).map(record => (
                                 <article key={record.id} className="space-y-2 p-3">
                                     <div className="flex flex-wrap items-start justify-between gap-2">
-                                        <b className="min-w-0 break-words text-[#1b2b5b]">{record.title}</b>
+                                        <b className="min-w-0 break-words text-brand-navy">{record.title}</b>
                                         <VoucherBadge tone={record.status === 'approved' ? 'ok' : 'draft'}>{record.status === 'approved' ? 'معتمد' : 'مسودة'}</VoucherBadge>
                                     </div>
                                     <p className="text-xs font-bold text-slate-500">{forms.find(form => form.id === record.formType)?.title} · {new Date(record.updatedAt).toLocaleDateString('ar-SA')}</p>
@@ -643,12 +647,13 @@ export const FormsModule: React.FC = () => {
                                 </article>
                             ))}
                         </div>
+                        <ListPager total={visibleRecords.length} page={listPage} onPage={setListPage} />
                     </>}
                 </section>
             </div>
-            <nav aria-label="تنقل النماذج" className="fixed inset-x-0 bottom-0 z-30 flex bg-[#1b2b5b] sm:hidden">
-                <span className="flex-1 bg-[#087474]/40 px-1 py-3 text-center text-xs font-extrabold text-white">النماذج</span>
-                <button type="button" onClick={() => openNew('elevator-survey')} className="flex-1 px-1 py-3 text-xs font-extrabold text-[#d7e0f2]">مقايسة جديدة</button>
+            <nav aria-label="تنقل النماذج" className="fixed inset-x-0 bottom-0 z-30 flex bg-brand-navy sm:hidden">
+                <span className="flex-1 bg-brand-teal/40 px-1 py-3 text-center text-xs font-extrabold text-white">النماذج</span>
+                <button type="button" onClick={() => openNew('elevator-survey')} className="flex-1 px-1 py-3 text-xs font-extrabold text-brand-navy-pale">مقايسة جديدة</button>
             </nav>
         </>) : (
             <div className="print:block">
@@ -657,7 +662,7 @@ export const FormsModule: React.FC = () => {
                         <button type="button" onClick={() => { if (dirty && !window.confirm('توجد تعديلات غير محفوظة. هل تريد الرجوع وفقدها؟')) return; setSelectedForm(null); }} className={voucherBtnClass}>
                             <ArrowLeft size={15} /> رجوع للقائمة
                         </button>
-                        <h1 className="m-0 min-w-0 flex-1 truncate text-[15px] font-black text-[#1b2b5b]">{currentRecord?.title || forms.find(f => f.id === selectedForm)?.title}</h1>
+                        <h1 className="m-0 min-w-0 flex-1 truncate text-[15px] font-black text-brand-navy">{currentRecord?.title || forms.find(f => f.id === selectedForm)?.title}</h1>
                         <div className="flex flex-wrap gap-1.5">
                             {currentRecord?.status !== 'approved' && <button type="button" onClick={() => void saveCurrent()} disabled={busy} className={voucherBtnPrimaryClass}><Save size={15} /> {busy ? 'جارٍ الحفظ…' : 'حفظ المسودة'}</button>}
                             {currentRecord?.status !== 'approved' && <button type="button" onClick={() => void saveCurrent('approved')} disabled={busy} className={voucherBtnClass}>اعتماد النموذج</button>}
@@ -672,7 +677,7 @@ export const FormsModule: React.FC = () => {
                     </p>
                     {error && <p role="alert" className="no-print rounded border border-red-200 bg-red-50 px-3 py-2 font-bold text-red-800">{error}</p>}
                     <section className="no-print rounded-md border border-slate-300 bg-white p-3">
-                        <h2 className="mb-2.5 inline-block border-b-2 border-[#087474] pb-2 text-sm font-black text-[#1b2b5b]">مشاركة PDF</h2>
+                        <h2 className="mb-2.5 inline-block border-b-2 border-brand-teal pb-2 text-sm font-black text-brand-navy">مشاركة PDF</h2>
                         <div className="flex flex-wrap items-end gap-2">
                             <div className="min-w-[220px] flex-1">
                                 <label className={voucherLabelClass}>رقم واتساب أو بريد المستلم (اختياري)</label>
@@ -684,13 +689,13 @@ export const FormsModule: React.FC = () => {
                             {preparedFile && !dirty && typeof navigator.canShare === 'function' && navigator.canShare({ files: [preparedFile] }) &&
                                 <button type="button" onClick={() => void sharePrepared()} className={voucherBtnPrimaryClass}>مشاركة الملف</button>}
                         </div>
-                        {shareMessage && <p role="status" className="mt-2 rounded border border-[#087474]/40 bg-[#eef6f6] px-3 py-2 font-bold text-[#065f5b]">{shareMessage}</p>}
-                        {shareUrl && <a href={shareUrl} target="_blank" rel="noopener noreferrer" className="mt-2 block font-extrabold text-[#087474] underline">فتح واتساب لإرفاق الملف</a>}
+                        {shareMessage && <p role="status" className="mt-2 rounded border border-brand-teal/40 bg-brand-teal-soft px-3 py-2 font-bold text-brand-teal-dark">{shareMessage}</p>}
+                        {shareUrl && <a href={shareUrl} target="_blank" rel="noopener noreferrer" className="mt-2 block font-extrabold text-brand-teal underline">فتح واتساب لإرفاق الملف</a>}
                     </section>
                     <div onInput={() => { setPreparedFile(null); if (currentRecord?.status !== 'approved') setDirty(true); }}
                          onChange={() => { setPreparedFile(null); if (currentRecord?.status !== 'approved') setDirty(true); }}
                          id="printable-area" style={voucherFontStyle}
-                         className="jf-print-doc jf-form-sheet relative mx-auto w-full max-w-[860px] rounded-md border border-slate-400 bg-white text-[#14202e] print:max-w-none print:border-0">
+                         className="jf-print-doc jf-form-sheet relative mx-auto w-full max-w-[860px] rounded-md border border-slate-400 bg-white text-brand-ink print:max-w-none print:border-0">
                         {selectedForm === 'elevator-survey' && dirty && <div className="jf-draft-banner m-3 border border-amber-200 bg-amber-50 p-2 text-center text-sm font-bold text-amber-900">مسودة غير محفوظة — احفظ النموذج أولًا</div>}
                         {selectedForm === 'elevator-survey' && <ElevatorSurveyForm config={config} data={Object.fromEntries(
                             Object.entries(formData).filter((entry): entry is [string, string] => typeof entry[1] === 'string')
@@ -701,12 +706,12 @@ export const FormsModule: React.FC = () => {
                         {selectedForm === 'delivery' && renderDeliveryForm()}
                     </div>
                 </div>
-                <nav aria-label="تنقل النموذج" className="no-print fixed inset-x-0 bottom-0 z-30 flex bg-[#1b2b5b] sm:hidden">
-                    <button type="button" onClick={() => { if (dirty && !window.confirm('توجد تعديلات غير محفوظة. هل تريد الرجوع وفقدها؟')) return; setSelectedForm(null); }} className="flex-1 px-1 py-3 text-xs font-extrabold text-[#d7e0f2]">القائمة</button>
+                <nav aria-label="تنقل النموذج" className="no-print fixed inset-x-0 bottom-0 z-30 flex bg-brand-navy sm:hidden">
+                    <button type="button" onClick={() => { if (dirty && !window.confirm('توجد تعديلات غير محفوظة. هل تريد الرجوع وفقدها؟')) return; setSelectedForm(null); }} className="flex-1 px-1 py-3 text-xs font-extrabold text-brand-navy-pale">القائمة</button>
                     {currentRecord?.status !== 'approved'
-                        ? <button type="button" disabled={busy} onClick={() => void saveCurrent()} className="flex-1 bg-[#087474]/40 px-1 py-3 text-xs font-extrabold text-white disabled:opacity-50">{busy ? 'جارٍ الحفظ…' : 'حفظ'}</button>
-                        : <span className="flex-1 bg-[#087474]/40 px-1 py-3 text-center text-xs font-extrabold text-white">معتمد</span>}
-                    <button type="button" disabled={printDisabled} onClick={handlePrint} className="flex-1 px-1 py-3 text-xs font-extrabold text-[#d7e0f2] disabled:opacity-40">طباعة</button>
+                        ? <button type="button" disabled={busy} onClick={() => void saveCurrent()} className="flex-1 bg-brand-teal/40 px-1 py-3 text-xs font-extrabold text-white disabled:opacity-50">{busy ? 'جارٍ الحفظ…' : 'حفظ'}</button>
+                        : <span className="flex-1 bg-brand-teal/40 px-1 py-3 text-center text-xs font-extrabold text-white">معتمد</span>}
+                    <button type="button" disabled={printDisabled} onClick={handlePrint} className="flex-1 px-1 py-3 text-xs font-extrabold text-brand-navy-pale disabled:opacity-40">طباعة</button>
                 </nav>
             </div>
         )}

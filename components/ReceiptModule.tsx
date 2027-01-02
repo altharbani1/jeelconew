@@ -11,6 +11,10 @@ import { useMaintenance } from '../contexts/MaintenanceContext.tsx';
 import { useManager } from '../contexts/ManagerContext.tsx';
 import { adjustedInvoiceAmounts as adjustedInvoiceAmountsRaw } from '../lib/taxNotes.mjs';
 import { amountInArabicWords } from '../lib/invoiceCalculations.mjs';
+import { validateReceiptAllocations } from '../lib/governance.mjs';
+import { cloudService } from '../services/cloudService.ts';
+import { ListPager, pageSlice, useListPage } from './PagedList.tsx';
+import { useDebouncedValue } from '../lib/useDebouncedValue.ts';
 import { VoucherPrint, VoucherSaveNotice, VoucherPage, VoucherTabs, VoucherStats, VoucherBadge, paymentMethodLabels, voucherFontStyle, voucherInputClass, voucherLabelClass, voucherSectionClass, voucherSectionTitleClass, voucherBtnClass, voucherBtnPrimaryClass, voucherBtnNavyClass, voucherIconBtnClass, voucherThClass, voucherTdClass } from './VoucherPrint.tsx';
 
 const INITIAL_CONFIG: CompanyConfig = {
@@ -45,6 +49,8 @@ export const ReceiptModule: React.FC<{ initialView?: 'list' | 'editor' | 'statem
 
     const [viewMode, setViewMode] = useState<'list' | 'editor' | 'statement'>(initialView);
     const [searchTerm, setSearchTerm] = useState('');
+    const debouncedSearch = useDebouncedValue(searchTerm);
+    const { page: listPage, setPage: setListPage } = useListPage([debouncedSearch]);
     const [startDate, setStartDate] = useState(`${riyadhToday().slice(0, 7)}-01`);
     const [endDate, setEndDate] = useState(riyadhToday());
     const [statementCustomer, setStatementCustomer] = useState<string>('');
@@ -102,14 +108,16 @@ export const ReceiptModule: React.FC<{ initialView?: 'list' | 'editor' | 'statem
         }
     }, [currentReceipt.amount]);
 
-    const handleCreateNew = () => {
+    const handleCreateNew = async () => {
         const currentYear = Number(riyadhToday().slice(0, 4));
+        const reserved = await cloudService.reserveDocumentNumber(
+            'receipt', currentYear, `receipt-${Date.now()}`).catch(() => null);
         const nextSequence = receipts.reduce((max, receipt) => {
             const match = new RegExp(`^RV-${currentYear}-(\\d+)$`).exec(receipt.number);
             return match ? Math.max(max, Number(match[1]) || 0) : max;
         }, 0) + 1;
         setCurrentReceipt({
-            number: `RV-${currentYear}-${String(nextSequence).padStart(3, '0')}`,
+            number: reserved || `RV-${currentYear}-${String(nextSequence).padStart(3, '0')}`,
             date: riyadhToday(),
             receivedFrom: '',
             amount: 0,
@@ -166,7 +174,32 @@ export const ReceiptModule: React.FC<{ initialView?: 'list' | 'editor' | 'statem
         const previousReceipt = receipts.find(r => (r.id || r.number) === originalReceiptId);
         if (currentReceipt.invoiceId && !linkedInvoice) return alert('الفاتورة المرتبطة غير متاحة. اختر فاتورة أخرى أو أزل الربط.');
         if (linkedInvoice?.status === 'cancelled') return alert('لا يمكن تسجيل قبض على فاتورة ملغاة.');
-        if (linkedInvoice) {
+        // A-14: allocations across invoices; unallocated remainder is
+        // a customer advance/credit. Legacy single-invoice receipts
+        // get an implicit full allocation.
+        const extraAllocations = (currentReceipt.allocations || [])
+            .filter((row: any) => row.invoiceNumber && Number(row.amount) > 0
+                && row.invoiceNumber !== currentReceipt.invoiceId);
+        const primaryAllocation = currentReceipt.invoiceId
+            ? Math.max(0, currentReceipt.amount
+                - extraAllocations.reduce((s: number, row: any) => s + Number(row.amount), 0))
+            : 0;
+        const allocations = [
+            ...(currentReceipt.invoiceId && primaryAllocation > 0
+                ? [{ invoiceNumber: currentReceipt.invoiceId, amount: primaryAllocation }] : []),
+            ...extraAllocations,
+        ];
+        const dues: Record<string, number> = {};
+        allocations.forEach((row: any) => {
+            const inv = invoices.find(i => i.number === row.invoiceNumber);
+            if (inv) dues[row.invoiceNumber] = adjustedInvoiceAmounts(inv, taxNotes || []).amountDue
+                + (previousReceipt?.allocations || [])
+                    .filter((a: any) => a.invoiceNumber === row.invoiceNumber)
+                    .reduce((s: number, a: any) => s + Number(a.amount || 0), 0);
+        });
+        const allocationError = validateReceiptAllocations(currentReceipt.amount, allocations, dues);
+        if (allocationError) return alert(allocationError);
+        if (linkedInvoice && !extraAllocations.length) {
             const toHalalas = (amount: number) => Math.round(amount * 100);
             const priorReceiptAmount = previousReceipt?.invoiceId === linkedInvoice.number ? previousReceipt.amount : 0;
             const remaining = Math.max(0, toHalalas(adjustedInvoiceAmounts(linkedInvoice, taxNotes || []).grandTotal)
@@ -182,6 +215,9 @@ export const ReceiptModule: React.FC<{ initialView?: 'list' | 'editor' | 'statem
                 receivedFrom: linkedInvoice.customerName,
             } : currentReceipt),
             number: currentReceipt.number.trim(),
+            allocations,
+            chequeStatus: currentReceipt.paymentMethod === 'check'
+                ? (currentReceipt.chequeStatus || 'received') : undefined,
             id: receiptId,
         } as ReceiptData & { id: string };
         savingRef.current = true;
@@ -247,7 +283,7 @@ export const ReceiptModule: React.FC<{ initialView?: 'list' | 'editor' | 'statem
         const money = (value: number) => `${value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ر.س`;
 
         return (
-            <div dir="rtl" style={voucherFontStyle} className="flex-1 overflow-auto bg-[#eef1f3] p-3 text-[13px] text-[#14202e] print:overflow-visible print:bg-white print:p-0">
+            <div dir="rtl" style={voucherFontStyle} className="flex-1 overflow-auto bg-brand-surface p-3 text-[13px] text-brand-ink print:overflow-visible print:bg-white print:p-0">
                 <div className="no-print mx-auto mb-3 grid max-w-[900px] grid-cols-2 items-end gap-2 rounded-md border border-slate-300 bg-white p-3 lg:grid-cols-[2fr_1fr_1fr_1fr_auto]">
                     <div className="col-span-2 lg:col-span-1"><label className={voucherLabelClass}>اسم العميل</label>
                         <input title="بحث باسم العميل" type="text" value={statementCustomer} onChange={e => setStatementCustomer(e.target.value)} className={voucherInputClass} placeholder="بحث..." /></div>
@@ -260,22 +296,22 @@ export const ReceiptModule: React.FC<{ initialView?: 'list' | 'editor' | 'statem
                         <button title="إغلاق الكشف" onClick={() => setViewMode('list')} className={voucherBtnClass}>إغلاق</button>
                     </div>
                 </div>
-                <div className="print-document jf-print-doc mx-auto w-full max-w-[900px] overflow-hidden rounded-md border border-slate-300 bg-white text-[#14202e] print:max-w-none print:border-0 print:[&_td]:py-1 print:[&_th]:py-1 print:[&_dt]:py-1 print:[&_dd]:py-1">
-                    <header className="flex flex-wrap items-center justify-between gap-3 border-b-[3px] border-[#087474] bg-[#1b2b5b] px-3.5 py-2.5 text-white print:py-1.5">
+                <div className="print-document jf-print-doc mx-auto w-full max-w-[900px] overflow-hidden rounded-md border border-slate-300 bg-white text-brand-ink print:max-w-none print:border-0 print:[&_td]:py-1 print:[&_th]:py-1 print:[&_dt]:py-1 print:[&_dd]:py-1">
+                    <header className="flex flex-wrap items-center justify-between gap-3 border-b-[3px] border-brand-teal bg-brand-navy px-3.5 py-2.5 text-white print:py-1.5">
                         <div className="flex min-w-0 items-center gap-3">
                             {config.logo && <img src={config.logo} alt="جيلكو للمصاعد" className="h-11 max-w-[40mm] rounded bg-white object-contain p-1 print:h-8" />}
                             <div className="min-w-0"><b className="break-words text-[17px] font-black">{config.headerTitle || 'جيلكو للمصاعد'}</b>
-                            <div className="text-[11px] font-bold text-[#b9c6e4]">JEELCO Elevators — جيلكو المالية | JEELCO Finance</div></div>
+                            <div className="text-[11px] font-bold text-brand-navy-soft">JEELCO Elevators — جيلكو المالية | JEELCO Finance</div></div>
                         </div>
-                        <div className="shrink-0 text-left text-[11px] font-bold text-[#b9c6e4]">تاريخ الطباعة<br /><b dir="ltr" className="text-[13px] tabular-nums text-white">{new Date().toLocaleDateString('en-GB', { timeZone: 'Asia/Riyadh' })}</b></div>
+                        <div className="shrink-0 text-left text-[11px] font-bold text-brand-navy-soft">تاريخ الطباعة<br /><b dir="ltr" className="text-[13px] tabular-nums text-white">{new Date().toLocaleDateString('en-GB', { timeZone: 'Asia/Riyadh' })}</b></div>
                     </header>
                     <div className="p-3.5 print:p-0 print:pt-3">
-                        <h2 className="m-0 text-center text-[22px] font-black text-[#1b2b5b] print:text-[19px]">كشف حساب مقبوضات</h2>
+                        <h2 className="m-0 text-center text-[22px] font-black text-brand-navy print:text-[19px]">كشف حساب مقبوضات</h2>
                         <div className="mb-3.5 flex flex-wrap justify-center gap-x-6 gap-y-1 font-extrabold text-slate-600">
-                            <span>الفترة: <b dir="ltr" className="tabular-nums text-[#1b2b5b]">{startDate} — {endDate}</b></span>
-                            <span>العميل: <b className="break-words text-[#1b2b5b]">{statementCustomer || 'كل العملاء'}</b></span>
-                            <span>طريقة الدفع: <b className="text-[#1b2b5b]">{methodFilter === 'all' ? 'الكل' : paymentMethodLabels[methodFilter]}</b></span>
-                            <span>عدد السندات: <b dir="ltr" className="tabular-nums text-[#1b2b5b]">{filteredReceipts.length}</b></span>
+                            <span>الفترة: <b dir="ltr" className="tabular-nums text-brand-navy">{startDate} — {endDate}</b></span>
+                            <span>العميل: <b className="break-words text-brand-navy">{statementCustomer || 'كل العملاء'}</b></span>
+                            <span>طريقة الدفع: <b className="text-brand-navy">{methodFilter === 'all' ? 'الكل' : paymentMethodLabels[methodFilter]}</b></span>
+                            <span>عدد السندات: <b dir="ltr" className="tabular-nums text-brand-navy">{filteredReceipts.length}</b></span>
                         </div>
                         <div className="overflow-x-auto print:overflow-visible">
                         <table className="w-full min-w-[720px] border-collapse print:min-w-0 print:table-fixed">
@@ -295,7 +331,7 @@ export const ReceiptModule: React.FC<{ initialView?: 'list' | 'editor' | 'statem
                                         <td className={`${voucherTdClass} font-bold`}>{r.receivedFrom}</td>
                                         <td className={voucherTdClass}>{r.forReason || '—'}{r.invoiceId ? ` (الفاتورة ${r.invoiceId})` : ''}</td>
                                         <td className={voucherTdClass}>{paymentMethodLabels[r.paymentMethod] || r.paymentMethod}</td>
-                                        <td dir="ltr" className={`${voucherTdClass} text-right font-black tabular-nums text-[#065f5b]`}>{money(r.amount)}</td>
+                                        <td dir="ltr" className={`${voucherTdClass} text-right font-black tabular-nums text-brand-teal-dark`}>{money(r.amount)}</td>
                                     </tr>
                                 ))}
                                 {filteredReceipts.length === 0 && <tr><td colSpan={7} className="border-b border-slate-200 px-2 py-8 text-center font-bold text-slate-400">لا توجد مقبوضات في الفترة المحددة</td></tr>}
@@ -326,7 +362,7 @@ export const ReceiptModule: React.FC<{ initialView?: 'list' | 'editor' | 'statem
 
     if (viewMode === 'list') {
         const filteredReceipts = receipts.filter(r =>
-            (r.number.includes(searchTerm) || r.receivedFrom.includes(searchTerm) || (r.forReason || '').includes(searchTerm) || (r.checkNumber || '').includes(searchTerm))
+            (r.number.includes(debouncedSearch) || r.receivedFrom.includes(debouncedSearch) || (r.forReason || '').includes(debouncedSearch) || (r.checkNumber || '').includes(debouncedSearch))
             && (methodFilter === 'all' || r.paymentMethod === methodFilter)
             && r.date >= startDate && r.date <= endDate);
         const monthPrefix = riyadhToday().slice(0, 7);
@@ -370,7 +406,7 @@ export const ReceiptModule: React.FC<{ initialView?: 'list' | 'editor' | 'statem
                                 <th className={voucherThClass}>رقم السند</th><th className={voucherThClass}>النوع</th><th className={voucherThClass}>التاريخ</th><th className={voucherThClass}>الطرف</th><th className={voucherThClass}>البيان</th><th className={voucherThClass}>طريقة الدفع</th><th className={voucherThClass}>المبلغ</th><th className={voucherThClass}>الحالة</th><th className={voucherThClass}>إجراءات</th>
                             </tr></thead>
                             <tbody>
-                                {filteredReceipts.map(receipt => (
+                                {pageSlice(filteredReceipts, listPage).map(receipt => (
                                     <tr key={receipt.number} className="hover:bg-[#f4f8f8]">
                                         <td className={`${voucherTdClass} font-black text-slate-800`} dir="ltr">{receipt.number}</td>
                                         <td className={voucherTdClass}><VoucherBadge tone="in">قبض</VoucherBadge></td>
@@ -378,7 +414,7 @@ export const ReceiptModule: React.FC<{ initialView?: 'list' | 'editor' | 'statem
                                         <td className={`${voucherTdClass} font-black`}>{receipt.receivedFrom}</td>
                                         <td className={`${voucherTdClass} max-w-[220px] truncate`}>{receipt.forReason || '—'}</td>
                                         <td className={voucherTdClass}>{paymentMethodLabels[receipt.paymentMethod] || receipt.paymentMethod}</td>
-                                        <td className={`${voucherTdClass} font-black tabular-nums text-[#087474]`} dir="ltr">{money(receipt.amount)}</td>
+                                        <td className={`${voucherTdClass} font-black tabular-nums text-brand-teal`} dir="ltr">{money(receipt.amount)}</td>
                                         <td className={voucherTdClass}><VoucherBadge tone="ok">محفوظ</VoucherBadge></td>
                                         <td className={voucherTdClass}>
                                             <div className="flex gap-1">
@@ -430,7 +466,7 @@ export const ReceiptModule: React.FC<{ initialView?: 'list' | 'editor' | 'statem
 
                     <section className={voucherSectionClass}>
                         <h3 className={voucherSectionTitleClass}>المبلغ والدفع</h3>
-                        <div><label className={voucherLabelClass}>المبلغ (ر.س)</label><input title="المبلغ" type="number" min="0" step="0.01" placeholder="0.00" value={Number.isFinite(currentReceipt.amount) ? currentReceipt.amount : ''} onChange={(e) => setCurrentReceipt({ ...currentReceipt, amount: parseFloat(e.target.value) })} className={`${voucherInputClass} !min-h-11 bg-[#eef6f6] text-center text-[22px] font-black text-[#1b2b5b] print:text-[19px]`} dir="ltr" />
+                        <div><label className={voucherLabelClass}>المبلغ (ر.س)</label><input title="المبلغ" type="number" min="0" step="0.01" placeholder="0.00" value={Number.isFinite(currentReceipt.amount) ? currentReceipt.amount : ''} onChange={(e) => setCurrentReceipt({ ...currentReceipt, amount: parseFloat(e.target.value) })} className={`${voucherInputClass} !min-h-11 bg-brand-teal-soft text-center text-[22px] font-black text-brand-navy print:text-[19px]`} dir="ltr" />
                         <p className="mt-2 rounded border border-dashed border-slate-400 bg-slate-50 px-2.5 py-2 text-[13px] font-extrabold leading-6 text-slate-700">{currentReceipt.amountInWords}</p></div>
                         <div className="mt-3"><label className={voucherLabelClass}>طريقة الدفع</label><select title="طريقة الدفع" value={currentReceipt.paymentMethod} onChange={(e) => setCurrentReceipt({ ...currentReceipt, paymentMethod: e.target.value as ReceiptData['paymentMethod'] })} className={voucherInputClass}><option value="cash">نقدًا</option><option value="check">شيك</option><option value="transfer">تحويل بنكي</option></select></div>
                         {currentReceipt.paymentMethod !== 'cash' && (
@@ -440,11 +476,37 @@ export const ReceiptModule: React.FC<{ initialView?: 'list' | 'editor' | 'statem
                             </div>
                         )}
                         <div className="mt-3"><label className={voucherLabelClass}>حساب الإيداع (دفتر البنك والصندوق)</label><select title="حساب الإيداع" value={currentReceipt.bankAccountId || ''} onChange={(e) => { const account = ledgerAccounts.find((a: any) => a.id === e.target.value); setCurrentReceipt({ ...currentReceipt, bankAccountId: e.target.value || undefined, bankName: account?.bankName || currentReceipt.bankName }); }} className={voucherInputClass}><option value="">غير مرتبط بحساب</option>{ledgerAccounts.filter((a: any) => a.status !== 'archived').map((a: any) => <option key={a.id} value={a.id}>{a.name}</option>)}</select>{ledgerAccounts.length === 0 && <p className="mt-1 text-[11px] font-bold text-amber-700">لا حسابات بعد؛ أضفها من لوحة المدير قسم البنك والصندوق.</p>}</div>
+                        {currentReceipt.paymentMethod === 'check' && (
+                            <div className="mt-3 grid grid-cols-2 gap-3">
+                                <div><label className={voucherLabelClass}>حالة الشيك</label><select title="حالة الشيك" value={currentReceipt.chequeStatus || 'received'} onChange={e => setCurrentReceipt({ ...currentReceipt, chequeStatus: e.target.value as ReceiptData['chequeStatus'] })} className={voucherInputClass}><option value="received">مستلم (تحت التحصيل)</option><option value="collected">محصّل</option><option value="returned">مرتجع</option></select></div>
+                                <div><label className={voucherLabelClass}>تاريخ استحقاق الشيك</label><input title="تاريخ استحقاق الشيك" type="date" value={currentReceipt.chequeDueDate || ''} onChange={e => setCurrentReceipt({ ...currentReceipt, chequeDueDate: e.target.value })} className={voucherInputClass} /></div>
+                            </div>
+                        )}
+                        <div className="mt-3">
+                            <label className={voucherLabelClass}>توزيع إضافي على فاتورة أخرى (اختياري)</label>
+                            <div className="grid grid-cols-2 gap-3">
+                                <select title="فاتورة التوزيع الإضافي" className={voucherInputClass}
+                                    value={(currentReceipt.allocations || []).find((row: any) => row.invoiceNumber !== currentReceipt.invoiceId)?.invoiceNumber || ''}
+                                    onChange={e => setCurrentReceipt(prev => ({ ...prev, allocations: e.target.value
+                                        ? [{ invoiceNumber: e.target.value, amount: (prev.allocations || []).find((row: any) => row.invoiceNumber !== prev.invoiceId)?.amount || 0 }]
+                                        : [] }))}>
+                                    <option value="">بدون توزيع إضافي</option>
+                                    {invoices.filter(i => i.number !== currentReceipt.invoiceId && i.status !== 'cancelled' && adjustedInvoiceAmounts(i, taxNotes || []).amountDue > 0.005)
+                                        .map(i => <option key={i.number} value={i.number}>{i.number} — {i.customerName} — متبقي {adjustedInvoiceAmounts(i, taxNotes || []).amountDue.toLocaleString()} ر.س</option>)}
+                                </select>
+                                <input title="مبلغ التوزيع الإضافي" type="number" min="0" step="0.01" placeholder="مبلغ التوزيع" className={voucherInputClass} dir="ltr"
+                                    value={(currentReceipt.allocations || []).find((row: any) => row.invoiceNumber !== currentReceipt.invoiceId)?.amount || ''}
+                                    onChange={e => setCurrentReceipt(prev => ({ ...prev, allocations: (prev.allocations || [])
+                                        .filter((row: any) => row.invoiceNumber !== prev.invoiceId)
+                                        .map((row: any) => ({ ...row, amount: parseFloat(e.target.value) || 0 })) }))} />
+                            </div>
+                            <p className="mt-1 text-[11px] font-bold text-slate-500">بقية مبلغ السند تُوزع على الفاتورة المرتبطة؛ غير الموزع يبقى دفعة مقدمة/رصيدًا دائنًا للعميل.</p>
+                        </div>
                         <div className="mt-3"><label className={voucherLabelClass}>وذلك عن</label><textarea title="وذلك عن" value={currentReceipt.forReason} onChange={(e) => setCurrentReceipt({ ...currentReceipt, forReason: e.target.value })} className={`${voucherInputClass} h-24 resize-y leading-7`} placeholder="بيان سبب القبض" /></div>
                     </section>
 
                     <section className={voucherSectionClass}>
-                        <h3 className={voucherSectionTitleClass}><Wrench size={16} className="text-[#087474]" /> ربط الصيانة</h3>
+                        <h3 className={voucherSectionTitleClass}><Wrench size={16} className="text-brand-teal" /> ربط الصيانة</h3>
                         <label className={voucherLabelClass}>عقد صيانة</label>
                         <select title="دمج عقد صيانة" disabled={Boolean(linkedInvoice)} onChange={(e) => {
                             const contract = contracts.find(c => c.id === e.target.value);

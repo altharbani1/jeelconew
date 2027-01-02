@@ -22,6 +22,10 @@ import {
 } from '../lib/managerDashboard.mjs';
 import { fmtMoney, ProgressBar, statusLabels } from './projects/projectUi.tsx';
 import {
+  ACCOUNTING_PERIODS_COLLECTION, approvalDecisionCheck, approvePurchaseWithStock,
+  friendlyError, validateClaimTransition,
+} from '../lib/governance.mjs';
+import {
   voucherBtnClass, voucherBtnPrimaryClass, voucherFontStyle, voucherInputClass,
   voucherLabelClass, voucherSectionClass, voucherSectionTitleClass, voucherTdClass, voucherThClass,
 } from './VoucherPrint.tsx';
@@ -41,11 +45,11 @@ export const ManagerDashboard: React.FC<{ setView?: (view: SystemView) => void }
   const { supplierProducts, inventoryTransactions, saveInventoryRecord } = useInventory();
   const {
     hrEmployees, hrPayrolls, hrEmployeePayments, hrLeaves, hrCommissions, hrAttendance,
-    saveHRRecord, resolveHRLeave, approveHRPayrollBatch,
+    saveHRRecord, resolveHRLeave, decideHRPayroll,
   } = useHR();
-  const { subcontracts, approvePayment, setArchive } = useSubcontract();
+  const { subcontracts, vouchers: subcontractVouchers, approvePayment, setArchive } = useSubcontract();
   const {
-    bankAccounts, approvals, approvalSettings, saveManagerRecord,
+    bankAccounts, approvals, approvalSettings, accountingPeriods, saveManagerRecord,
   } = useManager();
 
   const [period, setPeriod] = useState<Period>('month');
@@ -55,7 +59,7 @@ export const ManagerDashboard: React.FC<{ setView?: (view: SystemView) => void }
   const [rejectReason, setRejectReason] = useState('');
   const [accountForm, setAccountForm] = useState<any>(null);
   const [limitsForm, setLimitsForm] = useState<any>(null);
-  const [payrollBankAccountId, setPayrollBankAccountId] = useState('');
+  const [periodForm, setPeriodForm] = useState<any>(null);
 
   // Business day in Asia/Riyadh, not UTC (00:00-03:00 Riyadh is still
   // yesterday in UTC).
@@ -84,7 +88,7 @@ export const ManagerDashboard: React.FC<{ setView?: (view: SystemView) => void }
 
     const ledger = computeBankLedger({
       accounts: bankAccounts, receipts: receiptRows, expenses: expenseRows,
-      supplierPayments, employeePayments: hrEmployeePayments,
+      supplierPayments, employeePayments: hrEmployeePayments, subcontracts, subcontractVouchers,
     }, today);
     const receivables = computeReceivables({ invoices: invoiceRows, claims: claimRows, taxNotes }, today);
     // Actual supplier payments decide purchase dues (A-09), so they are
@@ -110,7 +114,7 @@ export const ManagerDashboard: React.FC<{ setView?: (view: SystemView) => void }
     const late = latePhases(phaseRows, projectRows, today);
     const series = monthlyCashSeries({
       receipts: receiptRows, expenses: expenseRows,
-      supplierPayments, employeePayments: hrEmployeePayments,
+      supplierPayments, employeePayments: hrEmployeePayments, subcontracts, subcontractVouchers,
     }, today, 6);
 
     const projectRowsFinance = projectRows
@@ -222,45 +226,27 @@ export const ManagerDashboard: React.FC<{ setView?: (view: SystemView) => void }
           { ...invoice, status: 'rejected', ...rejectStamp }), 'رفض فاتورة الشراء');
         return 'رُفضت فاتورة الشراء ولم تدخل المخزون أو المستحقات.';
       }
-      const alreadyStocked = invoice.stockApplied ?? invoice.status !== 'draft';
-      await mustSave(savePurchaseRecord('jilco_purchase_invoices', invoice.id, {
-        ...invoice, status: 'approved', approvedAt: now, ...actor, stockApplied: true,
-      }), 'اعتماد فاتورة الشراء');
-      if (alreadyStocked) return 'اعتُمدت فاتورة الشراء (المخزون كان مضافًا مسبقًا).';
-      // Stock in matched products once, aggregating duplicate lines.
-      const byProduct = new Map<string, { product: any; quantity: number }>();
-      (invoice.items || []).forEach((line: any) => {
-        const product = unwrapAll(supplierProducts).find((row: any) => row.name === line.description);
-        if (!product) return;
-        const entry = byProduct.get(product.id) || { product, quantity: 0 };
-        entry.quantity += Number(line.quantity) || 0;
-        byProduct.set(product.id, entry);
+      // A-02: one shared approval path with the purchase screen —
+      // identity/part-number matching, stock snapshot + sync keys,
+      // stock written before the invoice is flagged approved.
+      const result = await approvePurchaseWithStock({
+        invoice, products: unwrapAll(supplierProducts),
+        inventoryTransactions: unwrapAll(inventoryTransactions),
+        savePurchaseRecord, saveInventoryRecord,
+        actor: { id: currentUser?.id || '', name: currentUser?.name || '' },
+        now, today,
       });
-      let stocked = 0;
-      for (const { product, quantity } of byProduct.values()) {
-        const okProduct = await saveInventoryRecord('jilco_supplier_products', product.id, {
-          ...product, currentQuantity: (Number(product.currentQuantity) || 0) + quantity,
-        });
-        const okTrx = okProduct && await saveInventoryRecord('jilco_inventory_transactions',
-          `INV-TRX-${invoice.id}-${product.id}`, {
-            id: `INV-TRX-${invoice.id}-${product.id}`,
-            productId: product.id, productName: product.name, date: today,
-            type: 'in', quantity, referenceSource: 'purchase',
-            referenceId: invoice.number, notes: `شراء آلي فاتورة ${invoice.number} (اعتماد لوحة المدير)`,
-          });
-        if (!okProduct || !okTrx) {
-          throw new Error(`اعتُمدت الفاتورة لكن تعذر إدخال «${product.name}» للمخزون. راجع المخزون قبل إعادة المحاولة حتى لا تتكرر الكمية.`);
-        }
-        stocked += 1;
-      }
-      return stocked
-        ? `اعتُمدت فاتورة الشراء وأُدخلت ${stocked} أصناف مطابقة إلى المخزون.`
-        : 'اعتُمدت فاتورة الشراء. لا أصناف مطابقة لمنتجات المخزون فلم يُدخل شيء.';
+      return result.alreadyStocked
+        ? 'اعتُمدت فاتورة الشراء (المخزون كان مضافًا مسبقًا).'
+        : `اعتُمدت فاتورة الشراء وأُدخلت ${result.stocked} أصناف مطابقة إلى المخزون.`;
     }
 
     if (item.documentType === 'claim') {
       const claim = unwrapAll(claims).find((row: any) => row.id === item.documentId);
       if (!claim) throw new Error('المطالبة غير موجودة. حدّث الصفحة.');
+      const transitionError = validateClaimTransition(claim.status || 'pending',
+        decision === 'approved' ? 'approved' : 'rejected');
+      if (transitionError) throw new Error(transitionError);
       await mustSave(saveProjectRecord('jilco_claims_archive', claim.id, decision === 'approved'
         ? { ...claim, status: 'approved', approvedAt: now, ...actor }
         : { ...claim, status: 'rejected', ...rejectStamp }), 'تحديث المطالبة');
@@ -271,25 +257,13 @@ export const ManagerDashboard: React.FC<{ setView?: (view: SystemView) => void }
       const ids: string[] = item.meta?.recordIds || [];
       const records = unwrapAll(hrPayrolls).filter((row: any) => ids.includes(row.id));
       if (!records.length) throw new Error('سجلات المسير غير موجودة. حدّث الصفحة.');
-      if (decision === 'rejected') {
-        for (const record of records) {
-          await mustSave(saveHRRecord('jilco_hr_payrolls', record.id,
-            { ...record, status: 'rejected', ...rejectStamp }), 'رفض المسير');
-        }
-        return 'رُفض المسير ولم يُصرف منه شيء.';
-      }
-      const approvedPayrolls = records.map((record: any) => ({ ...record, status: 'paid' }));
-      const payments = approvedPayrolls.map((record: any) => ({
-        id: `EP-${record.month}-${record.employeeId}`,
-        employeeId: record.employeeId, employeeName: record.employeeName,
-        date: today, amount: Number(record.netSalary ?? record.netAmount ?? record.totalNet) || 0,
-        paymentMethod: 'transfer', description: `راتب شهر ${record.month}`,
-        payrollId: record.id, status: 'completed',
-        bankAccountId: payrollBankAccountId || undefined,
-      }));
-      const result = await approveHRPayrollBatch(approvedPayrolls as never, payments as never, [], []);
-      if (!result.success) throw new Error(result.error || 'تعذر اعتماد المسير وصرفه. لم يُسجل القرار.');
-      return 'اعتُمد المسير وصُرفت رواتبه كاملة.';
+      // A-12: approval is not payment, and payroll rows are written
+      // only through the HR RPC (direct saves are guard-blocked).
+      const result = await decideHRPayroll(records.map((r: any) => r.id), decision, reason);
+      if (!result.success) throw new Error(result.error || 'تعذر تحديث المسير. لم يُسجل القرار.');
+      return decision === 'approved'
+        ? 'اعتُمد المسير وأصبح مستحقًا؛ اصرفه من شاشة الموارد البشرية.'
+        : 'رُفض المسير ولم يُصرف منه شيء.';
     }
 
     if (item.documentType === 'subcontract_certificate') {
@@ -371,10 +345,12 @@ export const ManagerDashboard: React.FC<{ setView?: (view: SystemView) => void }
 
   const decide = async (item: any, decision: 'approved' | 'rejected', reason = '') => {
     if (!currentUser) return;
-    if (!canApproveAmount(currentUser.role, item.amount, settings)) {
-      setMessage(`المبلغ يتجاوز حد اعتمادك (${money(approvalLimitFor(currentUser.role, settings))}). صعّده لمدير أعلى.`);
-      return;
-    }
+    const decisionError = approvalDecisionCheck({
+      role: currentUser.role, amount: item.amount, settings,
+      actorId: currentUser.id, createdBy: item.requestedById || '',
+      canApproveAmount,
+    });
+    if (decisionError) { setMessage(decisionError); return; }
     setBusyKey(item.key); setMessage('');
     try {
       const outcome = await executeTransition(item, decision, reason);
@@ -386,10 +362,19 @@ export const ManagerDashboard: React.FC<{ setView?: (view: SystemView) => void }
         : `${outcome} لكن تعذر حفظ سجل القرار في سجل الاعتمادات.`);
       setRejecting(null); setRejectReason('');
     } catch (error: any) {
-      setMessage(error?.message || 'تعذر تنفيذ القرار.');
+      setMessage(friendlyError(error, 'تعذر تنفيذ القرار.'));
     } finally {
       setBusyKey('');
     }
+  };
+
+  const savePeriod = async (record: any) => {
+    if (!['admin', 'manager'].includes(currentUser?.role || '')) {
+      setMessage('إدارة الفترات المحاسبية للمدير فقط.'); return;
+    }
+    const saved = await saveManagerRecord(ACCOUNTING_PERIODS_COLLECTION, record.id, record);
+    setMessage(saved ? 'حُفظت الفترة المحاسبية.' : 'تعذر حفظ الفترة المحاسبية.');
+    if (saved) setPeriodForm(null);
   };
 
   const saveAccount = async () => {
@@ -437,7 +422,7 @@ export const ManagerDashboard: React.FC<{ setView?: (view: SystemView) => void }
   };
 
   const maxSeries = Math.max(1, ...data.series.flatMap((row: any) => [row.inflow, row.outflow]));
-  const statCard = (label: string, value: string, hint: string, view: SystemView, tone = 'text-[#1b2b5b]') => (
+  const statCard = (label: string, value: string, hint: string, view: SystemView, tone = 'text-brand-navy') => (
     <button key={label} type="button" onClick={() => go(view)} disabled={!canOpen(view)}
       className="rounded-md border border-slate-300 bg-white p-3 text-start disabled:cursor-not-allowed disabled:opacity-60">
       <span className="block text-[11px] font-extrabold text-slate-500">{label}</span>
@@ -450,7 +435,7 @@ export const ManagerDashboard: React.FC<{ setView?: (view: SystemView) => void }
       <h2 className={voucherSectionTitleClass}>{title}</h2>
       {view && canOpen(view) && (
         <button type="button" onClick={() => go(view)}
-          className="inline-flex items-center gap-1 text-xs font-extrabold text-[#087474]">
+          className="inline-flex items-center gap-1 text-xs font-extrabold text-brand-teal">
           الكل <ArrowLeft size={13} />
         </button>
       )}
@@ -464,7 +449,7 @@ export const ManagerDashboard: React.FC<{ setView?: (view: SystemView) => void }
       <header className="sticky top-0 z-20 border-b border-slate-300 bg-white">
         <div className="mx-auto flex max-w-[1460px] flex-wrap items-center gap-3 px-3 py-2.5">
           <div className="min-w-0 flex-1">
-            <h1 className="text-[17px] font-black text-[#1b2b5b]">لوحة المدير</h1>
+            <h1 className="text-[17px] font-black text-brand-navy">لوحة المدير</h1>
             <p className="text-[11px] font-bold text-slate-500">
               كم عندنا، كم لنا، كم علينا، وما الذي يحتاج قرارك اليوم
             </p>
@@ -473,7 +458,7 @@ export const ManagerDashboard: React.FC<{ setView?: (view: SystemView) => void }
             {(Object.keys(periodLabels) as Period[]).map(key => (
               <button key={key} type="button" onClick={() => setPeriod(key)} aria-pressed={period === key}
                 className={`min-h-9 rounded border px-3 text-xs font-extrabold ${period === key
-                  ? 'border-[#1b2b5b] bg-[#1b2b5b] text-white'
+                  ? 'border-brand-navy bg-brand-navy text-white'
                   : 'border-slate-300 bg-white text-slate-600'}`}>
                 {periodLabels[key]}
               </button>
@@ -494,35 +479,26 @@ export const ManagerDashboard: React.FC<{ setView?: (view: SystemView) => void }
             data.ledger.hasAccounts
               ? `${data.ledger.accounts.length} حساب · ${data.ledger.unlinkedCount} حركة غير مرتبطة`
               : 'أضف حسابًا برصيد افتتاحي من قسم البنك والصندوق',
-            'receipts', data.ledger.totalBalance < 0 ? 'text-rose-700' : 'text-[#087474]')}
+            'receipts', data.ledger.totalBalance < 0 ? 'text-rose-700' : 'text-brand-teal')}
           {statCard(`محصّل ${periodLabels[period]}`, money(data.collectedPeriod),
             'من سندات القبض', 'receipts')}
           {statCard('مستحق لنا (صافي)', money(data.receivables.total),
             `إجمالي ${money(data.receivables.grossTotal)} · متأخر ${money(data.receivables.overdue)}`
             + (data.receivables.creditBalance > 0
               ? ` · رصيد دائن للعملاء ${money(data.receivables.creditBalance)}` : ''), 'invoices',
-            data.receivables.overdue > 0 ? 'text-rose-700' : 'text-[#1b2b5b]')}
+            data.receivables.overdue > 0 ? 'text-rose-700' : 'text-brand-navy')}
           {statCard('مستحق علينا', money(data.payables.total),
             `موردون ${money(data.payables.supplierDue)} · رواتب ${money(data.payables.payrollDue)} · باطن ${money(data.payables.subcontractDue)}`,
             'purchases')}
           {statCard('تدفق متوقع 30 يومًا', money(data.expected.net),
             `تقدير: داخل ${money(data.expected.inflow)} · خارج ${money(data.expected.outflow)}`,
-            'claims', data.expected.net < 0 ? 'text-rose-700' : 'text-[#087474]')}
+            'claims', data.expected.net < 0 ? 'text-rose-700' : 'text-brand-teal')}
         </section>
 
         <div className="grid gap-3 xl:grid-cols-[1.55fr_1fr]">
           <section className={voucherSectionClass} aria-label="يحتاج قرارك">
             {sectionTitle(`يحتاج قرارك (${data.pending.length})`)}
-            <label className="mb-2 flex flex-wrap items-center gap-2 text-[11px] font-bold text-slate-600">
-              حساب صرف الرواتب عند اعتماد مسير من هنا
-              <select title="حساب صرف الرواتب" className={`${voucherInputClass} w-auto`}
-                value={payrollBankAccountId}
-                onChange={event => setPayrollBankAccountId(event.target.value)}>
-                <option value="">غير مرتبط بحساب</option>
-                {data.ledger.accounts.filter((a: any) => !a.archived)
-                  .map((a: any) => <option key={a.id} value={a.id}>{a.name}</option>)}
-              </select>
-            </label>
+            <p className="mb-2 text-[11px] font-bold text-slate-500">اعتماد المسير هنا يجعله مستحقًا فقط؛ الصرف من شاشة الموارد البشرية.</p>
             {data.pending.length === 0 ? empty('لا اعتمادات تنتظرك الآن.') : (
               <>
               <p className="mb-1 text-[11px] font-bold text-slate-500 sm:hidden">مرّر الجدول أفقيًا لعرض المبلغ والقرار ←</p>
@@ -541,7 +517,7 @@ export const ManagerDashboard: React.FC<{ setView?: (view: SystemView) => void }
                       return (
                         <tr key={item.key} className={item.escalated ? 'bg-rose-50' : ''}>
                           <td className={voucherTdClass}>
-                            <span className="font-extrabold text-[#1b2b5b]">{item.title}</span>
+                            <span className="font-extrabold text-brand-navy">{item.title}</span>
                             {item.requestedBy && <span className="block text-[11px] text-slate-500">{item.requestedBy}</span>}
                             {item.legacyDecisionWithoutFingerprint && (
                               <span className="mt-0.5 block text-[10px] font-bold text-amber-700">
@@ -564,7 +540,7 @@ export const ManagerDashboard: React.FC<{ setView?: (view: SystemView) => void }
                               <button type="button" disabled={!withinLimit || busyKey === item.key}
                                 title={withinLimit ? 'اعتماد' : 'يتجاوز حد اعتمادك'}
                                 onClick={() => decide(item, 'approved')}
-                                className="inline-flex min-h-9 items-center gap-1 rounded bg-[#087474] px-2.5 text-xs font-extrabold text-white disabled:cursor-not-allowed disabled:opacity-40">
+                                className="inline-flex min-h-9 items-center gap-1 rounded bg-brand-teal px-2.5 text-xs font-extrabold text-white disabled:cursor-not-allowed disabled:opacity-40">
                                 <Check size={13} /> اعتماد
                               </button>
                               <button type="button" disabled={busyKey === item.key}
@@ -573,7 +549,7 @@ export const ManagerDashboard: React.FC<{ setView?: (view: SystemView) => void }
                                 <X size={13} /> رفض
                               </button>
                               <button type="button" onClick={() => go(item.view)}
-                                className="inline-flex min-h-9 items-center rounded border border-slate-300 px-2.5 text-xs font-extrabold text-[#1b2b5b]">
+                                className="inline-flex min-h-9 items-center rounded border border-slate-300 px-2.5 text-xs font-extrabold text-brand-navy">
                                 فتح
                               </button>
                             </div>
@@ -737,7 +713,7 @@ export const ManagerDashboard: React.FC<{ setView?: (view: SystemView) => void }
                       className={(finance.forecastMargin ?? 0) < 0 || project.status === 'stopped' ? 'bg-rose-50' : ''}>
                       <td className={voucherTdClass}>
                         <button type="button" onClick={() => openProject(project.id)}
-                          className="font-extrabold text-[#087474] underline-offset-2 hover:underline">
+                          className="font-extrabold text-brand-teal underline-offset-2 hover:underline">
                           {project.name}
                         </button>
                         <span className="block text-[11px] text-slate-500">
@@ -748,7 +724,7 @@ export const ManagerDashboard: React.FC<{ setView?: (view: SystemView) => void }
                       <td dir="ltr" className={`${voucherTdClass} text-right tabular-nums`}>{money(finance.claimed)}</td>
                       <td dir="ltr" className={`${voucherTdClass} text-right tabular-nums`}>{money(finance.collected)}</td>
                       <td dir="ltr" className={`${voucherTdClass} text-right tabular-nums`}>{money(finance.actualCost)}</td>
-                      <td dir="ltr" className={`${voucherTdClass} text-right font-black tabular-nums ${(finance.forecastMargin ?? 0) < 0 ? 'text-rose-700' : 'text-[#087474]'}`}>
+                      <td dir="ltr" className={`${voucherTdClass} text-right font-black tabular-nums ${(finance.forecastMargin ?? 0) < 0 ? 'text-rose-700' : 'text-brand-teal'}`}>
                         {finance.forecastMargin == null ? 'غير مكتمل' : `${finance.forecastMargin}%${finance.marginPartial ? ' (جزئي)' : ''}`}
                       </td>
                       <td className={voucherTdClass}>
@@ -819,6 +795,73 @@ export const ManagerDashboard: React.FC<{ setView?: (view: SystemView) => void }
           </section>
         </div>
 
+        <section className={voucherSectionClass} aria-label="الفترات المحاسبية">
+          {sectionTitle('الفترات المحاسبية والإقفال')}
+          <p className="mb-2 text-[11px] font-bold text-slate-500">
+            إقفال فترة يمنع تأريخ مستندات مالية جديدة داخلها (شراء/مصروف/مطالبة/إشعار ضريبي) إلا بسند تسوية بتاريخ اليوم.
+          </p>
+          {unwrapAll(accountingPeriods).length === 0
+            ? empty('لا فترات محاسبية معرفة بعد.')
+            : (
+              <ul className="grid gap-1.5">
+                {unwrapAll(accountingPeriods).map((period: any) => (
+                  <li key={period.id} className="flex flex-wrap items-center gap-2 rounded border border-slate-200 px-2.5 py-2 text-xs font-bold">
+                    <span className="font-extrabold text-[#1b2b5b]">{period.name || period.id}</span>
+                    <span dir="ltr">{period.startDate} ← {period.endDate}</span>
+                    <span>{period.status === 'closed' ? 'مقفلة' : 'مفتوحة'}</span>
+                    {period.closeReason && <span className="text-slate-500">{period.closeReason}</span>}
+                    {['admin', 'manager'].includes(currentUser?.role || '') && (
+                      <button type="button" className={voucherBtnClass}
+                        onClick={() => {
+                          const reason = period.status === 'closed'
+                            ? window.prompt('سبب إعادة فتح الفترة (إلزامي)') : window.prompt('سبب إقفال الفترة (اختياري)') || '';
+                          if (period.status === 'closed' && !reason?.trim()) return;
+                          void savePeriod({ ...period,
+                            status: period.status === 'closed' ? 'open' : 'closed',
+                            closeReason: period.status === 'closed' ? period.closeReason : reason,
+                            reopenReason: period.status === 'closed' ? reason : period.reopenReason,
+                            updatedAt: new Date().toISOString(),
+                            updatedByName: currentUser?.name || '' });
+                        }}>
+                        {period.status === 'closed' ? 'إعادة فتح' : 'إقفال'}
+                      </button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
+          {['admin', 'manager'].includes(currentUser?.role || '') && !periodForm && (
+            <button type="button" className={`${voucherBtnClass} mt-2`}
+              onClick={() => setPeriodForm({ name: '', startDate: `${today.slice(0, 7)}-01`, endDate: today })}>
+              فترة جديدة
+            </button>
+          )}
+          {periodForm && (
+            <div className="mt-2 grid gap-2 rounded-md border border-slate-300 bg-slate-50 p-3 sm:grid-cols-4">
+              <label className="block"><span className={voucherLabelClass}>اسم الفترة</span>
+                <input className={voucherInputClass} value={periodForm.name}
+                  onChange={e => setPeriodForm({ ...periodForm, name: e.target.value })} /></label>
+              <label className="block"><span className={voucherLabelClass}>من</span>
+                <input type="date" className={voucherInputClass} value={periodForm.startDate}
+                  onChange={e => setPeriodForm({ ...periodForm, startDate: e.target.value })} /></label>
+              <label className="block"><span className={voucherLabelClass}>إلى</span>
+                <input type="date" className={voucherInputClass} value={periodForm.endDate}
+                  onChange={e => setPeriodForm({ ...periodForm, endDate: e.target.value })} /></label>
+              <div className="flex items-end gap-2">
+                <button type="button" className={voucherBtnPrimaryClass}
+                  disabled={!periodForm.name.trim() || periodForm.startDate > periodForm.endDate}
+                  onClick={() => void savePeriod({
+                    id: `PER-${periodForm.startDate}-${periodForm.endDate}`,
+                    name: periodForm.name.trim(), startDate: periodForm.startDate,
+                    endDate: periodForm.endDate, status: 'open',
+                    createdAt: new Date().toISOString(), createdBy: currentUser?.id || '',
+                  })}>حفظ</button>
+                <button type="button" className={voucherBtnClass} onClick={() => setPeriodForm(null)}>إلغاء</button>
+              </div>
+            </div>
+          )}
+        </section>
+
         <section className={voucherSectionClass} aria-label="البنك والصندوق">
           <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
             <h2 className={voucherSectionTitleClass}>
@@ -877,7 +920,7 @@ export const ManagerDashboard: React.FC<{ setView?: (view: SystemView) => void }
                     {data.ledger.accounts.map((account: any) => (
                       <tr key={account.id}>
                         <td className={voucherTdClass}>
-                          <span className="font-extrabold text-[#1b2b5b]">{account.name}</span>
+                          <span className="font-extrabold text-brand-navy">{account.name}</span>
                           <span className="block text-[11px] text-slate-500">
                             {account.type === 'cash' ? 'صندوق نقدي' : account.bankName || 'حساب بنكي'}
                             {account.iban ? ` · ${String(account.iban).slice(-8)}` : ''}
@@ -888,9 +931,9 @@ export const ManagerDashboard: React.FC<{ setView?: (view: SystemView) => void }
                           </span>
                         </td>
                         <td dir="ltr" className={`${voucherTdClass} text-right tabular-nums`}>{money(account.openingBalance)}</td>
-                        <td dir="ltr" className={`${voucherTdClass} text-right tabular-nums text-[#087474]`}>{money(account.inflow)}</td>
+                        <td dir="ltr" className={`${voucherTdClass} text-right tabular-nums text-brand-teal`}>{money(account.inflow)}</td>
                         <td dir="ltr" className={`${voucherTdClass} text-right tabular-nums text-rose-700`}>{money(account.outflow)}</td>
-                        <td dir="ltr" className={`${voucherTdClass} text-right font-black tabular-nums ${account.balance < 0 ? 'text-rose-700' : 'text-[#1b2b5b]'}`}>
+                        <td dir="ltr" className={`${voucherTdClass} text-right font-black tabular-nums ${account.balance < 0 ? 'text-rose-700' : 'text-brand-navy'}`}>
                           {money(account.balance)}
                         </td>
                         <td className={voucherTdClass}>
@@ -904,7 +947,7 @@ export const ManagerDashboard: React.FC<{ setView?: (view: SystemView) => void }
               </div>
             )}
           <p className="mt-2 text-[11px] font-bold text-slate-500">
-            الرصيد حتى اليوم ({data.ledger.asOf}) = الافتتاحي + سندات القبض المرتبطة − سندات الصرف ومدفوعات الموردين والموظفين المرتبطة.
+            الرصيد حتى اليوم ({data.ledger.asOf}) = الافتتاحي + سندات القبض المرتبطة − سندات الصرف ومدفوعات الموردين والموظفين ومقاولي الباطن المرتبطة. الشيكات المعلقة ({data.ledger.pendingChequeCount}) خارج السيولة حتى التحصيل.
             الحركات المستقبلية وغير المرتبطة ({data.ledger.unlinkedCount}) لا تدخل رصيد اليوم حتى يحين تاريخها وتُربط من سنداتها.
           </p>
         </section>
@@ -917,7 +960,7 @@ export const ManagerDashboard: React.FC<{ setView?: (view: SystemView) => void }
                 <div key={row.month} className="grid grid-cols-[64px_1fr_92px] items-center gap-2 text-[11px] font-bold">
                   <span dir="ltr" className="tabular-nums">{row.month}</span>
                   <span className="grid gap-1">
-                    <span className="block h-2 rounded bg-[#087474]"
+                    <span className="block h-2 rounded bg-brand-teal"
                       style={{ width: `${Math.max(2, row.inflow / maxSeries * 100)}%` }} />
                     <span className="block h-2 rounded bg-rose-400"
                       style={{ width: `${Math.max(2, row.outflow / maxSeries * 100)}%` }} />
@@ -929,13 +972,13 @@ export const ManagerDashboard: React.FC<{ setView?: (view: SystemView) => void }
             <p className="mt-2 text-[11px] font-bold text-slate-500">
               أخضر وارد (سندات قبض) · أحمر صادر (صرف وموردون وموظفون) · الرقم الصافي
             </p>
-            <h3 className="mb-1 mt-3 text-xs font-black text-[#1b2b5b]">
+            <h3 className="mb-1 mt-3 text-xs font-black text-brand-navy">
               <TrendingUp size={13} className="me-1 inline" />
               متوقع 30 يومًا (تقدير من تواريخ الاستحقاق)
             </h3>
             <p className="text-xs font-bold">
               داخل {money(data.expected.inflow)} · خارج {money(data.expected.outflow)} ·
-              صافي <span className={data.expected.net < 0 ? 'text-rose-700' : 'text-[#087474]'}>
+              صافي <span className={data.expected.net < 0 ? 'text-rose-700' : 'text-brand-teal'}>
                 {money(data.expected.net)}
               </span>
             </p>
@@ -956,13 +999,13 @@ export const ManagerDashboard: React.FC<{ setView?: (view: SystemView) => void }
                           </span>
                         )}
                       </span>
-                      <span dir="ltr" className="font-black tabular-nums text-[#1b2b5b]">{money(row.amount)}</span>
+                      <span dir="ltr" className="font-black tabular-nums text-brand-navy">{money(row.amount)}</span>
                     </button>
                   </li>
                 ))}
               </ul>
             )}
-            <h3 className="mb-1 mt-3 text-xs font-black text-[#1b2b5b]">
+            <h3 className="mb-1 mt-3 text-xs font-black text-brand-navy">
               <Users size={13} className="me-1 inline" /> نهاية الخدمة المتراكمة
             </h3>
             {data.eos.rows.length === 0 ? empty('لا موظفين نشطين بتاريخ تعيين.') : (
