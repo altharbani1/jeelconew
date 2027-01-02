@@ -8,7 +8,7 @@ import { join } from 'node:path';
 const BUDGETS = {
   maxJsChunkBytes: 700_000,      // largest single JS chunk (jspdf/html2canvas are lazy)
   maxCssBytes: 120_000,
-  maxPortalHtmlBytes: 40_000,    // font is an external cacheable file now
+  maxPortalHtmlBytes: 100_000,   // Cairo font embedded (GitHub App cannot push binary font files)
   maxDistBytes: 4_500_000,
 };
 const dist = new URL('../dist', import.meta.url).pathname;
