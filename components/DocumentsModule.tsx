@@ -10,6 +10,8 @@ import { Modal, Field } from './ui.tsx';
 import { useConfirm } from './AppFeedback.tsx';
 import { useDebouncedValue } from '../lib/useDebouncedValue.ts';
 import { isDisplayableAssetUrl } from '../lib/companyAssets.mjs';
+import { supabase } from '../services/supabaseClient.ts';
+import { cloudService } from '../services/cloudService.ts';
 import { VoucherStats, VoucherBadge, voucherFontStyle, voucherInputClass, voucherLabelClass, voucherBtnClass, voucherBtnPrimaryClass, voucherBtnNavyClass, voucherThClass, voucherTdClass } from './VoucherPrint.tsx';
 
 const CATEGORIES: { id: DocumentCategory; label: string; color: string }[] = [
@@ -46,6 +48,10 @@ export const DocumentsModule: React.FC = () => {
 
     // Form State
     const [newDoc, setNewDoc] = useState<Partial<CompanyDocument>>({ category: 'gov' });
+    // The picked file itself; it uploads to the private app-files
+    // bucket on save (company folder, signed URLs for preview).
+    // Base64-in-record capped documents at 2MB and bloated sync.
+    const [pendingFile, setPendingFile] = useState<File | null>(null);
 
     // Preview State
     const [previewDoc, setPreviewDoc] = useState<CompanyDocument | null>(null);
@@ -76,6 +82,12 @@ export const DocumentsModule: React.FC = () => {
                     const url = URL.createObjectURL(blob);
                     setPreviewUrl(url);
                     return () => URL.revokeObjectURL(url);
+                } else if (previewDoc.fileUrl.startsWith('storage:app-files/')) {
+                    const path = previewDoc.fileUrl.slice('storage:app-files/'.length);
+                    let alive = true;
+                    supabase.storage.from('app-files').createSignedUrl(path, 3600)
+                        .then(({ data, error }) => { if (alive) setPreviewUrl(error ? null : data?.signedUrl || null); });
+                    return () => { alive = false; };
                 } else {
                     setPreviewUrl(previewDoc.fileUrl);
                 }
@@ -111,44 +123,53 @@ export const DocumentsModule: React.FC = () => {
 
     // Actions
     const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-        if (e.target.files && e.target.files[0]) {
-            const file = e.target.files[0];
-
-            // Size Check (Limit to 2MB for localStorage safety to prevent crash)
-            if (file.size > 2 * 1024 * 1024) {
-                alert("حجم الملف كبير جداً. يرجى اختيار ملف أصغر من 2 ميجابايت لتجنب امتلاء الذاكرة.");
-                return;
-            }
-
-            const reader = new FileReader();
-            reader.onload = (ev) => {
-                if (ev.target?.result) {
-                    setNewDoc({
-                        ...newDoc,
-                        fileName: file.name,
-                        fileType: file.type.includes('image') ? 'image' : 'pdf',
-                        fileUrl: ev.target.result as string
-                    });
-                }
-            };
-            reader.readAsDataURL(file);
+        const file = e.target.files?.[0];
+        if (!file) return;
+        // app-files bucket: 10MB, pdf/png/jpeg/webp only.
+        if (!['application/pdf', 'image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
+            setSaveError('نوع الملف غير مدعوم؛ اختر PDF أو صورة PNG/JPG/WebP.');
+            return;
         }
+        if (file.size > 10 * 1024 * 1024) {
+            setSaveError('حجم الملف كبير جداً؛ الحد الأقصى 10 ميجابايت.');
+            return;
+        }
+        setSaveError('');
+        setPendingFile(file);
+        setNewDoc(prev => ({
+            ...prev,
+            fileName: file.name,
+            fileType: file.type.includes('image') ? 'image' : 'pdf',
+            fileUrl: '',
+        }));
     };
 
     const saveDocument = async () => {
         if (saving) return;
-        if (!newDoc.title?.trim() || !newDoc.fileUrl) { setSaveError('الرجاء إدخال عنوان الوثيقة ورفع الملف.'); return; }
+        if (!newDoc.title?.trim() || (!pendingFile && !newDoc.fileUrl)) { setSaveError('الرجاء إدخال عنوان الوثيقة واختيار ملف أولاً.'); return; }
         if (newDoc.issueDate && newDoc.expiryDate && newDoc.expiryDate < newDoc.issueDate) { setSaveError('تاريخ الانتهاء يجب أن يكون بعد تاريخ الإصدار.'); return; }
-        const doc: CompanyDocument = {
-            id: `DOC-${Date.now()}`, title: newDoc.title.trim(), category: newDoc.category as DocumentCategory,
-            issueDate: newDoc.issueDate, expiryDate: newDoc.expiryDate, referenceNumber: newDoc.referenceNumber?.trim(),
-            fileUrl: newDoc.fileUrl, fileName: newDoc.fileName || 'file', fileType: newDoc.fileType || 'pdf',
-            notes: newDoc.notes, createdAt: new Date().toISOString()
-        };
         setSaving(true); setSaveError('');
         try {
+            let fileUrl = newDoc.fileUrl || '';
+            if (pendingFile) {
+                const companyId = await cloudService.getCurrentCompanyId();
+                const ext = pendingFile.name.split('.').pop()?.toLowerCase() || 'pdf';
+                const path = `${companyId}/documents/${crypto.randomUUID()}.${ext}`;
+                const { error: uploadError } = await supabase.storage
+                    .from('app-files')
+                    .upload(path, pendingFile, { upsert: false, contentType: pendingFile.type });
+                if (uploadError) { setSaveError(`تعذر رفع الملف إلى التخزين: ${uploadError.message}`); return; }
+                fileUrl = `storage:app-files/${path}`;
+            }
+            const doc: CompanyDocument = {
+                id: `DOC-${Date.now()}`, title: newDoc.title.trim(), category: newDoc.category as DocumentCategory,
+                issueDate: newDoc.issueDate, expiryDate: newDoc.expiryDate, referenceNumber: newDoc.referenceNumber?.trim(),
+                fileUrl, fileName: newDoc.fileName || 'file', fileType: newDoc.fileType || 'pdf',
+                notes: newDoc.notes, createdAt: new Date().toISOString()
+            };
             const saved = await saveProjectRecord('jilco_documents', doc.id, doc);
-            if (!saved) { setSaveError('تعذر حفظ الوثيقة في السحابة. بقيت البيانات والملف كما هما؛ تحقق من الاتصال والصلاحية ثم أعد المحاولة.'); return; }
+            if (!saved) { setSaveError('رُفع الملف لكن تعذر حفظ سجل الوثيقة في السحابة. بقيت البيانات كما هي؛ أعد المحاولة.'); return; }
+            setPendingFile(null);
             setNewDoc({ category: 'gov' }); setViewMode('list');
         } catch { setSaveError('تعذر حفظ الوثيقة. بقيت البيانات والملف كما هما؛ أعد المحاولة.'); }
         finally { setSaving(false); }
@@ -162,9 +183,16 @@ export const DocumentsModule: React.FC = () => {
         }
     };
 
-    const handleDownload = (doc: CompanyDocument) => {
+    const handleDownload = async (doc: CompanyDocument) => {
+        let href = doc.fileUrl;
+        if (href.startsWith('storage:app-files/')) {
+            const { data, error } = await supabase.storage.from('app-files')
+                .createSignedUrl(href.slice('storage:app-files/'.length), 3600);
+            if (error || !data?.signedUrl) { alert('تعذر تجهيز رابط تحميل الملف؛ تحقق من الصلاحية ثم أعد المحاولة.'); return; }
+            href = data.signedUrl;
+        }
         const link = document.createElement('a');
-        link.href = doc.fileUrl;
+        link.href = href;
         link.download = doc.fileName;
         document.body.appendChild(link);
         link.click();
@@ -216,7 +244,7 @@ export const DocumentsModule: React.FC = () => {
         return (
             <Modal title={previewDoc.title} onClose={() => setPreviewDoc(null)} wide>
                 <div className="mb-3 flex justify-end">
-                    <a href={previewDoc.fileUrl} download={previewDoc.fileName} className={voucherBtnPrimaryClass}><Download size={15} /> تحميل الملف</a>
+                    <a href={previewUrl || undefined} download={previewDoc.fileName} className={voucherBtnPrimaryClass}><Download size={15} /> تحميل الملف</a>
                 </div>
                 <div className="flex items-center justify-center overflow-auto bg-brand-surface p-3">
                     {previewDoc.fileType === 'image'
@@ -267,14 +295,14 @@ export const DocumentsModule: React.FC = () => {
                         {newDoc.fileName ? (
                             <div className="flex flex-wrap items-center justify-center gap-2 font-black text-emerald-800">
                                 <FileCheck size={20} /><span className="break-all">{newDoc.fileName}</span>
-                                <button type="button" onClick={() => setNewDoc({ ...newDoc, fileUrl: '', fileName: '' })} className="text-xs font-extrabold text-red-700 underline">إزالة</button>
+                                <button type="button" onClick={() => { setPendingFile(null); setNewDoc({ ...newDoc, fileUrl: '', fileName: '' }); }} className="text-xs font-extrabold text-red-700 underline">إزالة</button>
                             </div>
                         ) : (
                             <label className="block cursor-pointer">
                                 <Upload size={26} className="mx-auto mb-1 text-slate-400" />
                                 <span className="font-black text-slate-700">اضغط لرفع الملف (PDF أو صورة) <span className="text-red-600">*</span></span>
                                 <p className="mt-0.5 text-[11px] font-bold text-slate-500">الحد الأقصى 2 ميجابايت</p>
-                                <input type="file" className="hidden" accept="image/*,.pdf" onChange={handleFileUpload} />
+                                <input type="file" className="hidden" accept=".pdf,image/png,image/jpeg,image/webp" onChange={handleFileUpload} />
                             </label>
                         )}
                     </div>
@@ -356,7 +384,7 @@ export const DocumentsModule: React.FC = () => {
                 </div>
                 <div className="ms-auto flex flex-wrap gap-1.5">
                     <button type="button" onClick={() => setViewMode('report')} className={voucherBtnClass}><Printer size={15} /> طباعة سجل</button>
-                    {canWriteDocuments && <button type="button" onClick={() => { setNewDoc({ category: 'gov' }); setSaveError(''); setViewMode('upload'); }} className={voucherBtnPrimaryClass}><Plus size={15} /> إضافة وثيقة</button>}
+                    {canWriteDocuments && <button type="button" onClick={() => { setPendingFile(null); setNewDoc({ category: 'gov' }); setSaveError(''); setViewMode('upload'); }} className={voucherBtnPrimaryClass}><Plus size={15} /> إضافة وثيقة</button>}
                 </div>
             </header>
             <div className="mx-auto grid max-w-[1400px] gap-3 p-3 pb-20 sm:pb-3">

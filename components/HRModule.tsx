@@ -1800,7 +1800,7 @@ export const HRModule: React.FC = () => {
                                     </select>
                                 </div>
                             </div>
-                            <p role="status" className="mb-0 mt-2 font-bold text-slate-500">العمولات المعروضة: {filteredCommissions.length} من {commissions.length} · المعلقة والمعتمدة: {money(stats.pendingCommissions)}</p>
+                            <p role="status" className="mb-0 mt-2 font-bold text-slate-500">العمولات المعروضة: {filteredCommissions.length} من {commissions.length} · المعلقة والمعتمدة: {money(stats.pendingCommissions)} (تُحسب دائمًا على قيمة العقد قبل ضريبة القيمة المضافة)</p>
                         </section>
                         <div className="overflow-hidden rounded-md border border-slate-300 bg-white" tabIndex={0} role="region" aria-label="جدول العمولات"><div className="overflow-x-auto">
                         <table className="w-full min-w-[860px] border-collapse text-right">
@@ -1821,7 +1821,7 @@ export const HRModule: React.FC = () => {
                                         <td className={`${voucherTdClass} font-bold text-slate-800`}>{comm.employeeName}</td>
                                         <td className={voucherTdClass}>
                                             <p className="tabular-nums font-bold text-xs text-brand-navy">{comm.contractNumber}</p>
-                                            <p className="text-xs text-slate-500 mt-0.5 font-bold">قيمة العقد شامل الضريبة: {money(comm.contractValue)} · الأساس قبل الضريبة: {money(commissionRecordBasis(comm))}</p>
+                                            <p className="text-xs text-slate-500 mt-0.5 font-bold">قيمة العقد شامل الضريبة: {money(comm.contractValue)} · الأساس قبل الضريبة: {money(commissionRecordBasis(comm))} × {comm.commissionPercentage}% = {money(comm.commissionAmount)}</p>
                                             <p className="text-xs text-slate-500 mt-0.5 font-bold">شرط الاستحقاق: {comm.accrualTrigger === 'collection' ? 'عند التحصيل' : comm.accrualTrigger === 'delivery' ? 'عند التسليم' : 'عند التعاقد'}{comm.approvedByName ? ` · اعتمدها: ${comm.approvedByName}` : ''}</p>
                                         </td>
                                         <td className={`${voucherTdClass} text-center tabular-nums font-bold`}>{comm.commissionPercentage}%</td>

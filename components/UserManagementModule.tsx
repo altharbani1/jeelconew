@@ -68,6 +68,10 @@ export const UserManagementModule: React.FC<{ onTechnicianClose?: (created: bool
     // must not claim "no WhatsApp number / never signed in" for a manager
     // who actually signs in by phone.
     const [loginDirectory, setLoginDirectory] = useState<Record<string, { maskedPhone: string; lastLoginAt: string | null }>>({});
+    // Until the directory read settles the card must not claim
+    // "لا رقم دخول واتساب / لم يسجل دخول": that flickered on every
+    // sync before the real masked phone and last login arrived.
+    const [directoryState, setDirectoryState] = useState<'loading' | 'ready' | 'error'>('loading');
     const otpAdminCall = async (body: Record<string, unknown>) => {
         const { data: sessionData } = await supabase.auth.getSession();
         const token = sessionData.session?.access_token;
@@ -84,11 +88,14 @@ export const UserManagementModule: React.FC<{ onTechnicianClose?: (created: bool
     useEffect(() => {
         if (onTechnicianClose) return;
         let disposedDir = false;
+        setDirectoryState('loading');
         supabase.rpc('user_login_directory').then(({ data, error }) => {
-            if (disposedDir || error || !Array.isArray(data)) return;
+            if (disposedDir) return;
+            if (error || !Array.isArray(data)) { setDirectoryState('error'); return; }
             setLoginDirectory(Object.fromEntries(data.map((r: any) => [r.user_id,
                 { maskedPhone: r.masked_phone || '', lastLoginAt: r.last_login_at || null }])));
-        });
+            setDirectoryState('ready');
+        }).catch(() => { if (!disposedDir) setDirectoryState('error'); });
         return () => { disposedDir = true; };
     }, [onTechnicianClose, currentUser?.id]);
     useEffect(() => {
@@ -243,7 +250,7 @@ export const UserManagementModule: React.FC<{ onTechnicianClose?: (created: bool
                         <div className="min-w-0">
                             <h3 className="m-0 break-words font-black text-slate-900">{user.name}{user.id === currentUser?.id && <span className="text-xs font-extrabold text-brand-teal"> (أنت)</span>}</h3>
                             <p className="m-0 break-all font-bold tabular-nums text-slate-500" dir="ltr">{user.username}</p>
-                            {!onTechnicianClose && <p className="m-0 mt-0.5 flex items-center gap-1 font-bold tabular-nums text-slate-500"><Smartphone size={13} className="text-brand-teal" /> {(loginDirectory[user.id]?.maskedPhone || (loginPhones[user.id] ? maskPhone(loginPhones[user.id]) : '')) ? <span dir="ltr">{loginDirectory[user.id]?.maskedPhone || maskPhone(loginPhones[user.id])}</span> : 'لا رقم دخول واتساب'}</p>}
+                            {!onTechnicianClose && <p className="m-0 mt-0.5 flex items-center gap-1 font-bold tabular-nums text-slate-500"><Smartphone size={13} className="text-brand-teal" /> {(loginDirectory[user.id]?.maskedPhone || (loginPhones[user.id] ? maskPhone(loginPhones[user.id]) : '')) ? <span dir="ltr">{loginDirectory[user.id]?.maskedPhone || maskPhone(loginPhones[user.id])}</span> : directoryState === 'loading' ? 'جارٍ التحقق من رقم الدخول…' : directoryState === 'error' ? 'تعذر التحقق من رقم الدخول' : 'لا رقم دخول واتساب'}</p>}
                         </div>
                     </div>
                     <VoucherBadge tone={user.status === 'active' ? 'ok' : 'out'}>{user.status === 'active' ? 'نشط' : 'متوقف'}</VoucherBadge>
@@ -251,7 +258,7 @@ export const UserManagementModule: React.FC<{ onTechnicianClose?: (created: bool
 
                 <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 bg-slate-50 px-3 py-2">
                     <span className="flex items-center gap-1 font-black text-brand-navy"><Key size={13} /> {ROLE_LABELS[user.role] || user.role}</span>
-                    <span className="font-bold tabular-nums text-slate-500">{(loginDirectory[user.id]?.lastLoginAt || user.lastLogin) ? `آخر دخول: ${new Date(loginDirectory[user.id]?.lastLoginAt || user.lastLogin as string).toLocaleDateString('en-GB')}` : 'لم يسجل دخول'}</span>
+                    <span className="font-bold tabular-nums text-slate-500">{(loginDirectory[user.id]?.lastLoginAt || user.lastLogin) ? `آخر دخول: ${new Date(loginDirectory[user.id]?.lastLoginAt || user.lastLogin as string).toLocaleDateString('en-GB')}` : directoryState === 'loading' ? 'جارٍ التحقق من آخر دخول…' : directoryState === 'error' ? 'تعذر التحقق من آخر دخول' : 'لم يسجل دخول'}</span>
                 </div>
 
                 <div className="flex-1 border-t border-slate-200 px-3 py-2.5">

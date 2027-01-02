@@ -107,6 +107,15 @@ export const FinancialReportModule: React.FC = () => {
   const totalPurchases = purchasesInPeriod.reduce(
     (sum: number, inv: any) => sum + (Number(inv.grandTotal) || 0), 0,
   );
+  // Draft purchase invoices are not a cost until approved, but hiding
+  // them made the report read "تكلفة المشتريات 0" beside a saved 115
+  // draft. Disclose them on their own line instead of counting them.
+  const draftPurchasesInPeriod = (purchaseInvoices || []).filter(
+    (inv: any) => inRange(inv.date) && inv.status === 'draft',
+  );
+  const draftPurchasesTotal = draftPurchasesInPeriod.reduce(
+    (sum: number, inv: any) => sum + (Number(inv.grandTotal) || 0), 0,
+  );
   const supplierName = (invoice: any) =>
     (suppliers || []).find((s: any) => s.id === invoice.supplierId)?.name || invoice.supplierName || '—';
 
@@ -430,8 +439,15 @@ export const FinancialReportModule: React.FC = () => {
                   : emptyDetail(query ? 'لا إيرادات مطابقة للبحث في الفترة.' : 'لا إيرادات مفوترة في الفترة.'))}
                 {expanded.revenue && moreRow(hiddenCount(revenueRows.length, visible(revenueRows).length), 'حركة إيراد')}
 
-                {sectionRow('purchases', 'تكلفة المشتريات', `(${fmt(totalPurchases)})`,
-                  `${purchasesInPeriod.length} فاتورة شراء · ${percent(totalPurchases, totalRevenue)} من الإيرادات`, 'bg-orange-50')}
+                {sectionRow('purchases', 'تكلفة المشتريات (فواتير معتمدة)', `(${fmt(totalPurchases)})`,
+                  `${purchasesInPeriod.length} فاتورة شراء معتمدة · ${percent(totalPurchases, totalRevenue)} من الإيرادات`, 'bg-orange-50')}
+                {draftPurchasesInPeriod.length > 0 && (
+                  <tr className="bg-amber-50 font-bold text-amber-900">
+                    <td className="border-b border-slate-200 px-2 py-2 ps-7">فواتير شراء مسودة غير معتمدة — لا تدخل التكلفة حتى تُعتمد من قسم المشتريات</td>
+                    <td dir="ltr" className="border-b border-slate-200 px-2 py-2 text-right tabular-nums">{fmt(draftPurchasesTotal)}</td>
+                    <td className="border-b border-slate-200 px-2 py-2 text-xs">{draftPurchasesInPeriod.length} مسودة في الفترة</td>
+                  </tr>
+                )}
                 {expanded.purchases && (purchaseRows.length
                   ? visible(purchaseRows).map(row => detailRow(row.key, row.label, row.amount, row.note))
                   : emptyDetail(query ? 'لا مشتريات مطابقة للبحث في الفترة.' : 'لا فواتير شراء معتمدة في الفترة.'))}

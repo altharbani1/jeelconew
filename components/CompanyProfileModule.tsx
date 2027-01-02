@@ -178,7 +178,8 @@ export const CompanyProfileModule: React.FC = () => {
 
     const printBlocked = dirty || saving || uploadingImage;
     const assetState = (type: 'logo' | 'stamp') =>
-        isDisplayableAssetUrl(config[type]) && !brokenImages.has(config[type] as string) ? 'مرفوع'
+        !globalConfig ? 'جارٍ التحميل من السحابة…'
+            : isDisplayableAssetUrl(config[type]) && !brokenImages.has(config[type] as string) ? 'مرفوع'
             : (config[type] || config[`${type}Ref`]) ? 'مرفوع — تعذر تحميل المعاينة، أعد الرفع إن استمر'
             : 'غير مرفوع';
     const completeness: Array<{ label: string; done: boolean }> = [
