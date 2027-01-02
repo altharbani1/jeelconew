@@ -466,6 +466,18 @@ export const UserManagementModule: React.FC<{ onTechnicianClose?: (created: bool
                                             </div>
                                         ) : (
                                             <div className="grid gap-4">
+                                                <div className="flex flex-wrap items-center gap-2 rounded border border-brand-teal/40 bg-brand-teal/5 px-3 py-2">
+                                                    <span className="text-xs font-black text-brand-navy">قالب سريع:</span>
+                                                    <button type="button" className="min-h-9 rounded border border-brand-teal bg-white px-3 text-xs font-extrabold text-brand-teal"
+                                                        onClick={() => setSelectedPermissions(prev => [...new Set([
+                                                            ...prev.filter(id => !/^(create|edit|delete|approve|print|export)_(invoices|contracts)$/.test(id)),
+                                                            'view_dashboard', 'view_customers', 'view_invoices', 'view_contracts',
+                                                            'create_invoices', 'print_invoices', 'create_contracts', 'print_contracts',
+                                                        ] as Permission[])])}>
+                                                        إنشاء فواتير وعقود فقط — دون تعديل أو حذف
+                                                    </button>
+                                                    <span className="text-[11px] font-bold text-slate-500">التعديل والحذف عندها بطلب يوافق عليه المدير.</span>
+                                                </div>
                                                 {permissionGroup('صلاحيات العرض والوصول (Pages)', viewPermissions, 'view')}
                                                 {permissionGroup('صلاحيات إدارية (Actions)', actionPermissions, 'action')}
                                             </div>

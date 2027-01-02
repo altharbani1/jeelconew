@@ -935,7 +935,10 @@ export const cloudService = {
       if (phase3Collections[collection]) {
           const cfg = phase3Collections[collection];
           const data = await loadTablePaged(cfg.table);
-          return (data || []).map((row: any) => ({ record_id: row.legacy_id || row.id, data: cfg.mapFn(row), updated_at: row.updated_at || null }));
+          // Soft-deleted documents (manager-approved deletion) stay in
+          // the table for restore/audit but leave every list.
+          return (data || []).filter((row: any) => !row.deleted_at)
+            .map((row: any) => ({ record_id: row.legacy_id || row.id, data: cfg.mapFn(row), updated_at: row.updated_at || null }));
       }
 
       if (collection.startsWith('jilco_maintenance_')) {

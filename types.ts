@@ -967,6 +967,13 @@ export type Permission =
   | 'delete_records' // General delete permission
   | 'approve_payments' // For managers/accountants
   | 'edit_company_settings'
+  // Fine-grained document actions (invoices / contracts). A custom list
+  // can grant create without edit/delete; the rest goes through manager
+  // change requests. Enforced server-side (migration 20270102150000).
+  | 'create_invoices' | 'edit_invoices' | 'delete_invoices'
+  | 'approve_invoices' | 'print_invoices' | 'export_invoices'
+  | 'create_contracts' | 'edit_contracts' | 'delete_contracts'
+  | 'approve_contracts' | 'print_contracts' | 'export_contracts'
   | 'manage_maintenance_tickets'
   | 'manage_maintenance_schedule'
   | 'manage_maintenance_parts'
@@ -1001,16 +1008,21 @@ export const ROLE_PERMISSIONS: Record<UserRole, Permission[]> = {
     'view_reports', 'view_warranties', 'view_calculator', 'view_specs_manager',
     'view_documents', 'view_forms', 'view_company_profile', 'view_activity_log',
     'approve_payments', 'delete_records', 'edit_company_settings', 'view_inventory',
+    'create_invoices', 'edit_invoices', 'delete_invoices', 'approve_invoices', 'print_invoices', 'export_invoices',
+    'create_contracts', 'edit_contracts', 'delete_contracts', 'approve_contracts', 'print_contracts', 'export_contracts',
     'view_maintenance', 'view_maintenance_reports', 'manage_maintenance_tickets', 'manage_maintenance_schedule', 'manage_maintenance_parts', 'close_maintenance_tickets', 'view_subcontracts'
   ],
   sales: [
     'view_dashboard', 'view_customers', 'view_quotes', 'view_contracts',
+    'create_contracts', 'edit_contracts', 'delete_contracts', 'print_contracts',
     'view_calculator', 'view_forms', 'view_warranties', 'view_smart_elevator'
   ],
   accountant: [
     'view_dashboard', 'view_bank_accounts', 'view_approvals', 'approve_payments',
     'view_invoices', 'view_receipts', 'view_expenses',
     'view_purchases', 'view_claims', 'view_hr', 'view_contracts', 'view_documents', 'view_inventory', 'view_projects',
+    'create_invoices', 'edit_invoices', 'delete_invoices', 'print_invoices', 'export_invoices',
+    'create_contracts', 'edit_contracts', 'delete_contracts', 'print_contracts', 'export_contracts',
     'view_subcontracts', 'view_maintenance', 'view_maintenance_reports', 'manage_maintenance_parts'
   ],
   technician: [
@@ -1049,6 +1061,18 @@ export const ALL_PERMISSIONS: { id: Permission, label: string, type: 'view' | 'a
   { id: 'view_maintenance_reports', label: 'تقارير الصيانة والتكلفة', type: 'view' },
   { id: 'view_subcontracts', label: 'عقود مقاولي الباطن', type: 'view' },
 
+  { id: 'create_invoices', label: 'إنشاء فواتير', type: 'action' },
+  { id: 'edit_invoices', label: 'تعديل فواتير', type: 'action' },
+  { id: 'delete_invoices', label: 'حذف فواتير', type: 'action' },
+  { id: 'approve_invoices', label: 'اعتماد طلبات الفواتير', type: 'action' },
+  { id: 'print_invoices', label: 'طباعة فواتير', type: 'action' },
+  { id: 'export_invoices', label: 'تصدير فواتير', type: 'action' },
+  { id: 'create_contracts', label: 'إنشاء عقود', type: 'action' },
+  { id: 'edit_contracts', label: 'تعديل عقود', type: 'action' },
+  { id: 'delete_contracts', label: 'حذف عقود', type: 'action' },
+  { id: 'approve_contracts', label: 'اعتماد طلبات العقود', type: 'action' },
+  { id: 'print_contracts', label: 'طباعة عقود', type: 'action' },
+  { id: 'export_contracts', label: 'تصدير عقود', type: 'action' },
   { id: 'manage_users', label: 'إضافة/حذف مستخدمين', type: 'action' },
   { id: 'delete_records', label: 'حذف السجلات (فواتير/عقود)', type: 'action' },
   { id: 'approve_payments', label: 'اعتماد العمولات والصرف', type: 'action' },

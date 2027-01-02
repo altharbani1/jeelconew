@@ -29,6 +29,7 @@ import {
   voucherBtnClass, voucherBtnPrimaryClass, voucherFontStyle, voucherInputClass,
   voucherLabelClass, voucherSectionClass, voucherSectionTitleClass, voucherTdClass, voucherThClass,
 } from './VoucherPrint.tsx';
+import { ChangeRequestInbox } from './ChangeRequests.tsx';
 
 type Period = 'today' | 'month' | 'quarter' | 'year';
 const periodLabels: Record<Period, string> = {
@@ -494,6 +495,8 @@ export const ManagerDashboard: React.FC<{ setView?: (view: SystemView) => void }
             `تقدير: داخل ${money(data.expected.inflow)} · خارج ${money(data.expected.outflow)}`,
             'claims', data.expected.net < 0 ? 'text-rose-700' : 'text-brand-teal')}
         </section>
+
+        <ChangeRequestInbox onOpenDocument={type => go(type === 'invoice' ? 'invoices' : 'contracts')} />
 
         <div className="grid gap-3 xl:grid-cols-[1.55fr_1fr]">
           <section className={voucherSectionClass} aria-label="يحتاج قرارك">

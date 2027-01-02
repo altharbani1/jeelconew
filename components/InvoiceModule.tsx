@@ -32,6 +32,10 @@ import {
   validateTaxNoteAgainstInvoice,
 } from '../lib/taxNotes.mjs';
 import qrcode from 'qrcode-generator';
+import {
+  ChangeRequestModal, DocumentPermissionStrip, MyChangeRequests,
+  type ChangeAction,
+} from './ChangeRequests.tsx';
 
 // Business dates follow Asia/Riyadh regardless of the device timezone, so
 // 00:00-03:00 in Riyadh never dates a document with yesterday (UTC).
@@ -98,7 +102,12 @@ export const InvoiceModule: React.FC = () => {
   const [draftError, setDraftError] = useState(false);
   const [editorError, setEditorError] = useState<{ field: string; message: string } | null>(null);
   const editorPanel = useRef<HTMLDivElement>(null);
-  const { currentUser } = useAuth();
+  const { currentUser, hasPermission } = useAuth();
+  const canCreateInvoices = hasPermission('create_invoices');
+  const canEditInvoices = hasPermission('edit_invoices');
+  const canDeleteInvoices = hasPermission('delete_invoices');
+  const [changeRequest, setChangeRequest] = useState<
+    { legacyId: string; number?: string; action: ChangeAction } | null>(null);
   const {
     invoices, customers, quotes: savedQuotes, taxNotes, setInvoices,
     saveSalesRecord, deleteSalesRecord, voidInvoiceRecord, reserveInvoiceNumber,
@@ -654,7 +663,18 @@ export const InvoiceModule: React.FC = () => {
           </div>
         )}
       </header>
-      <div className="mx-auto grid max-w-[1400px] gap-3 p-3 pb-20 sm:pb-3 [&>*]:min-w-0">{children}</div>
+      <div className="mx-auto grid max-w-[1400px] gap-3 p-3 pb-20 sm:pb-3 [&>*]:min-w-0">
+        {children}
+        <div className="no-print"><MyChangeRequests /></div>
+      </div>
+      {changeRequest && (
+        <ChangeRequestModal documentType="invoice"
+          documentLegacyId={changeRequest.legacyId}
+          documentNumber={changeRequest.number}
+          initialAction={changeRequest.action}
+          issuedInvoice
+          onClose={() => setChangeRequest(null)} />
+      )}
       <nav aria-label="تنقل فواتير الضريبة" className="no-print fixed inset-x-0 bottom-0 z-30 flex bg-brand-navy sm:hidden">
         {([
           ['الفواتير', () => { setListTab('all'); setViewMode('list'); }, viewMode === 'list' && listTab === 'all'],
@@ -1021,11 +1041,11 @@ export const InvoiceModule: React.FC = () => {
           <div className="ms-auto flex flex-wrap gap-2">
             {hasDraft && <button onClick={() => setViewMode('editor')} className={voucherBtnClass}>استكمال المسودة</button>}
             {!migrationDone && <button onClick={() => { void migrate(); }} className={voucherBtnClass}>ترحيل البيانات القديمة</button>}
-            <button onClick={exportCsv} className={voucherBtnClass}><Download size={15} /> تصدير</button>
+            {hasPermission('export_invoices') && <button onClick={exportCsv} className={voucherBtnClass}><Download size={15} /> تصدير</button>}
             <button onClick={() => openNewNote('credit')} className={voucherBtnClass}><Plus size={15} /> إشعار جديد</button>
-            <button onClick={() => { void handleCreateNew(); }} disabled={creatingInvoice} className={voucherBtnPrimaryClass}>
+            {canCreateInvoices && <button onClick={() => { void handleCreateNew(); }} disabled={creatingInvoice} className={voucherBtnPrimaryClass}>
               <Plus size={16} /> {creatingInvoice ? 'جارٍ حجز الرقم…' : 'فاتورة ضريبية جديدة'}
-            </button>
+            </button>}
           </div>
         </div>
 
@@ -1445,7 +1465,17 @@ export const InvoiceModule: React.FC = () => {
           <b className="text-[15px] font-black text-brand-navy">تفاصيل فاتورة ضريبية</b>
           <VoucherBadge tone={status.tone}>{status.label}</VoucherBadge>
           <span dir="ltr" className="rounded border border-brand-navy px-2.5 py-1 font-black text-brand-navy">{invoice.number}</span>
+          <span className="rounded bg-slate-100 px-2 py-1 text-[11px] font-black text-slate-600">مقفل بعد الإصدار</span>
+          <DocumentPermissionStrip documentType="invoice" />
           <div className="ms-auto flex flex-wrap gap-2">
+            {!canEditInvoices && (
+              <button onClick={() => setChangeRequest({ legacyId: invoice.number, number: invoice.number, action: 'edit' })}
+                className={voucherBtnClass}>طلب تعديل</button>
+            )}
+            {!canDeleteInvoices && (
+              <button onClick={() => setChangeRequest({ legacyId: invoice.number, number: invoice.number, action: 'delete' })}
+                className={`${voucherBtnClass} border-red-300 text-red-700`}>طلب حذف</button>
+            )}
             {invoice.status !== 'cancelled' && (
               <>
                 <button onClick={() => openNewNote('credit', invoice)} className={voucherBtnClass}><Plus size={15} /> إشعار دائن</button>

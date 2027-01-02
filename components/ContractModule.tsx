@@ -20,6 +20,11 @@ import {
   paymentTermsPercentageTotal, validatePaymentTerms,
 } from '../lib/contracts.mjs';
 import { useApprovalGate } from '../lib/useApprovalGate.ts';
+import { useAuth } from '../contexts/AuthContext.tsx';
+import {
+  ChangeRequestModal, DocumentPermissionStrip, MyChangeRequests,
+  type ChangeAction,
+} from './ChangeRequests.tsx';
 
 const DEFAULT_OPTIONS: SpecsDatabase = {
   elevatorType: ['مصعد ركاب (Passenger)', 'مصعد بضائع (Freight)', 'مصعد طعام (Dumbwaiter)', 'مصعد بانوراما (Panoramic)', 'مصعد منزلي (Home Lift)'],
@@ -346,6 +351,13 @@ export const ContractModule: React.FC = () => {
   const { contracts, claims, saveProjectRecord, deleteProjectRecord } = useProject();
   const { customers, quotes: savedQuotes } = useSales();
   const { checkApproval, recordApproval } = useApprovalGate();
+  const { hasPermission } = useAuth();
+  const canCreateContract = hasPermission('create_contracts');
+  const canEditContracts = hasPermission('edit_contracts');
+  const canDeleteContracts = hasPermission('delete_contracts');
+  const canApproveContracts = hasPermission('approve_contracts');
+  const [changeRequest, setChangeRequest] = useState<
+    { legacyId: string; number?: string; action: ChangeAction; values: Record<string, any> } | null>(null);
 
   const config: CompanyConfig = { ...DEFAULT_CONFIG, ...(globalConfig || {}) };
   if (!config.commercialRegistration) config.commercialRegistration = DEFAULT_CONFIG.commercialRegistration;
@@ -372,7 +384,10 @@ export const ContractModule: React.FC = () => {
   const [specs, setSpecs] = useState<TechnicalSpecs>({ ...EMPTY_SPECS });
   const [savedSnapshot, setSavedSnapshot] = useState('');
   const dirty = savedSnapshot !== JSON.stringify({ contract, specs });
-  const editable = canEditContract(contract);
+  // Create-only users may draft a new contract but cannot edit a saved
+  // one directly; edit/delete then go through a manager change request.
+  const editable = canEditContract(contract)
+    && (recordId ? (canEditContracts || canApproveContracts) : canCreateContract);
   const openAmendment = (contract.amendments || []).find(a => a.status === 'draft');
 
   const records = useMemo(() => (contracts || [])
@@ -734,7 +749,18 @@ export const ContractModule: React.FC = () => {
             className={voucherInputClass + ' pr-8'} />
         </div>
       </header>
-      <main className="mx-auto max-w-[1320px] px-3 pb-24 pt-4 sm:px-5">{children}</main>
+      <main className="mx-auto max-w-[1320px] px-3 pb-24 pt-4 sm:px-5">
+        {children}
+        <div className="no-print mt-3"><MyChangeRequests /></div>
+      </main>
+      {changeRequest && (
+        <ChangeRequestModal documentType="contract"
+          documentLegacyId={changeRequest.legacyId}
+          documentNumber={changeRequest.number}
+          initialAction={changeRequest.action}
+          currentValues={changeRequest.values}
+          onClose={() => setChangeRequest(null)} />
+      )}
       <nav className="no-print fixed inset-x-0 bottom-0 z-20 grid grid-cols-4 bg-brand-navy text-white sm:hidden">
         {[
           ['كل العقود', () => { setStatusTab('all'); setViewMode('list'); }],
@@ -759,8 +785,8 @@ export const ContractModule: React.FC = () => {
           ))}
           <span className="flex-1" />
           {!migrated && <button onClick={migrateLegacy} className={voucherBtnClass}>ترحيل البيانات القديمة</button>}
-          <button onClick={exportCsv} className={voucherBtnClass}><Download size={14} /> تصدير</button>
-          <button onClick={createNew} className={voucherBtnPrimaryClass}><Plus size={14} /> عقد جديد</button>
+          {hasPermission('export_contracts') && <button onClick={exportCsv} className={voucherBtnClass}><Download size={14} /> تصدير</button>}
+          {canCreateContract && <button onClick={createNew} className={voucherBtnPrimaryClass}><Plus size={14} /> عقد جديد</button>}
         </div>
 
         <div className="mb-3 grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -839,8 +865,13 @@ export const ContractModule: React.FC = () => {
                         <button title="تفاصيل" aria-label={`تفاصيل العقد ${record.data.number}`} onClick={() => openRecord(record, 'details')} className={voucherIconBtnClass}><Eye size={14} /></button>
                         <button title={canEditContract(record.data) ? 'تعديل' : 'عرض / ملحق'} aria-label={`${canEditContract(record.data) ? 'تعديل' : 'عرض'} العقد ${record.data.number}`} onClick={() => openRecord(record, 'editor')} className={voucherIconBtnClass}><Pencil size={14} /></button>
                         <button title="طباعة" aria-label={`طباعة العقد ${record.data.number}`} onClick={() => { openRecord(record, 'details'); setTimeout(() => window.print(), 450); }} className={voucherIconBtnClass}><Printer size={14} /></button>
-                        {record.data.status === 'draft' && (
+                        {record.data.status === 'draft' && canDeleteContracts && (
                           <button title="حذف المسودة" aria-label={`حذف مسودة العقد ${record.data.number}`} onClick={() => deleteDraft(record)} className={voucherIconBtnClass + ' text-red-600'}><Trash2 size={14} /></button>
+                        )}
+                        {!canDeleteContracts && (
+                          <button title="طلب حذف بموافقة المدير" aria-label={`طلب حذف العقد ${record.data.number}`}
+                            onClick={() => setChangeRequest({ legacyId: record.id, number: record.data.number, action: 'delete', values: {} })}
+                            className={voucherIconBtnClass + ' text-red-600'}><Trash2 size={14} /></button>
                         )}
                       </div>
                     </td>
@@ -868,7 +899,24 @@ export const ContractModule: React.FC = () => {
         {contract.number || 'رقم العقد يُحجز عند الحفظ'}
       </span>
       {openAmendment && <span className="rounded bg-amber-100 px-2 py-1 text-[11px] font-black text-amber-800">ملحق مسودة {openAmendment.number}</span>}
+      <DocumentPermissionStrip documentType="contract" />
       <span className="flex-1" />
+      {recordId && !canEditContracts && (
+        <button onClick={() => setChangeRequest({
+          legacyId: recordId, number: contract.number, action: 'edit',
+          values: {
+            total_value: contract.totalValue, location: contract.location,
+            expected_delivery_date: contract.expectedDeliveryDate,
+            internal_notes: (contract as any).internalNotes || '',
+          },
+        })} className={voucherBtnClass}><Pencil size={14} /> طلب تعديل</button>
+      )}
+      {recordId && !canDeleteContracts && (
+        <button onClick={() => setChangeRequest({
+          legacyId: recordId, number: contract.number, action: 'delete', values: {},
+        })} className={voucherBtnClass + ' border-red-300 text-red-700'}>
+          <Trash2 size={14} /> طلب حذف</button>
+      )}
       <button title={!recordId || dirty ? 'احفظ العقد أولًا' : 'طباعة A4'}
         disabled={!recordId || dirty}
         onClick={() => { setViewMode('details'); setTimeout(() => window.print(), 450); }}
@@ -878,7 +926,7 @@ export const ContractModule: React.FC = () => {
           <Save size={14} /> {openAmendment ? 'حفظ الملحق' : 'حفظ كمسودة'}
         </button>
       )}
-      {contract.status === 'draft' && (
+      {contract.status === 'draft' && canApproveContracts && (
         <button disabled={saving} onClick={approveContract} className={voucherBtnNavyClass}>
           <CheckCircle2 size={14} /> اعتماد العقد
         </button>
@@ -891,7 +939,7 @@ export const ContractModule: React.FC = () => {
           </button>
         </>
       )}
-      {!editable && (contract.status === 'approved' || contract.status === 'active') && (
+      {!editable && canEditContracts && (contract.status === 'approved' || contract.status === 'active') && (
         <button disabled={saving} onClick={startAmendment} className={voucherBtnNavyClass}>
           <FileSignature size={14} /> ملحق تعديل
         </button>
