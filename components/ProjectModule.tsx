@@ -78,7 +78,7 @@ export function ProjectModule() {
   const allProjects = useMemo(() => unwrapAll(projectContext.projects) as Project[], [projectContext.projects]);
   const allPhases = useMemo(() => unwrapAll(projectContext.phases) as ProjectPhase[], [projectContext.phases]);
   const visibleProjects = useMemo(
-    () => visibleProjectsForUser(allProjects, allPhases, currentUser ? { id: currentUser.id, role } : null) as Project[],
+    () => visibleProjectsForUser(allProjects, allPhases, (currentUser ? { id: currentUser.id, role } : null) as never) as Project[],
     [allProjects, allPhases, currentUser, role],
   );
   const visibleIds = useMemo(() => new Set(visibleProjects.map(project => project.id)), [visibleProjects]);
@@ -538,7 +538,7 @@ export function ProjectModule() {
       <div className="rounded-md border border-slate-300 bg-white p-3">
         <ProgressBar value={execution.progress} late={execution.latePhaseCount > 0} />
         <dl className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-xs font-bold text-slate-600">
-          <div className="flex gap-1"><dt>العميل</dt><dd className="text-[#1b2b5b]">{project.clientName}</dd></div>
+          <div className="flex gap-1"><dt>العميل</dt><dd className="text-brand-navy">{project.clientName}</dd></div>
           {project.siteName && <div className="flex gap-1"><dt>الموقع</dt><dd>{project.siteName}</dd></div>}
           {project.managerName && <div className="flex gap-1"><dt>المدير</dt><dd>{project.managerName}</dd></div>}
           <div className="flex gap-1"><dt>البداية</dt><dd>{fmtDate(project.startDate)}</dd></div>
@@ -610,7 +610,7 @@ export function ProjectModule() {
                         {item.unitCost == null ? 'غير مسجلة' : fmtMoney(Number(item.quantity) * Number(item.unitCost))}
                       </td>
                     )}
-                    <td className={`${voucherTdClass} whitespace-normal`}>{item.note || '—'}</td>
+                    <td className={`${voucherTdClass} whitespace-normal`}>{item.notes || '—'}</td>
                   </tr>
                 ))}
                 {!materialIssues.length && (
@@ -628,7 +628,7 @@ export function ProjectModule() {
             <h2 className={voucherSectionTitleClass}>فريق المشروع</h2>
             <dl className="grid gap-2 text-[13px]">
               <div className="flex justify-between gap-3 border-b border-slate-100 pb-2">
-                <dt className="font-bold text-slate-500">مدير المشروع</dt><dd className="font-black text-[#1b2b5b]">{project.managerName || 'غير مسند'}</dd>
+                <dt className="font-bold text-slate-500">مدير المشروع</dt><dd className="font-black text-brand-navy">{project.managerName || 'غير مسند'}</dd>
               </div>
               <div>
                 <dt className="mb-1 font-bold text-slate-500">أعضاء الفريق</dt>
@@ -657,7 +657,7 @@ export function ProjectModule() {
                 return (
                   <article key={item.id} className="rounded border border-slate-200 p-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <h3 className="font-black text-[#1b2b5b]">{item.subcontractorName || subcontractor?.name || 'مقاول باطن'}</h3>
+                      <h3 className="font-black text-brand-navy">{item.subcontractorName || subcontractor?.name || 'مقاول باطن'}</h3>
                       <span dir="ltr" className="text-[11px] font-bold text-slate-500">{item.number}</span>
                     </div>
                     <p className="mt-1 text-xs font-bold text-slate-600">{item.scopeOfWork || 'نطاق غير محدد'}</p>
@@ -691,7 +691,7 @@ export function ProjectModule() {
             {(project.attachments || []).map(attachment => (
               <button key={attachment.id} type="button" onClick={() => void openProjectDocument(attachment)}
                 className="min-h-11 rounded border border-slate-200 bg-white px-3 py-2 text-right hover:bg-slate-50">
-                <span className="block truncate text-[13px] font-black text-[#1b2b5b]">{attachment.name}</span>
+                <span className="block truncate text-[13px] font-black text-brand-navy">{attachment.name}</span>
                 <span className="mt-0.5 block text-[11px] font-bold text-slate-500">
                   {fmtDate(attachment.date)}{project.handoverDocumentId === attachment.id ? ' · محضر التسليم' : ''}
                 </span>
@@ -700,7 +700,7 @@ export function ProjectModule() {
             {(project.files || []).map(file => (
               <a key={file.id} href={file.url} target="_blank" rel="noreferrer"
                 className="min-h-11 rounded border border-slate-200 bg-white px-3 py-2 hover:bg-slate-50">
-                <span className="block truncate text-[13px] font-black text-[#1b2b5b]">{file.name}</span>
+                <span className="block truncate text-[13px] font-black text-brand-navy">{file.name}</span>
                 <span className="mt-0.5 block text-[11px] font-bold text-slate-500">{fmtDate(file.date)}</span>
               </a>
             ))}
@@ -721,7 +721,7 @@ export function ProjectModule() {
                   {entry.at ? new Date(entry.at).toLocaleString('ar-SA', { dateStyle: 'medium', timeStyle: 'short' }) : 'غير محدد'}
                 </time>
                 <div>
-                  <p className="text-[13px] font-black text-[#1b2b5b]">{entry.title}</p>
+                  <p className="text-[13px] font-black text-brand-navy">{entry.title}</p>
                   {entry.detail && <p className="mt-0.5 text-xs font-bold text-slate-500">{entry.detail}</p>}
                 </div>
               </li>

@@ -127,6 +127,15 @@ export interface ReceiptData {
   customerId?: string;
   projectId?: string;
   bankAccountId?: string;
+  // A-14: one receipt allocated across several invoices; the
+  // unallocated remainder is a customer advance / credit balance.
+  allocations?: Array<{ invoiceNumber: string; amount: number }>;
+  creditOffsetAmount?: number;
+  // A-15: cheque lifecycle; liquidity only when collected.
+  chequeStatus?: 'received' | 'collected' | 'returned';
+  chequeDueDate?: string;
+  chequeClearedDate?: string;
+  createdBy?: string;
 }
 
 export interface InvoiceData {
@@ -239,7 +248,15 @@ export interface FinancialClaim {
   projectId?: string;
   description: string; // وصف الدفعة (مثال: الدفعة الثانية - توريد المواد)
   notes?: string;
+  // A-01 state machine: pending -> approved/rejected -> paid/cancelled.
   status: 'pending' | 'approved' | 'rejected' | 'paid' | 'cancelled';
+  invoiceId?: string;
+  invoiceNumber?: string;
+  paidAmount?: number;
+  receiptId?: string;
+  approvedAt?: string;
+  approvedBy?: string;
+  createdBy?: string;
 }
 
 // --- WARRANTY SYSTEM TYPES ---
@@ -297,6 +314,11 @@ export interface SupplierProduct {
   currentQuantity?: number; // Added for Inventory Management
   reorderLevel?: number;
   reorderQuantity?: number;
+  // A-16: weighted-average cost governs valuation; purchasePrice is
+  // the last purchase price / legacy fallback.
+  averageCost?: number;
+  serialNumbers?: string[];
+  stockSyncKeys?: string[];
 }
 
 export type InventoryTransactionType = 'in' | 'out';
@@ -313,6 +335,10 @@ export interface InventoryTransaction {
   referenceId?: string; // e.g., Invoice Number or Project ID
   referenceName?: string; // e.g., Supplier Name or Project Name
   notes?: string;
+  serialNumbers?: string[];
+  purchaseInvoiceId?: string;
+  adjustmentReason?: string;
+  approvedBy?: string;
 }
 
 export type PurchasePaymentType = 'credit' | 'cash' | 'transfer';
@@ -336,6 +362,14 @@ export interface PurchaseInvoice {
   attachments?: Attachment[];
   projectId?: string;
   projectName?: string;
+  // A-07 VAT treatment; legacy invoices default to 'exclusive'.
+  taxTreatment?: 'exclusive' | 'inclusive' | 'zero' | 'exempt' | 'reverse_charge';
+  recoverableTaxAmount?: number;
+  stockAppliedItems?: Array<{ productId: string; quantity: number }>;
+  supplierInvoiceNumber?: string;
+  createdBy?: string;
+  approvedAt?: string;
+  approvedBy?: string;
 }
 
 export interface SupplierPayment {
@@ -349,6 +383,9 @@ export interface SupplierPayment {
   bankAccountId?: string; // حساب البنك/الصندوق الذي خرجت منه الدفعة (دفتر السيولة)
   referenceNumber?: string;
   notes?: string;
+  chequeStatus?: 'issued' | 'cleared' | 'returned';
+  chequeDueDate?: string;
+  chequeClearedDate?: string;
 }
 
 // --- EXPENSE SYSTEM TYPES ---
@@ -373,6 +410,17 @@ export interface Expense {
   projectId?: string; // Link to Project
   projectName?: string; // Cache Project Name
   bankAccountId?: string;
+  // A-18: optional VAT split + accrued (unpaid) state.
+  baseAmount?: number;
+  taxAmount?: number;
+  recoverableTaxAmount?: number;
+  hasTaxInvoice?: boolean;
+  status?: 'paid' | 'accrued' | 'cancelled';
+  dueDate?: string;
+  chequeStatus?: 'issued' | 'cleared' | 'returned';
+  chequeDueDate?: string;
+  chequeClearedDate?: string;
+  createdBy?: string;
 }
 
 // --- SPECS DATABASE TYPES ---
@@ -553,6 +601,10 @@ export interface SubcontractPayment {
   paymentMethod?: 'cash' | 'transfer' | 'check';
   paymentDate?: string;
   referenceNumber?: string;
+  bankAccountId?: string; // A-03: liquidity ledger link
+  chequeStatus?: 'issued' | 'cleared' | 'returned';
+  chequeDueDate?: string;
+  chequeClearedDate?: string;
   progressPercentage?: number; // لربط الدفعة بنسبة الإنجاز
   notes?: string;
 }
@@ -641,6 +693,10 @@ export interface SubcontractVoucher {
   referenceNumber?: string;
   description: string;
   approvedBy?: string;
+  bankAccountId?: string; // A-03: liquidity ledger link
+  chequeStatus?: 'issued' | 'cleared' | 'returned';
+  chequeDueDate?: string;
+  chequeClearedDate?: string;
   paidAt?: string;
   createdAt?: string;
   updatedAt?: string;
@@ -741,7 +797,10 @@ export interface Commission {
   contractValue: number;
   commissionPercentage: number;
   commissionAmount: number;
-  status: 'pending' | 'approved' | 'paid'; // Updated status flow
+  status: 'pending' | 'approved' | 'paid' | 'rejected'; // Updated status flow
+  accrualTrigger?: 'contract' | 'collection' | 'delivery';
+  contractValueBeforeVat?: number;
+  createdBy?: string;
   date: string;
   approvalDate?: string;
   paymentDate?: string;
@@ -772,7 +831,10 @@ export interface PayrollRecord {
   otherDeductions: number; // manual deductions
   netSalary: number;
   paidAmount?: number;
-  status: 'pending' | 'approved' | 'partial' | 'paid';
+  status: 'pending' | 'approved' | 'partial' | 'paid' | 'rejected';
+  approvedAt?: string;
+  approvedBy?: string;
+  employerGosiAmount?: number;
   notes?: string;
 }
 

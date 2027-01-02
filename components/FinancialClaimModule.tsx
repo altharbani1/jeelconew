@@ -12,6 +12,9 @@ import {
   voucherSectionClass, voucherSectionTitleClass, voucherTdClass, voucherThClass,
 } from './VoucherPrint.tsx';
 import { ListPager, pageSlice } from './PagedList.tsx';
+import { claimCountsTowardContract, validateClaimTransition } from '../lib/governance.mjs';
+import { useAuth } from '../contexts/AuthContext.tsx';
+import { cloudService } from '../services/cloudService.ts';
 
 const INITIAL_CONFIG: CompanyConfig = {
   taxNumber: '', logo: null, stamp: null, headerTitle: 'جيلكو للمصاعد',
@@ -35,6 +38,7 @@ export const FinancialClaimModule: React.FC = () => {
   const { config: companyConfig } = useData();
   const { customers, receipts } = useSales();
   const { claims, contracts, projects: projectRecords, saveProjectRecord, deleteProjectRecord } = useProject();
+  const { currentUser } = useAuth();
   const projectOptions = (projectRecords || []).map((record: any) => {
     const project = record?.data && typeof record.data === 'object' ? { ...record.data, id: record.id || record.data.id } : record;
     return project?.id ? project : null;
@@ -130,17 +134,19 @@ export const FinancialClaimModule: React.FC = () => {
   const update = (patch: Partial<ClaimRecord>) =>
     setCurrentClaim(prev => ({ ...prev, ...patch }));
 
-  const handleCreateNew = () => {
+  const handleCreateNew = async () => {
     if (viewMode === 'editor' && isDirty
       && !window.confirm('توجد تغييرات غير محفوظة. إنشاء مطالبة جديدة سيتجاهلها. متابعة؟')) return;
     const year = Number(today().slice(0, 4));
+    const draftId = Date.now().toString();
+    const reserved = await cloudService.reserveDocumentNumber('claim', year, draftId).catch(() => null);
     const nextSequence = claimList.reduce((max: number, claim: any) => {
       const match = new RegExp(`^FC-${year}-(\\d+)$`).exec(String(claim?.number || ''));
       return match ? Math.max(max, Number(match[1]) || 0) : max;
     }, 0) + 1;
     setCurrentClaim({
-      id: Date.now().toString(),
-      number: `FC-${year}-${String(nextSequence).padStart(3, '0')}`,
+      id: draftId,
+      number: reserved || `FC-${year}-${String(nextSequence).padStart(3, '0')}`,
       date: today(), customerId: '', customerName: '', projectName: '',
       claimAmount: 0, description: '', notes: DEFAULT_NOTES, status: 'pending',
       contractId: undefined, contractNumber: undefined, projectId: undefined,
@@ -174,7 +180,7 @@ export const FinancialClaimModule: React.FC = () => {
   const linkedContract = contractOptions.find((c: any) => c.id === currentClaim.contractId);
   const contractRemaining = linkedContract ? (() => {
     const claimed = claimList
-      .filter((c: any) => c.id !== currentClaim.id && (c.status || 'pending') !== 'cancelled'
+      .filter((c: any) => c.id !== currentClaim.id && claimCountsTowardContract(c)
         && (c.contractId === linkedContract.id || c.contractNumber === linkedContract.number))
       .reduce((sum: number, c: any) => sum + (Number(c.claimAmount) || 0), 0);
     return Math.round(((Number(linkedContract.totalValue) || 0) - claimed) * 100) / 100;
@@ -199,6 +205,10 @@ export const FinancialClaimModule: React.FC = () => {
       && `المبلغ أكبر من المتبقي من قيمة العقد (${formatInvoiceMoney(Math.max(0, contractRemaining))} ر.س).`,
     currentClaim.status === 'paid' && !linkedReceipt
       && 'المطالبة المدفوعة يجب أن ترتبط بسند قبض فعلي.',
+    (() => {
+      const saved = savedSnapshot ? JSON.parse(savedSnapshot) : null;
+      return saved && validateClaimTransition(saved.status || 'pending', currentClaim.status);
+    })(),
   ].filter(Boolean) as string[];
 
   const handleSave = async () => {
@@ -213,6 +223,7 @@ export const FinancialClaimModule: React.FC = () => {
       customerName: currentClaim.customerName.trim(),
       projectName: currentClaim.projectName.trim(),
       claimAmount: Math.round(Number(currentClaim.claimAmount) * 100) / 100,
+      createdBy: (currentClaim as any).createdBy || currentUser?.id || '',
     };
     savingRef.current = true;
     setSaving(true);
@@ -289,8 +300,8 @@ export const FinancialClaimModule: React.FC = () => {
 
   const shellHeader = (title: string, actions: React.ReactNode) => (
     <header className="no-print sticky top-0 z-20 flex flex-wrap items-center gap-2 border-b border-slate-300 bg-white px-3 py-2">
-      <h1 className="m-0 flex items-center gap-1.5 text-[15px] font-black text-[#1b2b5b]">
-        <FileWarning size={17} className="text-[#087474]" />{title}
+      <h1 className="m-0 flex items-center gap-1.5 text-[15px] font-black text-brand-navy">
+        <FileWarning size={17} className="text-brand-teal" />{title}
       </h1>
       <div className="ms-auto flex flex-wrap items-center gap-1.5">{actions}</div>
     </header>
@@ -298,7 +309,7 @@ export const FinancialClaimModule: React.FC = () => {
 
   if (viewMode === 'list') {
     return (
-      <div dir="rtl" style={voucherFontStyle} className="min-h-0 flex-1 overflow-auto bg-[#eef1f3] text-[13px] text-[#14202e]">
+      <div dir="rtl" style={voucherFontStyle} className="min-h-0 flex-1 overflow-auto bg-brand-surface text-[13px] text-brand-ink">
         {shellHeader('المطالبات المالية', (
           <button type="button" onClick={handleCreateNew} className={voucherBtnPrimaryClass}>
             <Plus size={15} />مطالبة جديدة
@@ -353,7 +364,7 @@ export const FinancialClaimModule: React.FC = () => {
                     const status = claim.status || 'pending';
                     return (
                       <tr key={claim.id} className="hover:bg-slate-50">
-                        <td dir="ltr" className={`${voucherTdClass} text-right font-black text-[#1b2b5b]`}>{claim.number || '—'}</td>
+                        <td dir="ltr" className={`${voucherTdClass} text-right font-black text-brand-navy`}>{claim.number || '—'}</td>
                         <td className={`${voucherTdClass} max-w-[180px] truncate font-bold`}>{claim.customerName || '—'}</td>
                         <td className={`${voucherTdClass} max-w-[200px] truncate`}>
                           {claim.projectName || '—'}
@@ -379,7 +390,7 @@ export const FinancialClaimModule: React.FC = () => {
                   )}
                 </tbody>
                 {filteredClaims.length > 0 && (
-                  <tfoot><tr className="bg-slate-100 font-black text-[#1b2b5b]">
+                  <tfoot><tr className="bg-slate-100 font-black text-brand-navy">
                     <td colSpan={4} className="border-t border-slate-300 px-2 py-2">إجمالي المعروض ({filteredClaims.length})</td>
                     <td dir="ltr" className="border-t border-slate-300 px-2 py-2 text-right tabular-nums">
                       {formatInvoiceMoney(filteredClaims.reduce((sum: number, c: any) => sum + (Number(c.claimAmount) || 0), 0))}
@@ -398,7 +409,7 @@ export const FinancialClaimModule: React.FC = () => {
 
   const bankAccounts = config.bankAccounts || [];
   return (
-    <div dir="rtl" style={voucherFontStyle} className="min-h-0 flex-1 overflow-auto bg-[#eef1f3] text-[13px] text-[#14202e] print:overflow-visible print:bg-white">
+    <div dir="rtl" style={voucherFontStyle} className="min-h-0 flex-1 overflow-auto bg-brand-surface text-[13px] text-brand-ink print:overflow-visible print:bg-white">
       {shellHeader('محرر المطالبة المالية', (
         <>
           <VoucherBadge tone={statusTone(currentClaim.status)}>{statusLabels[currentClaim.status] || currentClaim.status}</VoucherBadge>
@@ -546,33 +557,33 @@ export const FinancialClaimModule: React.FC = () => {
           </div>
 
           {/* Printed claim: same JEELCO Finance language as VoucherPrint. */}
-          <div id="printable-area" lang="ar" dir="rtl" style={voucherFontStyle} className="jf-print-doc jf-voucher relative mx-auto w-full max-w-[860px] rounded-md border border-slate-400 bg-white p-3.5 text-[#14202e] print:max-w-none print:border-0 print:p-0">
+          <div id="printable-area" lang="ar" dir="rtl" style={voucherFontStyle} className="jf-print-doc jf-voucher relative mx-auto w-full max-w-[860px] rounded-md border border-slate-400 bg-white p-3.5 text-brand-ink print:max-w-none print:border-0 print:p-0">
             {isDirty && (
               <div className="jf-draft-banner mb-3 border border-amber-200 bg-amber-50 p-2 text-center text-sm font-bold text-amber-900">
                 مسودة غير محفوظة — لا تُعتمد للمطالبة
               </div>
             )}
-            <header className="flex flex-wrap items-center justify-between gap-3 rounded border-b-[3px] border-[#087474] bg-[#1b2b5b] px-3.5 py-2.5 text-white">
+            <header className="flex flex-wrap items-center justify-between gap-3 rounded border-b-[3px] border-brand-teal bg-brand-navy px-3.5 py-2.5 text-white">
               <div className="flex min-w-0 items-center gap-3">
                 {config.logo && <img src={config.logo} alt="جيلكو للمصاعد" className="h-11 max-w-[40mm] rounded bg-white object-contain p-1" />}
                 <div className="min-w-0">
                   <b className="block break-words text-[17px] font-black">{config.headerTitle || 'جيلكو للمصاعد'}</b>
-                  <div className="text-[11px] font-bold text-[#b9c6e4]">JEELCO Elevators — جيلكو المالية | JEELCO Finance</div>
+                  <div className="text-[11px] font-bold text-brand-navy-soft">JEELCO Elevators — جيلكو المالية | JEELCO Finance</div>
                 </div>
               </div>
               {(config.commercialRegistration || config.taxNumber) && (
-                <div className="text-left text-[11px] font-bold text-[#b9c6e4]">
+                <div className="text-left text-[11px] font-bold text-brand-navy-soft">
                   {config.commercialRegistration && <div>سجل تجاري<br /><b dir="ltr" className="text-[13px] text-white">{config.commercialRegistration}</b></div>}
                   {config.taxNumber && <div>الرقم الضريبي<br /><b dir="ltr" className="text-[13px] text-white">{config.taxNumber}</b></div>}
                 </div>
               )}
             </header>
 
-            <div className="mt-4 text-center"><h2 className="m-0 text-[22px] font-black text-[#1b2b5b]">مطالبة مالية</h2></div>
+            <div className="mt-4 text-center"><h2 className="m-0 text-[22px] font-black text-brand-navy">مطالبة مالية</h2></div>
             <div className="mb-3.5 flex flex-wrap justify-center gap-x-6 gap-y-1 font-extrabold text-slate-600">
-              <span>رقم المطالبة: <b dir="ltr" className="text-[#1b2b5b]">{currentClaim.number || '—'}</b></span>
-              <span>التاريخ: <b dir="ltr" className="text-[#1b2b5b]">{currentClaim.date || '—'}</b></span>
-              <span>الحالة: <b className="text-[#1b2b5b]">{statusLabels[currentClaim.status] || currentClaim.status}</b></span>
+              <span>رقم المطالبة: <b dir="ltr" className="text-brand-navy">{currentClaim.number || '—'}</b></span>
+              <span>التاريخ: <b dir="ltr" className="text-brand-navy">{currentClaim.date || '—'}</b></span>
+              <span>الحالة: <b className="text-brand-navy">{statusLabels[currentClaim.status] || currentClaim.status}</b></span>
             </div>
 
             <dl className="m-0 overflow-hidden rounded border border-slate-300">
@@ -599,15 +610,15 @@ export const FinancialClaimModule: React.FC = () => {
               <p className="m-0 whitespace-pre-line break-words px-3 py-3 font-bold leading-6">
                 {currentClaim.description || '—'}
               </p>
-              <div className="jf-keep flex flex-wrap items-center justify-between gap-2 border-t border-slate-300 bg-[#eef6f6] px-3 py-2">
-                <span className="font-black text-[#1b2b5b]">المبلغ المستحق (ر.س)</span>
-                <span dir="ltr" className="whitespace-nowrap text-xl font-black tabular-nums text-[#065f5b]">
+              <div className="jf-keep flex flex-wrap items-center justify-between gap-2 border-t border-slate-300 bg-brand-teal-soft px-3 py-2">
+                <span className="font-black text-brand-navy">المبلغ المستحق (ر.س)</span>
+                <span dir="ltr" className="whitespace-nowrap text-xl font-black tabular-nums text-brand-teal-dark">
                   {formatInvoiceMoney(currentClaim.claimAmount)}
                 </span>
               </div>
               <p className="m-0 border-t border-slate-200 px-3 py-2 text-center font-bold">
                 <span className="text-slate-500">المبلغ كتابة: </span>
-                <span className="text-[#1b2b5b]">{currentClaim.claimAmount > 0 ? amountInArabicWords(currentClaim.claimAmount) : '—'}</span>
+                <span className="text-brand-navy">{currentClaim.claimAmount > 0 ? amountInArabicWords(currentClaim.claimAmount) : '—'}</span>
               </p>
             </div>
 
@@ -617,11 +628,11 @@ export const FinancialClaimModule: React.FC = () => {
 
             {bankAccounts.length > 0 && (
               <section className="jf-keep mt-4">
-                <h3 className="m-0 mb-2 border-b-2 border-[#087474] pb-1.5 text-sm font-black text-[#1b2b5b]">بيانات التحويل البنكي</h3>
+                <h3 className="m-0 mb-2 border-b-2 border-brand-teal pb-1.5 text-sm font-black text-brand-navy">بيانات التحويل البنكي</h3>
                 <div className="grid gap-2 sm:grid-cols-2">
                   {bankAccounts.map((bank, index) => (
                     <div key={bank.id || index} className="rounded border border-slate-300 px-3 py-2">
-                      <b className="block break-words text-[#1b2b5b]">{bank.bankName}</b>
+                      <b className="block break-words text-brand-navy">{bank.bankName}</b>
                       {bank.accountNumber && <div dir="ltr" className="break-all text-left font-bold tabular-nums">Account: {bank.accountNumber}</div>}
                       {bank.iban && <div dir="ltr" className="break-all text-left font-bold tabular-nums">IBAN: {bank.iban}</div>}
                     </div>
