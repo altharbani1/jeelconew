@@ -89,7 +89,9 @@ export const UserManagementModule: React.FC<{ onTechnicianClose?: (created: bool
         if (onTechnicianClose) return;
         let disposedDir = false;
         setDirectoryState('loading');
-        supabase.rpc('user_login_directory').then(({ data, error }) => {
+        // supabase.rpc returns a PromiseLike (no .catch); wrap it so a
+        // rejected read settles the card into its error state.
+        Promise.resolve(supabase.rpc('user_login_directory')).then(({ data, error }) => {
             if (disposedDir) return;
             if (error || !Array.isArray(data)) { setDirectoryState('error'); return; }
             setLoginDirectory(Object.fromEntries(data.map((r: any) => [r.user_id,
