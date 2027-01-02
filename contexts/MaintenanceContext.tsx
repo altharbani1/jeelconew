@@ -4,6 +4,8 @@ import { MaintenanceContract, MaintenanceTicket, MaintenanceTicketEvent, Mainten
 import { maintenanceVisitDates, canReplaceMaintenanceVisit } from '../lib/maintenanceSchedule';
 import { cloudService } from '../services/cloudService';
 import { useCloudSync } from '../lib/useCloudSync';
+import { gateModules } from '../lib/permissionGate';
+import { cacheScope } from '../lib/cachePolicy.mjs';
 import type { MaintenanceAsset } from '../types';
 
 type RegisterAssets = () => Promise<string | undefined>;
@@ -54,7 +56,7 @@ const assertNoTechnicianConflict = (candidate: MaintenanceVisit, visits: Mainten
     if (conflict) throw new Error(`الفني مرتبط بموعد متعارض في ${conflict.scheduledDate} من ${conflict.startTime} إلى ${conflict.endTime}`);
 };
 
-export const MaintenanceProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
+export const MaintenanceProvider: React.FC<{ children: ReactNode; enabled?: boolean }> = ({ children, enabled }) => {
     const [assets, setAssets] = useState<MaintenanceAsset[]>([]);
     const [contracts, setContracts] = useState<MaintenanceContract[]>([]);
     const [tickets, setTickets] = useState<MaintenanceTicket[]>([]);
@@ -80,15 +82,16 @@ export const MaintenanceProvider: React.FC<{ children: ReactNode }> = ({ childre
         });
     };
     const { user: cloudUser } = useSupabaseAuth();
-    const modules = [
-        { collection: 'jilco_maintenance_assets', stateSetter: setAssets },
-        { collection: 'jilco_maintenance_contracts', stateSetter: setContracts as React.Dispatch<React.SetStateAction<any[]>> },
-        { collection: 'jilco_maintenance_tickets', stateSetter: setTickets as React.Dispatch<React.SetStateAction<any[]>> },
-        { collection: 'jilco_maintenance_ticket_events', stateSetter: setTicketEvents as React.Dispatch<React.SetStateAction<any[]>> },
-        { collection: 'jilco_maintenance_part_usages', stateSetter: setPartUsages as React.Dispatch<React.SetStateAction<any[]>> },
-        { collection: 'jilco_maintenance_visits', stateSetter: setNormalizedVisits }
-    ];
-    const { syncStatus, saveRecord, deleteRecord, loadAll, refreshMaintenance } = useCloudSync(modules, cloudUser?.id);
+    const maintPermissions = ['view_maintenance', 'view_maintenance_reports', 'view_reports', 'view_manager_dashboard'];
+    const modules = gateModules(cloudUser, [
+        { collection: 'jilco_maintenance_assets', stateSetter: setAssets as React.Dispatch<React.SetStateAction<any[]>>, permissions: maintPermissions },
+        { collection: 'jilco_maintenance_contracts', stateSetter: setContracts as React.Dispatch<React.SetStateAction<any[]>>, permissions: maintPermissions },
+        { collection: 'jilco_maintenance_tickets', stateSetter: setTickets as React.Dispatch<React.SetStateAction<any[]>>, permissions: maintPermissions },
+        { collection: 'jilco_maintenance_ticket_events', stateSetter: setTicketEvents as React.Dispatch<React.SetStateAction<any[]>>, permissions: maintPermissions },
+        { collection: 'jilco_maintenance_part_usages', stateSetter: setPartUsages as React.Dispatch<React.SetStateAction<any[]>>, permissions: maintPermissions },
+        { collection: 'jilco_maintenance_visits', stateSetter: setNormalizedVisits, permissions: maintPermissions }
+    ]);
+    const { syncStatus, saveRecord, deleteRecord, loadAll, refreshMaintenance } = useCloudSync(modules, cacheScope(cloudUser?.company_id, cloudUser?.id), { enabled });
     const workRequests = useRef(new Map<string, { fingerprint: string; id: string }>());
 
     const saveLinkedWork = async (kind: 'ticket' | 'visit', record: MaintenanceTicket | MaintenanceVisit, expectedLink?: string) => {
@@ -102,7 +105,7 @@ export const MaintenanceProvider: React.FC<{ children: ReactNode }> = ({ childre
         workRequests.current.delete(key);
         const link = kind === 'ticket' ? (record as MaintenanceTicket).visitId : (record as MaintenanceVisit).ticketId;
         try {
-            await refreshMaintenance([record.id, expectedLink, link, 'TKE-LINK-' + request.id].filter(Boolean));
+            await refreshMaintenance([record.id, expectedLink, link, 'TKE-LINK-' + request.id].filter((v): v is string => Boolean(v)));
         } catch {
             // The transaction committed. A failed refresh must not trigger a duplicate write.
             await loadAll();
