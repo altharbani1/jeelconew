@@ -20,7 +20,7 @@ interface DataContextType {
 
 const DataContext = createContext<DataContextType | undefined>(undefined);
 
-export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
+export const DataProvider: React.FC<{ children: ReactNode; specsEnabled?: boolean }> = ({ children, specsEnabled }) => {
     const [config, setConfig] = useState<any>(null);
     const configSaveQueue = useRef<Promise<boolean>>(Promise.resolve(true));
     const [syncStatus, setSyncStatus] = useState<'idle' | 'syncing' | 'synced' | 'error'>('idle');
@@ -82,19 +82,21 @@ export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         setSpecsDb({});
         specsSnapshot.current = undefined;
         setSpecsError('');
-        if (!identity) return;
+        // Specs load only when a section that reads them opens (C-02);
+        // company config above stays eager because print headers need it.
+        if (!identity || !specsEnabled) return;
         try {
             const cached = JSON.parse(localStorage.getItem('jilco_specs_db::' + identity) || '{}');
             setSpecsDb(normalizeSpecsDatabase(cached));
         } catch { /* Cloud data remains authoritative. */ }
         void loadSpecsDb();
-    }, [identity]);
+    }, [identity, specsEnabled]);
 
     // Generic Save — used by modules without a dedicated context (e.g., SpecsManager, SmartElevator)
     const saveRecord = async (collection: string, id: string, recordData: any): Promise<boolean> => {
         setSyncStatus('syncing');
         try {
-            const success = await cloudService.saveRecord(collection, id, recordData);
+            const success = await cloudService.saveRecordWithCurrentVersion(collection, id, recordData);
 
             if (!success) { setSyncStatus('error'); return false; }
             // Keep local cache fresh
@@ -197,7 +199,7 @@ export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
                     if (Array.isArray(parsedArray)) {
                         for (const item of parsedArray) {
                             const itemId = item.id || item.number || (Date.now().toString() + Math.random().toString(36).substring(7));
-                            const saved = await cloudService.saveRecord(collection, itemId, item);
+                            const saved = await cloudService.saveRecordWithCurrentVersion(collection, itemId, item);
                             if (saved) totalMigrated++;
                             else failedRecords++;
                         }

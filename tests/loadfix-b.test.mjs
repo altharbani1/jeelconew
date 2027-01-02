@@ -54,6 +54,8 @@ test('conflict error carries an Arabic user message; safeLabel never throws', ()
 
 // --- useCloudSync behaviour with a mocked cloud ---------------------------
 const guards = await import('../lib/syncGuards.mjs');
+const localDataCleanup = await import('../lib/localDataCleanup.mjs');
+const cachePolicy = await import('../lib/cachePolicy.mjs');
 function loadHook(cloud) {
   const source = read('../lib/useCloudSync.ts');
   const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText;
@@ -64,8 +66,9 @@ function loadHook(cloud) {
   vm.runInNewContext(compiled, {
     exports: module.exports,
     require: (name) => name === 'react'
-      ? { useState: (init) => [init, () => {}], useRef: (current) => ({ current }), useEffect: (effect) => effects.push(effect) }
-      : name.includes('syncGuards') ? guards : { cloudService: cloud },
+      ? { useState: (init) => [init, () => {}], useRef: (current) => ({ current }), useCallback: (fn) => fn, useEffect: (effect) => effects.push(effect) }
+      : name.includes('syncGuards') ? guards : name.includes('cachePolicy') ? cachePolicy
+      : name.includes('localDataCleanup') ? localDataCleanup : { cloudService: cloud },
     localStorage: {
       getItem: (key) => cache.get(key) ?? null,
       setItem: (key, value) => cache.set(key, value),

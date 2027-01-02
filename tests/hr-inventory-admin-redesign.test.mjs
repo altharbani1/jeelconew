@@ -16,9 +16,9 @@ test('HR, inventory and admin modules share the JEELCO Tajawal voucher design', 
   for (const source of sources) {
     assert.match(source, /voucherFontStyle/);
     assert.match(source, /voucherBtnPrimaryClass/);
-    assert.match(source, /#1b2b5b/);
-    assert.match(source, /#087474/);
-    assert.match(source, /bg-\[#eef1f3\]/);
+    assert.match(source, /brand-navy|#1b2b5b/);
+    assert.match(source, /brand-teal|#087474/);
+    assert.match(source, /bg-brand-surface/);
     assert.doesNotMatch(source, /jilco-|gold-|font-mono|rounded-xl|rounded-2xl|opacity-0|group-hover/);
   }
 });

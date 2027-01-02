@@ -1,6 +1,8 @@
 import { useSupabaseAuth } from './SupabaseAuthContext';
 import React, { createContext, useContext, useState, ReactNode } from 'react';
 import { useCloudSync } from '../lib/useCloudSync';
+import { gateModules } from '../lib/permissionGate';
+import { cacheScope } from '../lib/cachePolicy.mjs';
 import { cloudService } from '../services/cloudService';
 import { PayrollRecord, EmployeePayment, EmployeeLoan, AttendanceRecord, LeaveRequest, HRPayrollRules } from '../types';
 
@@ -25,6 +27,8 @@ interface HRContextType {
     deleteHRRecord: (collection: string, id: string) => Promise<boolean>;
     resolveHRLeave: (leaveId: string, status: 'approved' | 'rejected') => Promise<{ success: boolean; error?: string }>;
     recordHRPayrollPayment: typeof cloudService.recordHRPayrollPayment;
+    savePendingHRPayroll: typeof cloudService.savePendingHRPayroll;
+    decideHRPayroll: typeof cloudService.decideHRPayroll;
     getHRPayrollRules: (month: string) => Promise<HRPayrollRules>;
     approveHRPayrollBatch: (
         payrolls: PayrollRecord[],
@@ -37,7 +41,7 @@ interface HRContextType {
 
 const HRContext = createContext<HRContextType | undefined>(undefined);
 
-export const HRProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
+export const HRProvider: React.FC<{ children: ReactNode; enabled?: boolean }> = ({ children, enabled }) => {
     const [hrEmployees, setHrEmployees] = useState<any[]>([]);
     const [hrCommissions, setHrCommissions] = useState<any[]>([]);
     const [hrPayrolls, setHrPayrolls] = useState<PayrollRecord[]>([]);
@@ -47,17 +51,18 @@ export const HRProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
     const [hrLeaves, setHrLeaves] = useState<LeaveRequest[]>([]);
 
     const { user: cloudUser } = useSupabaseAuth();
-    const modules = [
-        { collection: 'jilco_hr_employees', stateSetter: setHrEmployees },
-        { collection: 'jilco_hr_commissions', stateSetter: setHrCommissions },
-        { collection: 'jilco_hr_payrolls', stateSetter: setHrPayrolls },
-        { collection: 'jilco_hr_payments', stateSetter: setHrEmployeePayments },
-        { collection: 'jilco_hr_loans', stateSetter: setHrLoans },
-        { collection: 'jilco_hr_attendance', stateSetter: setHrAttendance },
-        { collection: 'jilco_hr_leaves', stateSetter: setHrLeaves }
-    ];
+    const hrPermissions = ['view_hr', 'view_approvals', 'view_reports', 'view_manager_dashboard'];
+    const modules = gateModules(cloudUser, [
+        { collection: 'jilco_hr_employees', stateSetter: setHrEmployees, permissions: hrPermissions },
+        { collection: 'jilco_hr_commissions', stateSetter: setHrCommissions, permissions: hrPermissions },
+        { collection: 'jilco_hr_payrolls', stateSetter: setHrPayrolls, permissions: hrPermissions },
+        { collection: 'jilco_hr_payments', stateSetter: setHrEmployeePayments, permissions: hrPermissions },
+        { collection: 'jilco_hr_loans', stateSetter: setHrLoans, permissions: hrPermissions },
+        { collection: 'jilco_hr_attendance', stateSetter: setHrAttendance, permissions: hrPermissions },
+        { collection: 'jilco_hr_leaves', stateSetter: setHrLeaves, permissions: hrPermissions }
+    ]);
 
-    const { syncStatus, saveRecord, deleteRecord, loadAll } = useCloudSync(modules, cloudUser?.id);
+    const { syncStatus, saveRecord, deleteRecord, loadAll } = useCloudSync(modules, cacheScope(cloudUser?.company_id, cloudUser?.id), { enabled });
 
     const resolveHRLeave: HRContextType['resolveHRLeave'] = async (leaveId, status) => {
         const result = await cloudService.resolveHRLeave(leaveId, status);
@@ -77,6 +82,18 @@ export const HRProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
         return result;
     };
 
+    const savePendingHRPayroll: HRContextType['savePendingHRPayroll'] = async (...args) => {
+        const result = await cloudService.savePendingHRPayroll(...args);
+        if (result.success) await loadAll();
+        return result;
+    };
+
+    const decideHRPayroll: HRContextType['decideHRPayroll'] = async (...args) => {
+        const result = await cloudService.decideHRPayroll(...args);
+        if (result.success) await loadAll();
+        return result;
+    };
+
     return (
         <HRContext.Provider value={{
             hrEmployees, hrCommissions, hrPayrolls, hrEmployeePayments, hrLoans, hrAttendance, hrLeaves,
@@ -84,7 +101,7 @@ export const HRProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
             saveHRRecord: saveRecord,
             deleteHRRecord: deleteRecord,
             resolveHRLeave,
-            recordHRPayrollPayment,
+            recordHRPayrollPayment, savePendingHRPayroll, decideHRPayroll,
             getHRPayrollRules: cloudService.getHRPayrollRules,
             approveHRPayrollBatch,
             syncStatus
