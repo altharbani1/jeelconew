@@ -29,6 +29,16 @@ export function validateSerialNumbers(serials?: string[], existing?: string[]): 
 export const COMMISSION_TRIGGERS: string[];
 export function commissionBasis(contract?: any): number;
 export function commissionEligible(commission?: any, context?: any): boolean;
+export function commissionRecordBasis(commission?: any): number;
+export const HR_DEFAULT_RULES: Record<string, number>;
+export function gosiAmounts(employee?: any, rules?: any, factor?: number, apply?: boolean): { wage: number; employee: number; employer: number };
+export function overtimeDerivedRate(employee?: any, rules?: any, restDay?: boolean): number;
+export function normalizeSaudiPhone(value?: any): string;
+export function isValidSaudiPhone(value?: any): boolean;
+export function normalizeIban(value?: any): string;
+export function isValidSaudiIban(value?: any): boolean;
+export function employeeAlerts(employee?: any, today?: string): Array<{ level: string; label: string; date?: string; days?: number; text: string }>;
+export function accruedLeaveEntitlement(employee?: any, today?: string): number;
 export const DERIVED_EXPENSE_CATEGORIES: string[];
 export function isDerivedExpenseCategory(categoryId: string): boolean;
 export function canLoadCollection(user: any, permission: string | string[], rolePermissions?: any): boolean;

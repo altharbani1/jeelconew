@@ -19,7 +19,13 @@ import { useHR } from '../contexts/HRContext.tsx';
 import { useProject } from '../contexts/ProjectContext.tsx';
 import { useAuth } from '../contexts/AuthContext.tsx';
 import { useManager } from '../contexts/ManagerContext.tsx';
-import { commissionBasis, commissionEligible } from '../lib/governance.mjs';
+import {
+    commissionBasis, commissionEligible, commissionRecordBasis, gosiAmounts,
+    overtimeDerivedRate, employeeAlerts, accruedLeaveEntitlement,
+    normalizeSaudiPhone, isValidSaudiPhone, normalizeIban, isValidSaudiIban,
+    HR_DEFAULT_RULES,
+} from '../lib/governance.mjs';
+import { supabase } from '../lib/supabase';
 import { useApprovalGate } from '../lib/useApprovalGate.ts';
 
 const ROLES: Record<EmployeeRole, string> = {
@@ -95,22 +101,33 @@ const hrPrintAnchor = (
 );
 
 export const HRModule: React.FC = () => {
-    const { hasPermission, currentUser } = useAuth();
+    const { hasPermission, currentUser, users } = useAuth();
     const { config } = useData();
+    // Accountant sees and enters HR data; approval/payment stay manager-only.
     const canManageHR = currentUser?.role === 'admin' || currentUser?.role === 'manager';
-    const { contracts } = useProject();
+    const canEnterHR = canManageHR || currentUser?.role === 'accountant';
+    const { contracts, claims } = useProject();
     const { checkApproval, recordApproval } = useApprovalGate();
     const { bankAccounts: ledgerAccounts } = useManager();
     const {
-        hrEmployees: employees,
-        hrCommissions: commissions,
-        hrPayrolls: payrolls,
+        hrEmployees: rawEmployees,
+        hrCommissions: rawCommissions,
+        hrPayrolls: rawPayrolls,
         hrEmployeePayments: employeePayments,
-        hrLoans: loans,
-        hrAttendance: attendance,
-        hrLeaves: leaves,
-        saveHRRecord, deleteHRRecord, approveHRPayrollBatch, recordHRPayrollPayment, resolveHRLeave, getHRPayrollRules, savePendingHRPayroll, decideHRPayroll
+        hrLoans: rawLoans,
+        hrAttendance: rawAttendance,
+        hrLeaves: rawLeaves,
+        setHrCommissions, setHrAttendance,
+        saveHRRecord, approveHRPayrollBatch, recordHRPayrollPayment, resolveHRLeave, getHRPayrollRules, savePendingHRPayroll, decideHRPayroll
     } = useHR();
+    // Soft-deleted HR records stay in the database with an audit trail.
+    const notDeleted = (row: any) => !row?.deletedAt;
+    const employees = rawEmployees.filter(notDeleted);
+    const commissions = rawCommissions.filter(notDeleted);
+    const payrolls = rawPayrolls.filter(notDeleted);
+    const loans = rawLoans.filter(notDeleted);
+    const attendance = rawAttendance.filter(notDeleted);
+    const leaves = rawLeaves.filter(notDeleted);
 
     const [activeTab, setActiveTab] = useState<HRTab>('employees');
     const [showMoreTabs, setShowMoreTabs] = useState(false);
@@ -175,6 +192,8 @@ export const HRModule: React.FC = () => {
     const [generatedPayrolls, setGeneratedPayrolls] = useState<PayrollRecord[]>([]);
     const [selectedEmployeeForPayroll, setSelectedEmployeeForPayroll] = useState<string>('all');
     const [applyGosiDeduction, setApplyGosiDeduction] = useState(true);
+    const [gosiOverrideReason, setGosiOverrideReason] = useState('');
+    const [payrollRulesForm, setPayrollRulesForm] = useState<any>(null);
 
     const [generatingPayroll, setGeneratingPayroll] = useState(false);
     const [approvingPayroll, setApprovingPayroll] = useState(false);
@@ -264,8 +283,19 @@ export const HRModule: React.FC = () => {
     const formFeedback = formError && <p role="alert" className="m-3 mb-0 rounded border border-red-200 bg-red-50 px-2.5 py-1.5 font-bold text-red-800">{formError}</p>;
 
     const handleSaveEmployee = async () => {
-        if (!canManageHR) return;
+        if (!canEnterHR) return;
         if (!currentEmployee.name?.trim()) return reportFormError('أدخل الاسم الكامل.', 'hr-employee-1');
+        const cleanPhone = normalizeSaudiPhone(currentEmployee.phone || '');
+        if (cleanPhone && !isValidSaudiPhone(cleanPhone)) return reportFormError('رقم الجوال يجب أن يكون 05xxxxxxxx (10 أرقام).', 'hr-employee-5');
+        if (cleanPhone && employees.some(e => e.id !== currentEmployee.id && normalizeSaudiPhone(e.phone) === cleanPhone)) return reportFormError('رقم الجوال مسجل لموظف آخر.', 'hr-employee-5');
+        const cleanNationalId = (currentEmployee.nationalId || '').replace(/[^0-9]/g, '');
+        if (cleanNationalId && cleanNationalId.length !== 10) return reportFormError('رقم الهوية/الإقامة يجب أن يكون 10 أرقام.', 'hr-employee-4');
+        if (cleanNationalId && employees.some(e => e.id !== currentEmployee.id && (e.nationalId || '').replace(/[^0-9]/g, '') === cleanNationalId)) return reportFormError('رقم الهوية/الإقامة مسجل لموظف آخر.', 'hr-employee-4');
+        if (currentEmployee.iban && !isValidSaudiIban(currentEmployee.iban)) return reportFormError('الآيبان يجب أن يكون SA متبوعة بـ22 رقمًا.', 'hr-employee-iban');
+        if (!(currentEmployee.basicSalary || 0) && normalizeEmployeeStatus(currentEmployee.status || 'active') !== 'terminated'
+            && !currentEmployee.zeroSalaryReason?.trim()
+            && !window.confirm('تنبيه صريح: الراتب الأساسي صفر. هل تؤكد الحفظ براتب صفر؟ سجّل السبب في حقل «سبب الراتب الصفر» إن أمكن.')) return;
+        if ((currentEmployee.otherAllowances || 0) > 0 && !currentEmployee.otherAllowancesNote?.trim()) return reportFormError('فسّر «بدلات أخرى» في حقل التفسير.', 'hr-employee-other-note');
         const employeeAmounts = [currentEmployee.basicSalary, currentEmployee.housingAllowance,
             currentEmployee.transportAllowance, currentEmployee.otherAllowances, currentEmployee.annualLeaveBalance];
         const invalidAmount = employeeAmounts.findIndex(value => value != null && (!Number.isFinite(value) || value < 0));
@@ -292,9 +322,13 @@ export const HRModule: React.FC = () => {
             otherAllowances: currentEmployee.otherAllowances || 0,
             annualLeaveBalance: currentEmployee.annualLeaveBalance ?? 21,
             nationalIdType: currentEmployee.nationalIdType || 'saudi',
-            phone: currentEmployee.phone || '',
+            nationalId: cleanNationalId || undefined,
+            phone: cleanPhone,
+            iban: currentEmployee.iban ? normalizeIban(currentEmployee.iban) : undefined,
             joinDate: currentEmployee.joinDate || riyadhDateString(),
-            custodyItems: currentEmployee.custodyItems || []
+            custodyItems: currentEmployee.custodyItems || [],
+            zeroSalaryReason: (currentEmployee.basicSalary || 0) ? undefined
+                : (currentEmployee.zeroSalaryReason?.trim() || 'أكّد المدخل الحفظ براتب صفر')
         };
 
         const saved = await saveHRRecord('jilco_hr_employees', empData.id, empData);
@@ -305,15 +339,22 @@ export const HRModule: React.FC = () => {
     };
 
     const handleSaveCommission = async () => {
-        if (!canManageHR) return;
+        if (!canEnterHR) return;
+        if (!currentCommission.contractNumber?.trim()) return reportFormError('أدخل رقم العقد المرجعي؛ يمنع تكرار عمولة الموظف للعقد نفسه.', 'hr-commission-3');
+        if (commissions.some(c => c.id !== currentCommission.id && c.employeeId === currentCommission.employeeId
+            && c.contractNumber === currentCommission.contractNumber?.trim() && c.status !== 'rejected')) {
+            return reportFormError('توجد عمولة سابقة لهذا الموظف على العقد نفسه.', 'hr-commission-3');
+        }
         if (!currentCommission.employeeId) return reportFormError('اختر الموظف المستحق.', 'hr-commission-1');
         if (!currentCommission.contractValue || !Number.isFinite(currentCommission.contractValue) || currentCommission.contractValue <= 0) {
             return reportFormError('أدخل قيمة عقد موجبة.', 'hr-commission-5');
         }
         if (!currentCommission.date) return reportFormError('اختر تاريخ الاستحقاق.', 'hr-commission-4');
         const percentage = currentCommission.commissionPercentage ?? 0;
-        if (!Number.isFinite(percentage) || percentage < 0 || percentage > 100) {
-            return reportFormError('أدخل نسبة عمولة بين ٠ و١٠٠.', 'hr-commission-6');
+        const rules = await getHRPayrollRules((currentCommission.date || riyadhDateString()).slice(0, 7)).catch(() => null);
+        const cap = rules?.commissionCapPercent ?? HR_DEFAULT_RULES.commissionCapPercent;
+        if (!Number.isFinite(percentage) || percentage <= 0 || percentage > cap) {
+            return reportFormError(`أدخل نسبة عمولة أكبر من صفر وبحد أقصى ${cap}% (سقف قابل للضبط في قواعد الرواتب).`, 'hr-commission-6');
         }
 
         // A-17: commission base is the contract value before VAT.
@@ -330,7 +371,7 @@ export const HRModule: React.FC = () => {
             contractValueBeforeVat: basisBeforeVat,
             accrualTrigger: (currentCommission as any).accrualTrigger || 'contract',
             createdBy: currentUser?.id || '',
-            status: currentCommission.status || 'pending'
+            status: 'pending'
         };
 
         const saved = await saveHRRecord('jilco_hr_commissions', commData.id, commData);
@@ -341,7 +382,7 @@ export const HRModule: React.FC = () => {
     };
 
     const handleSaveLoan = async () => {
-        if (!canManageHR) return;
+        if (!canEnterHR) return;
         const { employeeId, amount, installmentsCount, startDate } = currentLoan;
         if (!employeeId) return reportFormError('اختر الموظف.', 'hr-loan-1');
         if (amount == null || !Number.isFinite(amount) || amount < 0.01) return reportFormError('أدخل مبلغ سلفة موجبًا.', 'hr-loan-2');
@@ -364,7 +405,7 @@ export const HRModule: React.FC = () => {
     };
 
     const handleSaveAttendance = async () => {
-        if (!canManageHR) return;
+        if (!canEnterHR) return;
         const { employeeId, month, absenceDays, delayHours } = currentAttendance;
         if (!employeeId) return reportFormError('اختر الموظف.', 'hr-attendance-1');
         if (!month) return reportFormError('اختر شهر التقرير.', 'hr-attendance-2');
@@ -376,16 +417,31 @@ export const HRModule: React.FC = () => {
         if (delayHours == null || !Number.isFinite(delayHours) || delayHours < 0 || delayHours > daysInMonth * 24) {
             return reportFormError('أدخل عدد ساعات تأخير صالحًا لهذا الشهر.', 'hr-attendance-4');
         }
-        const { overtimeHours = 0, overtimeRate = 0 } = currentAttendance;
-        if (!Number.isFinite(overtimeHours) || overtimeHours < 0 || overtimeHours > daysInMonth * 24) {
+        const overtimeHours = currentAttendance.overtimeHours ?? 0;
+        const overtimeRestDayHours = currentAttendance.overtimeRestDayHours ?? 0;
+        if (!Number.isFinite(overtimeHours) || overtimeHours < 0
+            || !Number.isFinite(overtimeRestDayHours) || overtimeRestDayHours < 0) {
             return reportFormError('أدخل عدد ساعات إضافية صالحًا.', 'hr-overtime-hours');
         }
-        if (!Number.isFinite(overtimeRate) || overtimeRate < 0 || (overtimeHours > 0 && overtimeRate === 0)) {
-            return reportFormError('أدخل أجر الساعة الإضافية المعتمد.', 'hr-overtime-rate');
+        const attRules = await getHRPayrollRules(month).catch(() => null);
+        const overtimeCap = attRules?.overtimeMonthlyCapHours ?? HR_DEFAULT_RULES.overtimeMonthlyCapHours;
+        if (overtimeHours + overtimeRestDayHours > overtimeCap) {
+            return reportFormError(`الأوفر تايم يتجاوز الحد الشهري ${overtimeCap} ساعة.`, 'hr-overtime-hours');
+        }
+        const attEmployee = employees.find(e => e.id === employeeId);
+        const derivedRate = overtimeDerivedRate(attEmployee || {}, attRules || {});
+        const overtimeRate = currentAttendance.overtimeRate || derivedRate;
+        if (overtimeHours + overtimeRestDayHours > 0 && Math.abs(overtimeRate - derivedRate) > 0.01
+            && !currentAttendance.overtimeRateOverrideReason?.trim()) {
+            return reportFormError(`أجر الساعة المشتق (الأساسي/30/8)×150% = ${derivedRate} ر.س. أي تعديل يحتاج سببًا موثقًا.`, 'hr-overtime-override');
         }
         const attData: AttendanceRecord = {
             ...currentAttendance as AttendanceRecord,
             id: currentAttendance.id || `ATT-${currentAttendance.employeeId}-${currentAttendance.month}`,
+            overtimeHours, overtimeRestDayHours, overtimeRate,
+            overtimeRestDayRate: currentAttendance.overtimeRestDayRate
+                || overtimeDerivedRate(attEmployee || {}, attRules || {}, true),
+            overtimeStatus: overtimeHours + overtimeRestDayHours > 0 ? 'pending' : 'none',
         };
         const saved = await saveHRRecord('jilco_hr_attendance', attData.id, attData);
         if (!saved) return reportFormError('تعذر حفظ البيانات. تحقق من الاتصال ثم أعد المحاولة.');
@@ -394,7 +450,7 @@ export const HRModule: React.FC = () => {
     };
 
     const handleSaveLeave = async () => {
-        if (!canManageHR) return;
+        if (!canEnterHR) return;
         if (!currentLeave.employeeId || !currentLeave.startDate || !currentLeave.endDate) {
             return reportFormError('أكمل بيانات الإجازة.', !currentLeave.employeeId ? 'hr-leave-1' : !currentLeave.startDate ? 'hr-leave-2' : 'hr-leave-3');
         }
@@ -412,31 +468,63 @@ export const HRModule: React.FC = () => {
         setCurrentLeave({ status: 'pending', type: 'annual' });
     };
 
-    const updateCommissionStatus = async (id: string, newStatus: 'approved') => {
+    const updateCommissionStatus = async (id: string, newStatus: 'approved' | 'rejected') => {
         if (!canManageHR) return;
         const c = commissions.find(comm => comm.id === id);
         if (!c) return;
-        const gateError = checkApproval(c.commissionAmount || 0, (c as any).createdBy || '');
-        if (gateError) return alert(gateError);
-
-        const updates: Partial<Commission> = { status: newStatus };
-        if (newStatus === 'approved') updates.approvalDate = riyadhDateString();
-
-        const updatedComm = { ...c, ...updates };
-        const saved = await saveHRRecord('jilco_hr_commissions', id, updatedComm);
-        ensureSaved(saved);
-        if (saved) await recordApproval({
+        if (c.createdBy && c.createdBy === currentUser?.id) {
+            return alert('لا يمكن اعتماد عمولة أنشأتها بنفسك؛ يلزم مدير آخر.');
+        }
+        let evidenceRef = '';
+        if (newStatus === 'approved' && c.accrualTrigger === 'collection') {
+            evidenceRef = window.prompt('مرجع إثبات التحصيل (رقم سند القبض) إن لم يكن التحصيل مثبتًا بمطالبة مدفوعة مرتبطة بالعقد. اتركه فارغًا إن كان مثبتًا بالنظام:', '') || '';
+        } else if (newStatus === 'approved' && c.accrualTrigger === 'delivery') {
+            evidenceRef = window.prompt('مرجع إثبات التسليم (محضر/شهادة تسليم) إن لم يكن العقد منتهيًا بالنظام. اتركه فارغًا إن كان مثبتًا:', '') || '';
+        }
+        const { data, error } = await supabase.rpc('decide_hr_commission', {
+            p_commission_id: id, p_decision: newStatus,
+            p_evidence_ref: evidenceRef.trim() || null,
+        });
+        if (error) return alert(error.message || 'تعذر اعتماد العمولة.');
+        setHrCommissions((rows: any[]) => rows.map(row => row.id === id ? { ...row, ...data } : row));
+        if (newStatus === 'approved') await recordApproval({
             documentType: 'commission', documentId: id,
             title: `عمولة ${c.employeeName || ''}`, amount: c.commissionAmount || 0,
-            record: updatedComm, requestedById: (c as any).createdBy || '',
+            record: data, requestedById: c.createdBy || '',
         });
+    };
+
+    const decideOvertime = async (record: AttendanceRecord, decision: 'approved' | 'rejected') => {
+        if (!canManageHR) return;
+        if (record.overtimeEnteredBy && record.overtimeEnteredBy === currentUser?.id) {
+            return alert('لا يمكن اعتماد أوفر تايم أدخلته بنفسك؛ يلزم مشرف/مدير آخر.');
+        }
+        const reason = decision === 'rejected'
+            ? window.prompt('سبب رفض الأوفر تايم:', '') : '';
+        if (decision === 'rejected' && !reason?.trim()) return;
+        const { data, error } = await supabase.rpc('decide_hr_overtime', {
+            p_attendance_id: record.id, p_decision: decision,
+            p_reason: reason?.trim() || null,
+        });
+        if (error) return alert(error.message || 'تعذر اعتماد الأوفر تايم.');
+        setHrAttendance((rows: any[]) => rows.map(row => row.id === record.id ? { ...row, ...data } : row));
     };
 
     const handleDeleteRecord = async (collection: string, id: string, label: string) => {
         if (!canManageHR || !hasPermission('delete_records')) return;
-        if (!window.confirm(`هل أنت متأكد من حذف ${label}؟ لا يمكن التراجع عن هذا الإجراء.`)) return;
-        const deleted = await deleteHRRecord(collection, id);
-        ensureSaved(deleted, `تعذر حذف ${label}. تحقق من الاتصال ثم أعد المحاولة.`);
+        const reason = window.prompt(`حذف ناعم لـ${label} مع الاحتفاظ بالسجل في التدقيق. أدخل سبب الحذف:`, '');
+        if (!reason?.trim()) return;
+        const source: any[] = collection === 'jilco_hr_commissions' ? commissions
+            : collection === 'jilco_hr_attendance' ? attendance
+            : collection === 'jilco_hr_loans' ? loans
+            : collection === 'jilco_hr_leaves' ? leaves : employees;
+        const record = source.find(row => row.id === id);
+        if (!record) return;
+        const saved = await saveHRRecord(collection, id, {
+            ...record, deletedAt: new Date().toISOString(),
+            deletedBy: currentUser?.id || '', deleteReason: reason.trim(),
+        });
+        ensureSaved(saved, `تعذر حذف ${label}. تحقق من الاتصال ثم أعد المحاولة.`);
     };
 
     const archiveEmployee = async (employee: Employee) => {
@@ -480,7 +568,10 @@ export const HRModule: React.FC = () => {
 
     // --- PAYROLL ACTIONS ---
     const handleGeneratePayroll = async () => {
-        if (approvingPayroll || generatingPayroll) return;
+        if (!canEnterHR || approvingPayroll || generatingPayroll) return;
+        if (!applyGosiDeduction && !gosiOverrideReason.trim()) {
+            return setPayrollMessage('إيقاف خصم التأمينات تجاوزٌ يحتاج سببًا موثقًا؛ أدخل السبب أولًا.');
+        }
         if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(payrollMonth)) return setPayrollMessage('اختر شهر المسير.');
         setPayrollMessage('');
         setGeneratedPayrolls([]);
@@ -516,17 +607,19 @@ export const HRModule: React.FC = () => {
                     .filter(c => c.employeeId === emp.id && c.status === 'approved' && Boolean(c.date || c.approvalDate) && (c.date || c.approvalDate || '').slice(0, 7) <= payrollMonth
                         && commissionEligible(c, {
                             contractStatus: contracts.find((row: any) => (row.data?.number || row.id) === c.contractNumber)?.data?.status,
-                            collectedAmount: (c as any).collectionConfirmed ? (c.contractValueBeforeVat || c.contractValue) : 0,
-                            delivered: Boolean((c as any).deliveryConfirmed),
+                            // Paid claims linked to the contract, before VAT.
+                            collectedBeforeVat: roundMoney((claims || [])
+                                .filter((claim: any) => (claim.data?.contractNumber || claim.contractNumber) === c.contractNumber
+                                    && (claim.data?.status || claim.status) === 'paid')
+                                .reduce((sum: number, claim: any) => sum + ((claim.data?.paidAmount ?? claim.paidAmount ?? claim.data?.claimAmount ?? claim.claimAmount) || 0), 0) / 1.15),
                         }))
                     .reduce((sum, c) => sum + c.commissionAmount, 0);
 
                 // Apply the policy effective for the selected payroll month.
                 const proration = payrollProration(emp, payrollMonth, leaves);
                 const factor = proration.factor;
-                const gosi = applyGosiDeduction && emp.nationalIdType === 'saudi'
-                    ? ((emp.basicSalary || 0) + (emp.housingAllowance || 0)) * factor * rules.gosiRate
-                    : 0;
+                const gosiShares = gosiAmounts(emp, rules, factor, applyGosiDeduction);
+                const gosi = gosiShares.employee;
 
                 // Calculate active loan deductions
                 const activeLoans = loans.filter(l => l.employeeId === emp.id && l.status === 'active' && l.startDate <= payrollMonth && l.remainingAmount > 0);
@@ -541,9 +634,14 @@ export const HRModule: React.FC = () => {
                     .reduce((sum, row) => sum + (row.absenceDays || 0) * dailyRate + (row.delayHours || 0) * hourlyRate, 0);
 
                 const totalAllowances = ((emp.housingAllowance || 0) + (emp.transportAllowance || 0) + (emp.otherAllowances || 0)) * factor;
-                const overtimeAmount = roundMoney(attendance
-                    .filter(row => row.employeeId === emp.id && row.month === payrollMonth)
-                    .reduce((sum, row) => sum + (row.overtimeHours ?? 0) * (row.overtimeRate ?? 0), 0));
+                const approvedOvertime = attendance
+                    .filter(row => row.employeeId === emp.id && row.month === payrollMonth
+                        && row.overtimeStatus === 'approved');
+                const overtimeAmount = roundMoney(approvedOvertime
+                    .reduce((sum, row) => sum + (row.overtimeHours ?? 0) * (row.overtimeRate ?? 0)
+                        + (row.overtimeRestDayHours ?? 0) * (row.overtimeRestDayRate ?? row.overtimeRate ?? 0), 0));
+                const overtimeHoursTotal = approvedOvertime.reduce((sum, row) => sum + (row.overtimeHours ?? 0), 0);
+                const overtimeRestDayHoursTotal = approvedOvertime.reduce((sum, row) => sum + (row.overtimeRestDayHours ?? 0), 0);
                 const totalAdditions = (emp.basicSalary || 0) * factor + totalAllowances + empCommissions + overtimeAmount;
                 const totalDeductions = gosi + loanDed + absDed;
 
@@ -557,9 +655,17 @@ export const HRModule: React.FC = () => {
                     transportAllowance: roundMoney((emp.transportAllowance || 0) * factor),
                     otherAllowances: roundMoney((emp.otherAllowances || 0) * factor),
                     commissions: empCommissions,
-                    // Employer GOSI share is a company cost, not a deduction.
-                    employerGosiAmount: roundMoney(gosi),
+                    // Employer GOSI share is a company cost, not a deduction
+                    // (Saudi 11.75% incl. hazards; resident hazards 2% only).
+                    employerGosiAmount: gosiShares.employer,
+                    gosiWage: gosiShares.wage,
+                    applyGosiDeduction,
+                    gosiOverrideReason: applyGosiDeduction ? undefined : gosiOverrideReason.trim(),
+                    generatedBy: currentUser?.id || '',
+                    generatedByName: currentUser?.name || '',
                     overtimeAmount,
+                    overtimeHours: overtimeHoursTotal,
+                    overtimeRestDayHours: overtimeRestDayHoursTotal,
                     gosiDeduction: gosi,
                     loanDeduction: loanDed,
                     absenceDeduction: absDed,
@@ -594,7 +700,7 @@ export const HRModule: React.FC = () => {
     };
 
     const updateGeneratedPayroll = (index: number, field: 'bonuses' | 'otherDeductions', value: number) => {
-        if (!canApprovePayroll || approvingPayroll || !Number.isFinite(value) || value < 0) return;
+        if (!canEnterHR || approvingPayroll || !Number.isFinite(value) || value < 0) return;
         const updated = [...generatedPayrolls];
         if (updated[index]?.status !== 'pending') return;
         const record = { ...updated[index], [field]: roundMoney(value) };
@@ -608,6 +714,10 @@ export const HRModule: React.FC = () => {
 
     const handleApprovePayroll = async () => {
         if (!canApprovePayroll || approvingPayroll) return;
+        if (generatedPayrolls.some(record => record.status === 'pending'
+            && record.generatedBy && record.generatedBy === currentUser?.id)) {
+            return setPayrollMessage('لا يمكن اعتماد مسير ولّدته بنفسك؛ يلزم مدير آخر (المحاسب يولّد والمدير يعتمد).');
+        }
         setPayrollMessage('');
         const pendingRecords = generatedPayrolls.filter(record => record.status === 'pending');
         if (pendingRecords.length === 0) return setPayrollMessage('لا يوجد مسير معلق للاعتماد.');
@@ -633,8 +743,12 @@ export const HRModule: React.FC = () => {
         const gateError = checkApproval(pendingRecords.reduce((s, r) => s + r.netSalary, 0));
         if (gateError) return setPayrollMessage(gateError);
         if (!window.confirm(`هل تعتمد مسير شهر ${approvalMonth} وتسجّل الدفعات الموضحة؟`)) return;
+        for (const record of pendingRecords) {
+            const savedPending = await savePendingHRPayroll(record);
+            if (!savedPending.success) return setPayrollMessage(savedPending.error || 'تعذر حفظ المسير المعلق قبل الاعتماد.');
+        }
 
-        const approvedPayrolls = pendingRecords.map(record => ({ ...record, applyGosiDeduction, status: 'paid' as const }));
+        const approvedPayrolls = pendingRecords.map(record => ({ ...record, applyGosiDeduction, gosiOverrideReason: applyGosiDeduction ? undefined : gosiOverrideReason.trim(), status: 'paid' as const }));
         const payments: EmployeePayment[] = approvedPayrolls.map((record, index) => {
             const totalDed = record.gosiDeduction + record.loanDeduction + record.absenceDeduction + record.otherDeductions;
             return {
@@ -665,6 +779,10 @@ export const HRModule: React.FC = () => {
 
     const handleApprovePayrollOnly = async () => {
         if (!canApprovePayroll || approvingPayroll) return;
+        if (generatedPayrolls.some(record => record.status === 'pending'
+            && record.generatedBy && record.generatedBy === currentUser?.id)) {
+            return setPayrollMessage('لا يمكن اعتماد مسير ولّدته بنفسك؛ يلزم مدير آخر (المحاسب يولّد والمدير يعتمد).');
+        }
         const pendingRecords = generatedPayrolls.filter(record => record.status === 'pending');
         if (!pendingRecords.length) return setPayrollMessage('لا يوجد مسير معلق للاعتماد.');
         const gateError = checkApproval(pendingRecords.reduce((s, r) => s + r.netSalary, 0));
@@ -768,17 +886,17 @@ export const HRModule: React.FC = () => {
                             <input id="hr-employee-7" title="الراتب الأساسي" type="number" min={0} className={voucherInputClass} value={currentEmployee.basicSalary || ''} onChange={e => setCurrentEmployee({ ...currentEmployee, basicSalary: parseFloat(e.target.value) || 0 })} />
                         </div>
                         <div>
-                            <label htmlFor="hr-employee-8" className={voucherLabelClass}>بدل السكن</label>
+                            <label htmlFor="hr-employee-8" className={voucherLabelClass}>بدل السكن (يدخل أجر التأمينات مع الأساسي)</label>
                             <input id="hr-employee-8" title="بدل السكن" type="number" min={0} className={voucherInputClass} value={currentEmployee.housingAllowance || ''} onChange={e => setCurrentEmployee({ ...currentEmployee, housingAllowance: parseFloat(e.target.value) || 0 })} />
                         </div>
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 rounded border border-slate-300 bg-slate-50 p-2.5">
                         <div>
-                            <label htmlFor="hr-employee-9" className={voucherLabelClass}>بدل النقل</label>
+                            <label htmlFor="hr-employee-9" className={voucherLabelClass}>بدل النقل (لا يدخل أجر التأمينات)</label>
                             <input id="hr-employee-9" title="بدل النقل" type="number" min={0} className={voucherInputClass} value={currentEmployee.transportAllowance || ''} onChange={e => setCurrentEmployee({ ...currentEmployee, transportAllowance: parseFloat(e.target.value) || 0 })} />
                         </div>
                         <div>
-                            <label htmlFor="hr-employee-10" className={voucherLabelClass}>بدلات أخرى</label>
+                            <label htmlFor="hr-employee-10" className={voucherLabelClass}>بدلات أخرى (لا تدخل أجر التأمينات)</label>
                             <input id="hr-employee-10" title="بدلات أخرى" type="number" min={0} className={voucherInputClass} value={currentEmployee.otherAllowances || ''} onChange={e => setCurrentEmployee({ ...currentEmployee, otherAllowances: parseFloat(e.target.value) || 0 })} />
                         </div>
                     </div>
@@ -809,6 +927,98 @@ export const HRModule: React.FC = () => {
                             </div>
                         </div>
                     )}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                            <label htmlFor="hr-employee-other-note" className={voucherLabelClass}>تفسير البدلات الأخرى</label>
+                            <input id="hr-employee-other-note" title="تفسير البدلات الأخرى" type="text" className={voucherInputClass} value={currentEmployee.otherAllowancesNote || ''} onChange={e => setCurrentEmployee({ ...currentEmployee, otherAllowancesNote: e.target.value })} placeholder="مثال: بدل موقع / بدل طبيعة عمل" />
+                        </div>
+                        <div>
+                            <label htmlFor="hr-employee-zero-reason" className={voucherLabelClass}>سبب الراتب الصفر (عند الحاجة)</label>
+                            <input id="hr-employee-zero-reason" title="سبب الراتب الصفر" type="text" className={voucherInputClass} value={currentEmployee.zeroSalaryReason || ''} onChange={e => setCurrentEmployee({ ...currentEmployee, zeroSalaryReason: e.target.value })} />
+                        </div>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                            <label htmlFor="hr-employee-department" className={voucherLabelClass}>القسم</label>
+                            <input id="hr-employee-department" title="القسم" type="text" className={voucherInputClass} value={currentEmployee.department || ''} onChange={e => setCurrentEmployee({ ...currentEmployee, department: e.target.value })} placeholder="مثال: الصيانة / المبيعات / المالية" />
+                        </div>
+                        <div>
+                            <label htmlFor="hr-employee-manager" className={voucherLabelClass}>المدير المباشر</label>
+                            <select id="hr-employee-manager" title="المدير المباشر" className={voucherInputClass} value={currentEmployee.managerId || ''} onChange={e => setCurrentEmployee({ ...currentEmployee, managerId: e.target.value || undefined })}>
+                                <option value="">-- دون مدير مباشر --</option>
+                                {employees.filter(e => e.id !== currentEmployee.id).map(e => <option key={e.id} value={e.id}>{e.name}</option>)}
+                            </select>
+                        </div>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                            <label htmlFor="hr-employee-nationality" className={voucherLabelClass}>الجنسية</label>
+                            <input id="hr-employee-nationality" title="الجنسية" type="text" className={voucherInputClass} value={currentEmployee.nationality || ''} onChange={e => setCurrentEmployee({ ...currentEmployee, nationality: e.target.value })} />
+                        </div>
+                        <div>
+                            <label htmlFor="hr-employee-birth" className={voucherLabelClass}>تاريخ الميلاد</label>
+                            <input id="hr-employee-birth" title="تاريخ الميلاد" type="date" className={voucherInputClass} value={currentEmployee.birthDate || ''} onChange={e => setCurrentEmployee({ ...currentEmployee, birthDate: e.target.value })} />
+                        </div>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                            <label htmlFor="hr-employee-iqama-expiry" className={voucherLabelClass}>انتهاء الإقامة</label>
+                            <input id="hr-employee-iqama-expiry" title="انتهاء الإقامة" type="date" className={voucherInputClass} value={currentEmployee.iqamaExpiry || ''} onChange={e => setCurrentEmployee({ ...currentEmployee, iqamaExpiry: e.target.value })} />
+                        </div>
+                        <div>
+                            <label htmlFor="hr-employee-passport-expiry" className={voucherLabelClass}>انتهاء الجواز</label>
+                            <input id="hr-employee-passport-expiry" title="انتهاء الجواز" type="date" className={voucherInputClass} value={currentEmployee.passportExpiry || ''} onChange={e => setCurrentEmployee({ ...currentEmployee, passportExpiry: e.target.value })} />
+                        </div>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                            <label htmlFor="hr-employee-contract-end" className={voucherLabelClass}>انتهاء عقد العمل</label>
+                            <input id="hr-employee-contract-end" title="انتهاء عقد العمل" type="date" className={voucherInputClass} value={currentEmployee.contractEndDate || ''} onChange={e => setCurrentEmployee({ ...currentEmployee, contractEndDate: e.target.value })} />
+                        </div>
+                        <div>
+                            <label htmlFor="hr-employee-probation-end" className={voucherLabelClass}>انتهاء فترة التجربة</label>
+                            <input id="hr-employee-probation-end" title="انتهاء فترة التجربة" type="date" className={voucherInputClass} value={currentEmployee.probationEndDate || ''} onChange={e => setCurrentEmployee({ ...currentEmployee, probationEndDate: e.target.value })} />
+                        </div>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                            <label htmlFor="hr-employee-emergency-name" className={voucherLabelClass}>جهة اتصال الطوارئ</label>
+                            <input id="hr-employee-emergency-name" title="جهة اتصال الطوارئ" type="text" className={voucherInputClass} value={currentEmployee.emergencyContactName || ''} onChange={e => setCurrentEmployee({ ...currentEmployee, emergencyContactName: e.target.value })} />
+                        </div>
+                        <div>
+                            <label htmlFor="hr-employee-emergency-phone" className={voucherLabelClass}>جوال الطوارئ</label>
+                            <input id="hr-employee-emergency-phone" title="جوال الطوارئ" type="text" dir="ltr" className={voucherInputClass} value={currentEmployee.emergencyContactPhone || ''} onChange={e => setCurrentEmployee({ ...currentEmployee, emergencyContactPhone: e.target.value })} />
+                        </div>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                            <label htmlFor="hr-employee-bank" className={voucherLabelClass}>البنك</label>
+                            <input id="hr-employee-bank" title="البنك" type="text" className={voucherInputClass} value={currentEmployee.bankName || ''} onChange={e => setCurrentEmployee({ ...currentEmployee, bankName: e.target.value })} placeholder="مثال: مصرف الراجحي" />
+                        </div>
+                        <div>
+                            <label htmlFor="hr-employee-iban" className={voucherLabelClass}>الآيبان (SA + 22 رقمًا، بيانات فقط)</label>
+                            <input id="hr-employee-iban" title="الآيبان" type="text" dir="ltr" className={voucherInputClass} value={currentEmployee.iban || ''} onChange={e => setCurrentEmployee({ ...currentEmployee, iban: e.target.value })} placeholder="SA0000000000000000000000" />
+                        </div>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                            <label htmlFor="hr-employee-linked-user" className={voucherLabelClass}>ربط اختياري بمستخدم الدخول</label>
+                            <select id="hr-employee-linked-user" title="مستخدم الدخول المرتبط" className={voucherInputClass} value={currentEmployee.linkedUserId || ''} onChange={e => setCurrentEmployee({ ...currentEmployee, linkedUserId: e.target.value || undefined })}>
+                                <option value="">-- دون ربط --</option>
+                                {(users || []).map((u: any) => <option key={u.id} value={u.id}>{u.name || u.email || u.id}</option>)}
+                            </select>
+                        </div>
+                        <div>
+                            <label htmlFor="hr-employee-documents" className={voucherLabelClass}>مستندات وشهادات سلامة (العنوان|تاريخ الانتهاء، سطر لكل مستند)</label>
+                            <textarea id="hr-employee-documents" title="مستندات وشهادات سلامة" className={`${voucherInputClass} h-20`}
+                                placeholder={'شهادة سلامة مصاعد|2027-06-30'}
+                                value={(currentEmployee.documents || []).map(d => `${d.title}|${d.expiryDate || ''}`).join('\n')}
+                                onChange={e => setCurrentEmployee({ ...currentEmployee, documents: e.target.value.split('\n').map(line => {
+                                    const [title, expiryDate] = line.split('|').map(part => part.trim());
+                                    return title ? { title, expiryDate: expiryDate || undefined } : null;
+                                }).filter(Boolean) as any })} />
+                        </div>
+                    </div>
                     <div>
                         <label htmlFor="hr-employee-13" className={`${voucherLabelClass} flex items-center gap-1`}><Wrench size={12} /> العهد المستلمة (افصل بفاصلة)</label>
                         <textarea id="hr-employee-13"
@@ -843,7 +1053,7 @@ export const HRModule: React.FC = () => {
                         <label htmlFor="hr-commission-1" className={voucherLabelClass}>الموظف المستحق</label>
                         <select id="hr-commission-1" title="الموظف المستحق للعمولة" className={voucherInputClass} value={currentCommission.employeeId || ''} onChange={e => setCurrentCommission({ ...currentCommission, employeeId: e.target.value })}>
                             <option value="">-- اختر موظف --</option>
-                            {employees.filter(e => ['active', 'vacation'].includes(normalizeEmployeeStatus(e.status)) && (e.role === 'sales' || e.role === 'manager')).map(e => <option key={e.id} value={e.id}>{e.name}</option>)}
+                            {employees.filter(e => ['active', 'vacation'].includes(normalizeEmployeeStatus(e.status))).map(e => <option key={e.id} value={e.id}>{e.name} — {(ROLES as Record<string, string>)[e.role] || e.role}</option>)}
                         </select>
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -884,9 +1094,9 @@ export const HRModule: React.FC = () => {
                     </div>
 
                     <div className="rounded-md border border-brand-teal/40 bg-brand-teal-soft p-3 text-center">
-                        <p className="text-xs text-green-800 font-bold mb-1">صافي العمولة المستحقة</p>
+                        <p className="text-xs text-green-800 font-bold mb-1">صافي العمولة المستحقة (على القيمة قبل الضريبة: {money(commissionRecordBasis(currentCommission as any))})</p>
                         <p className="text-2xl font-black tabular-nums text-brand-teal-dark">
-                            {((currentCommission.contractValue || 0) * (currentCommission.commissionPercentage || 0) / 100).toLocaleString()} <span className="text-sm">ر.س</span>
+                            {(commissionRecordBasis(currentCommission as any) * (currentCommission.commissionPercentage || 0) / 100).toLocaleString(undefined, { maximumFractionDigits: 2 })} <span className="text-sm">ر.س</span>
                         </p>
                     </div>
 
@@ -897,11 +1107,8 @@ export const HRModule: React.FC = () => {
                             <option value="collection">عند تحصيل العميل</option>
                             <option value="delivery">عند التسليم</option>
                         </select>
-                        {(currentCommission as any).accrualTrigger === 'collection' && (
-                            <label className="flex items-center gap-2 font-bold"><input type="checkbox" checked={Boolean((currentCommission as any).collectionConfirmed)} onChange={e => setCurrentCommission({ ...currentCommission, collectionConfirmed: e.target.checked } as any)} /> تم تحصيل قيمة العقد</label>
-                        )}
-                        {(currentCommission as any).accrualTrigger === 'delivery' && (
-                            <label className="flex items-center gap-2 font-bold"><input type="checkbox" checked={Boolean((currentCommission as any).deliveryConfirmed)} onChange={e => setCurrentCommission({ ...currentCommission, deliveryConfirmed: e.target.checked } as any)} /> تم التسليم</label>
+                        {(currentCommission as any).accrualTrigger !== 'contract' && (
+                            <p className="m-0 font-bold text-slate-600">لن تدخل العمولة المسير قبل إثبات {(currentCommission as any).accrualTrigger === 'collection' ? 'التحصيل (مطالبة مدفوعة مرتبطة بالعقد أو مرجع سند قبض يسجله المعتمِد)' : 'التسليم (انتهاء العقد أو مرجع محضر يسجله المعتمِد)'}، ولا تُصرف لعقد ملغي.</p>
                         )}
                         <label htmlFor="hr-commission-7" className={voucherLabelClass}>ملاحظات</label>
                         <input id="hr-commission-7" title="ملاحظات" type="text" className={voucherInputClass} value={currentCommission.notes || ''} onChange={e => setCurrentCommission({ ...currentCommission, notes: e.target.value })} />
@@ -1008,8 +1215,16 @@ export const HRModule: React.FC = () => {
                             <input id="hr-overtime-hours" type="number" min={0} step="0.01" className={voucherInputClass} value={currentAttendance.overtimeHours ?? ''} onChange={e => setCurrentAttendance({ ...currentAttendance, overtimeHours: Number(e.target.value) })} />
                         </div>
                         <div>
-                            <label htmlFor="hr-overtime-rate" className={voucherLabelClass}>أجر الساعة الإضافية المعتمد (ر.س)</label>
-                            <input id="hr-overtime-rate" type="number" min={0} step="0.01" className={voucherInputClass} value={currentAttendance.overtimeRate ?? ''} onChange={e => setCurrentAttendance({ ...currentAttendance, overtimeRate: Number(e.target.value) })} />
+                            <label htmlFor="hr-overtime-rate" className={voucherLabelClass}>أجر الساعة الإضافية (ر.س) — فارغ = مشتق (الأساسي/30/8)×150%</label>
+                            <input id="hr-overtime-rate" type="number" min={0} step="0.01" className={voucherInputClass} value={currentAttendance.overtimeRate ?? ''} placeholder={String(overtimeDerivedRate(employees.find(e => e.id === currentAttendance.employeeId) || {}))} onChange={e => setCurrentAttendance({ ...currentAttendance, overtimeRate: e.target.value === '' ? undefined : Number(e.target.value) })} />
+                        </div>
+                        <div>
+                            <label htmlFor="hr-overtime-rest-hours" className={voucherLabelClass}>ساعات يوم راحة/عطلة</label>
+                            <input id="hr-overtime-rest-hours" type="number" min={0} step="0.01" className={voucherInputClass} value={currentAttendance.overtimeRestDayHours ?? ''} onChange={e => setCurrentAttendance({ ...currentAttendance, overtimeRestDayHours: Number(e.target.value) })} />
+                        </div>
+                        <div>
+                            <label htmlFor="hr-overtime-override" className={voucherLabelClass}>سبب تعديل أجر الساعة عن المشتق (عند الحاجة)</label>
+                            <input id="hr-overtime-override" type="text" className={voucherInputClass} value={currentAttendance.overtimeRateOverrideReason || ''} onChange={e => setCurrentAttendance({ ...currentAttendance, overtimeRateOverrideReason: e.target.value })} />
                         </div>
                     </div>
                     <div>
@@ -1186,7 +1401,7 @@ export const HRModule: React.FC = () => {
 
     const printSignatures = (labels: string[]) => (
         <div className="jf-keep">
-            {config?.stamp && <img src={config.stamp} alt="ختم الشركة" className="mx-auto mt-4 h-[104px] w-[104px] -rotate-6 object-contain opacity-90 mix-blend-multiply" />}
+            {config?.stamp && <img src={config.stamp} alt="ختم الشركة" onError={(e) => { e.currentTarget.style.display = 'none'; }} className="mx-auto mt-4 h-[104px] w-[104px] -rotate-6 object-contain opacity-90 mix-blend-multiply" />}
             <div className="mt-9 grid grid-cols-3 gap-4 text-center font-extrabold text-slate-600">
                 {labels.map(label => <div key={label} className="border-t border-slate-400 pt-1.5">{label}</div>)}
             </div>
@@ -1235,7 +1450,8 @@ export const HRModule: React.FC = () => {
                                 </p>
                                 <dl className="m-0 overflow-hidden rounded border border-slate-300">
                                     {[
-                                        ['قيمة العقد', moneyPlain(printCommission.contractValue)],
+                                        ['قيمة العقد شامل الضريبة', moneyPlain(printCommission.contractValue)],
+                                        ['الأساس قبل الضريبة', moneyPlain(commissionRecordBasis(printCommission))],
                                         ['نسبة العمولة', `${printCommission.commissionPercentage}%`],
                                         ['صافي العمولة المستحقة', moneyPlain(printCommission.commissionAmount)],
                                         ['الحالة', printCommission.status === 'paid' ? 'تم الصرف' : printCommission.status === 'approved' ? 'معتمدة' : 'معلقة'],
@@ -1262,9 +1478,10 @@ export const HRModule: React.FC = () => {
                                 ['بدل النقل', moneyPlain(r.transportAllowance)],
                                 ['بدلات أخرى', moneyPlain(r.otherAllowances)],
                                 ['عمولات معتمدة', moneyPlain(r.commissions)],
-                                ['عمل إضافي', moneyPlain(r.overtimeAmount ?? 0)],
+                                [`عمل إضافي معتمد (${r.overtimeHours ?? 0} ساعة${(r.overtimeRestDayHours ?? 0) > 0 ? ` + ${r.overtimeRestDayHours} راحة/عطلة` : ''})`, moneyPlain(r.overtimeAmount ?? 0)],
                                 ['مكافآت', moneyPlain(r.bonuses)],
-                                ['خصم التأمينات', moneyPlain(r.gosiDeduction)],
+                                ['خصم التأمينات (حصة الموظف)', moneyPlain(r.gosiDeduction)],
+                                ['تأمينات صاحب العمل (تكلفة شركة، لا تُخصم)', moneyPlain(r.employerGosiAmount ?? 0)],
                                 ['خصم سلفة', moneyPlain(r.loanDeduction)],
                                 ['خصم غياب/تأخير', moneyPlain(r.absenceDeduction)],
                                 ['خصومات أخرى', moneyPlain(r.otherDeductions)],
@@ -1372,27 +1589,27 @@ export const HRModule: React.FC = () => {
                         ))}
                     </div>
                     <span className="flex-1" />
-                    {canManageHR && activeTab === 'employees' && (
+                    {canEnterHR && activeTab === 'employees' && (
                         <button title="تسجيل موظف جديد" onClick={() => { setCurrentEmployee({ role: 'technician', custodyItems: [], status: 'active' }); setShowEmployeeForm(true); }} className={voucherBtnPrimaryClass}>
                             <UserPlus size={15} /> موظف جديد
                         </button>
                     )}
-                    {canManageHR && activeTab === 'commissions' && (
+                    {canEnterHR && activeTab === 'commissions' && (
                         <button title="تسجيل عمولة" onClick={() => { setCurrentCommission({ status: 'pending', date: riyadhDateString() }); setShowCommissionForm(true); }} className={voucherBtnPrimaryClass}>
                             <Plus size={15} /> تسجيل عمولة
                         </button>
                     )}
-                    {canManageHR && activeTab === 'loans' && (
+                    {canEnterHR && activeTab === 'loans' && (
                         <button title="تسجيل سلفة جديدة" onClick={() => { setCurrentLoan({ status: 'active', startDate: riyadhDateString().slice(0, 7) }); setShowLoanForm(true); }} className={voucherBtnPrimaryClass}>
                             <Plus size={15} /> سلفة جديدة
                         </button>
                     )}
-                    {canManageHR && activeTab === 'attendance' && (
+                    {canEnterHR && activeTab === 'attendance' && (
                         <button title="تسجيل غياب أو تأخير" onClick={() => { setCurrentAttendance({ month: riyadhDateString().slice(0, 7), absenceDays: 0, delayHours: 0 }); setShowAttendanceForm(true); }} className={voucherBtnPrimaryClass}>
                             <Plus size={15} /> تسجيل غياب/تأخير
                         </button>
                     )}
-                    {canManageHR && activeTab === 'leaves' && (
+                    {canEnterHR && activeTab === 'leaves' && (
                         <button title="رفع طلب إجازة" onClick={() => { setCurrentLeave({ status: 'pending', type: 'annual' }); setShowLeaveForm(true); }} className={voucherBtnPrimaryClass}>
                             <Plus size={15} /> طلب إجازة
                         </button>
@@ -1405,6 +1622,23 @@ export const HRModule: React.FC = () => {
                     { label: 'عمولات مدفوعة', value: money(stats.paidCommissions) },
                     { label: 'عمولات قيد الانتظار', value: money(stats.pendingCommissions), tone: 'red' },
                 ]} />
+
+                {canManageHR && (() => {
+                    const allAlerts = employees.flatMap(emp => employeeAlerts(emp, riyadhDateString())
+                        .map(alert => ({ emp, alert })));
+                    if (!allAlerts.length) return null;
+                    return (
+                        <section className="rounded-md border border-amber-300 bg-amber-50 p-3" aria-label="تنبيهات ملفات الموظفين">
+                            <h2 className="m-0 mb-1 text-sm font-black text-amber-900">تنبيهات انتهاء وجودة بيانات ({allAlerts.length}) — تُعرض للمدير ولا تُصحَّح صامتًا</h2>
+                            <ul className="m-0 list-none p-0 font-bold text-amber-900">
+                                {allAlerts.slice(0, 20).map(({ emp, alert }, i) => (
+                                    <li key={i}>{emp.name}: {alert.text}</li>
+                                ))}
+                            </ul>
+                            {allAlerts.length > 20 && <p className="m-0 font-bold text-amber-800">و{allAlerts.length - 20} تنبيهًا آخر في بطاقات الموظفين.</p>}
+                        </section>
+                    );
+                })()}
 
                 {/* Employees View */}
                 {activeTab === 'employees' && (
@@ -1478,6 +1712,21 @@ export const HRModule: React.FC = () => {
                                             <span className="font-extrabold">تاريخ المباشرة</span>
                                             <span className="font-bold tabular-nums text-slate-900">{emp.joinDate}</span>
                                         </div>
+                                        {(emp.department || emp.managerId) && (
+                                            <div className="flex items-center justify-between gap-2 text-slate-600">
+                                                <span className="font-extrabold">القسم / المدير المباشر</span>
+                                                <span className="font-bold text-slate-900">{emp.department || '—'}{emp.managerId ? ` / ${employeeName(emp.managerId)}` : ''}</span>
+                                            </div>
+                                        )}
+                                        <div className="flex items-center justify-between gap-2 text-slate-600">
+                                            <span className="font-extrabold">رصيد الإجازة السنوية</span>
+                                            <span className="font-bold tabular-nums text-slate-900">{emp.annualLeaveBalance ?? 0} يوم · متراكم تقديري {accruedLeaveEntitlement(emp, riyadhDateString())} يوم</span>
+                                        </div>
+                                        {employeeAlerts(emp, riyadhDateString()).length > 0 && (
+                                            <ul className="m-0 list-none rounded border border-amber-200 bg-amber-50 p-2 font-bold text-amber-900">
+                                                {employeeAlerts(emp, riyadhDateString()).map((alert, i) => <li key={i}>{alert.text}</li>)}
+                                            </ul>
+                                        )}
                                     </div>
                                     {emp.custodyItems.length > 0 && (
                                         <div className="border-t border-slate-200 bg-slate-50 p-3">
@@ -1498,9 +1747,9 @@ export const HRModule: React.FC = () => {
 
                                         <button title="كشف حساب موظف" onClick={() => setViewStatementEmployeeId(emp.id)} className={voucherBtnClass}><FileSpreadsheet size={14} /> كشف الحساب</button>
 
-                                        {canManageHR && <div className="ms-auto flex gap-1">
+                                        {canEnterHR && <div className="ms-auto flex gap-1">
                                             <button title="تعديل الموظف" onClick={() => { setCurrentEmployee(emp); setShowEmployeeForm(true); }} className={voucherIconBtnClass}><Edit size={16} /></button>
-                                            {hasPermission('delete_records') && normalizeEmployeeStatus(emp.status) !== 'terminated' && <button title="أرشفة الموظف" onClick={() => archiveEmployee(emp)} className={`${voucherIconBtnClass} text-red-700`}><Trash2 size={16} /></button>}
+                                            {canManageHR && hasPermission('delete_records') && normalizeEmployeeStatus(emp.status) !== 'terminated' && <button title="أرشفة الموظف" onClick={() => archiveEmployee(emp)} className={`${voucherIconBtnClass} text-red-700`}><Trash2 size={16} /></button>}
                                         </div>}
                                     </div>
                                 </div>
@@ -1555,7 +1804,8 @@ export const HRModule: React.FC = () => {
                                         <td className={`${voucherTdClass} font-bold text-slate-800`}>{comm.employeeName}</td>
                                         <td className={voucherTdClass}>
                                             <p className="tabular-nums font-bold text-xs text-brand-navy">{comm.contractNumber}</p>
-                                            <p className="text-xs text-slate-500 mt-0.5 font-bold">قيمة العقد: {money(comm.contractValue)}</p>
+                                            <p className="text-xs text-slate-500 mt-0.5 font-bold">قيمة العقد شامل الضريبة: {money(comm.contractValue)} · الأساس قبل الضريبة: {money(commissionRecordBasis(comm))}</p>
+                                            <p className="text-xs text-slate-500 mt-0.5 font-bold">شرط الاستحقاق: {comm.accrualTrigger === 'collection' ? 'عند التحصيل' : comm.accrualTrigger === 'delivery' ? 'عند التسليم' : 'عند التعاقد'}{comm.approvedByName ? ` · اعتمدها: ${comm.approvedByName}` : ''}</p>
                                         </td>
                                         <td className={`${voucherTdClass} text-center tabular-nums font-bold`}>{comm.commissionPercentage}%</td>
                                         <td className={`${voucherTdClass} text-center font-black text-brand-teal-dark tabular-nums text-base`}>{money(comm.commissionAmount)}</td>
@@ -1575,7 +1825,8 @@ export const HRModule: React.FC = () => {
                                         </td>
                                         <td className={`${voucherTdClass} text-center`}>
                                             <div className="flex items-center justify-center gap-2">
-                                                {canManageHR && comm.status === 'pending' && (
+                                                {canManageHR && comm.status === 'pending' && comm.createdBy !== currentUser?.id && (
+                                                    <>
                                                     <button
                                                         onClick={() => updateCommissionStatus(comm.id, 'approved')}
                                                         className={voucherBtnPrimaryClass}
@@ -1583,6 +1834,17 @@ export const HRModule: React.FC = () => {
                                                     >
                                                         اعتماد
                                                     </button>
+                                                    <button
+                                                        onClick={() => updateCommissionStatus(comm.id, 'rejected')}
+                                                        className={voucherBtnClass}
+                                                        title="رفض العمولة"
+                                                    >
+                                                        رفض
+                                                    </button>
+                                                    </>
+                                                )}
+                                                {canManageHR && comm.status === 'pending' && comm.createdBy === currentUser?.id && (
+                                                    <span className="font-bold text-slate-500">أنشأتها أنت؛ يعتمدها مدير آخر</span>
                                                 )}
                                                 <button title="طباعة كشف العمولة" onClick={() => setPrintCommission(comm)} className={voucherIconBtnClass}><Printer size={15} /></button>
                                                 {canManageHR && hasPermission('delete_records') && comm.status === 'pending' && <button title="حذف العمولة" onClick={() => handleDeleteRecord('jilco_hr_commissions', comm.id, `عمولة ${comm.employeeName}`)} className={`${voucherIconBtnClass} text-red-700`}><Trash2 size={16} /></button>}
@@ -1636,8 +1898,16 @@ export const HRModule: React.FC = () => {
                                         onChange={e => { setApplyGosiDeduction(e.target.checked); setGeneratedPayrolls([]); setPayrollMessage(''); }}
                                         className="h-4 w-4 accent-brand-teal"
                                     />
-                                    خصم التأمينات
+                                    خصم التأمينات (سعودي 9.75% موظف / 11.75% صاحب عمل؛ مقيم أخطار 2% صاحب عمل فقط)
                                 </label>
+                                {!applyGosiDeduction && (
+                                    <div>
+                                        <label htmlFor="hr-gosi-override" className={voucherLabelClass}>سبب إيقاف التأمينات الموثق *</label>
+                                        <input id="hr-gosi-override" title="سبب إيقاف التأمينات" type="text" value={gosiOverrideReason}
+                                            onChange={e => { setGosiOverrideReason(e.target.value); setGeneratedPayrolls([]); }}
+                                            className={voucherInputClass} placeholder="مثال: غير مسجل بالتأمينات بعد" />
+                                    </div>
+                                )}
                                 <div>
                                     <label htmlFor="hr-payroll-bank" className={voucherLabelClass}>حساب صرف الرواتب</label>
                                     <select id="hr-payroll-bank" title="حساب صرف الرواتب"
@@ -1658,6 +1928,69 @@ export const HRModule: React.FC = () => {
                         </div>
 
                         {payrollMessage && <p role="status" className="m-0 rounded border border-slate-300 bg-white px-2.5 py-1.5 font-bold text-slate-800">{payrollMessage}</p>}
+                        {canManageHR && (
+                            <section className={voucherSectionClass} aria-label="قواعد الرواتب والتأمينات">
+                                <div className="flex flex-wrap items-center gap-2">
+                                    <h2 className={`${voucherSectionTitleClass} mb-0`}>قواعد الرواتب (تأمينات/عمولات/أوفر تايم)</h2>
+                                    <span className="flex-1" />
+                                    {!payrollRulesForm && (
+                                        <button className={voucherBtnClass} title="تحميل قواعد شهر المسير"
+                                            onClick={async () => {
+                                                const rules = await getHRPayrollRules(payrollMonth).catch(() => null);
+                                                setPayrollRulesForm({ ...HR_DEFAULT_RULES, ...(rules || {}), effectiveMonth: payrollMonth });
+                                            }}>تحميل قواعد {payrollMonth}</button>
+                                    )}
+                                </div>
+                                {payrollRulesForm && (
+                                    <div className="mt-2 grid gap-3">
+                                        <p className="m-0 font-bold text-slate-600">افتراضيات صحيحة: سعودي موظف 9.75% وصاحب عمل 11.75% شامل أخطار 2% على الأساسي+السكن بحد خاضع 45,000؛ مقيم أخطار 2% صاحب عمل فقط. تُحفظ كقاعدة سارية من شهر المسير.</p>
+                                        <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+                                            {([
+                                                ['gosiRate', 'تأمينات الموظف السعودي (نسبة)'],
+                                                ['gosiEmployerRate', 'تأمينات صاحب العمل سعودي (نسبة)'],
+                                                ['gosiResidentEmployerRate', 'أخطار المقيم صاحب عمل (نسبة)'],
+                                                ['gosiWageCap', 'حد الأجر الخاضع'],
+                                                ['commissionCapPercent', 'سقف نسبة العمولة %'],
+                                                ['overtimeMonthlyCapHours', 'حد الأوفر تايم الشهري (ساعة)'],
+                                                ['overtimeMultiplier', 'معامل الأوفر تايم'],
+                                                ['overtimeRestDayMultiplier', 'معامل يوم الراحة/العطلة'],
+                                                ['daysPerMonth', 'أيام الشهر'],
+                                                ['hoursPerDay', 'ساعات اليوم'],
+                                            ] as Array<[string, string]>).map(([field, label]) => (
+                                                <div key={field}>
+                                                    <label htmlFor={`hr-rule-${field}`} className={voucherLabelClass}>{label}</label>
+                                                    <input id={`hr-rule-${field}`} title={label} type="number" step="any" min={0}
+                                                        className={voucherInputClass} value={payrollRulesForm[field] ?? ''}
+                                                        onChange={e => setPayrollRulesForm({ ...payrollRulesForm, [field]: Number(e.target.value) })} />
+                                                </div>
+                                            ))}
+                                        </div>
+                                        <div className="flex flex-wrap gap-2">
+                                            <button className={voucherBtnPrimaryClass} title="حفظ قواعد الرواتب"
+                                                onClick={async () => {
+                                                    const record = { id: `RULES-${payrollMonth}`, ...payrollRulesForm, effectiveMonth: payrollMonth };
+                                                    const { data: authData } = await supabase.auth.getUser();
+                                                    const { data: profile } = authData.user
+                                                        ? await supabase.from('app_users').select('company_id').eq('id', authData.user.id).single()
+                                                        : { data: null };
+                                                    const { error: rulesError } = profile?.company_id
+                                                        ? await supabase.from('jilco_realtime_data').upsert({
+                                                            company_id: profile.company_id,
+                                                            collection: 'jilco_hr_payroll_rules',
+                                                            record_id: record.id, data: record,
+                                                            updated_at: new Date().toISOString(),
+                                                        }, { onConflict: 'company_id,collection,record_id' })
+                                                        : { error: new Error('company not found') };
+                                                    const saved = !rulesError;
+                                                    setPayrollMessage(saved ? `حُفظت قواعد الرواتب سارية من ${payrollMonth}.` : 'تعذر حفظ قواعد الرواتب؛ تحقق من الصلاحية والاتصال.');
+                                                    if (saved) setPayrollRulesForm(null);
+                                                }}>حفظ القواعد من {payrollMonth}</button>
+                                            <button className={voucherBtnClass} onClick={() => setPayrollRulesForm(null)}>إلغاء</button>
+                                        </div>
+                                    </div>
+                                )}
+                            </section>
+                        )}
                         {savedPayrollsForMonth.length > 0 && (
                             <section className={voucherSectionClass} aria-labelledby="saved-payrolls-heading">
                                 <div className="flex flex-wrap items-center gap-2">
@@ -1747,14 +2080,14 @@ export const HRModule: React.FC = () => {
                                             <Printer size={15} /> طباعة المسير
                                         </button>
                                         {canApprovePayroll && generatedPayrolls.some(record => record.status === 'pending') && <button
-                                            disabled={approvingPayroll || Boolean(paymentDraft)}
+                                            disabled={approvingPayroll || Boolean(paymentDraft) || generatedPayrolls.some(record => record.status === 'pending' && record.generatedBy === currentUser?.id)}
                                             onClick={handleApprovePayroll}
                                             className={voucherBtnPrimaryClass}
                                         >
                                             <Save size={15} /> {approvingPayroll ? 'جارٍ الاعتماد…' : 'اعتماد المسير وتسجيل الدفعات'}
                                         </button>}
                                         {canApprovePayroll && generatedPayrolls.some(record => record.status === 'pending') && <button
-                                            disabled={approvingPayroll || Boolean(paymentDraft)}
+                                            disabled={approvingPayroll || Boolean(paymentDraft) || generatedPayrolls.some(record => record.status === 'pending' && record.generatedBy === currentUser?.id)}
                                             onClick={handleApprovePayrollOnly}
                                             className={voucherBtnClass}
                                         >
@@ -1767,6 +2100,10 @@ export const HRModule: React.FC = () => {
                                         ? 'المسير محفوظ كمسودة معلقة ويظهر في صندوق اعتمادات لوحة المدير. الاعتماد منفصل عن الصرف.'
                                         : 'المسير معتمد ومحفوظ. الطباعة وكشوف الرواتب متاحة.'}
                                     {canApprovePayroll && generatedPayrolls.some(record => record.status === 'pending') ? ' اترك الدفعة الأولى فارغة لصرف كامل صافي الراتب.' : ''}
+                                    {generatedPayrolls.some(record => record.status === 'pending' && record.generatedBy === currentUser?.id)
+                                        ? ' ولّدت هذا المسير بنفسك؛ الاعتماد والصرف لمدير آخر (المحاسب يولّد والمدير يعتمد).'
+                                        : generatedPayrolls.some(record => record.status === 'pending' && record.generatedByName)
+                                            ? ` ولّده: ${generatedPayrolls.find(record => record.generatedByName)?.generatedByName}.` : ''}
                                 </p>
                                 <div className="overflow-x-auto">
                                     <table className="w-full min-w-[1180px] border-collapse text-right">
@@ -1794,7 +2131,7 @@ export const HRModule: React.FC = () => {
                                                     <td className={`${voucherTdClass} tabular-nums text-red-600`}>{money(pr.gosiDeduction)}</td>
                                                     <td className={`${voucherTdClass} tabular-nums text-brand-teal font-bold`}>{money(pr.commissions)}{(pr.overtimeAmount ?? 0) > 0 && <span className="block text-xs text-slate-600">إضافي: {money(pr.overtimeAmount ?? 0)}</span>}</td>
                                                     <td className={voucherTdClass}>
-                                                        {canApprovePayroll ? <>
+                                                        {canEnterHR && pr.status === 'pending' ? <>
                                                         <input 
                                                             type="number" 
                                                             aria-label={`مكافآت ${pr.employeeName}`} min={0} step={0.01} value={pr.bonuses || ''}
@@ -1807,7 +2144,7 @@ export const HRModule: React.FC = () => {
                                                     </td>
                                                     <td className={`${voucherTdClass} tabular-nums text-red-600`}>{money(pr.loanDeduction + pr.absenceDeduction)}</td>
                                                     <td className={voucherTdClass}>
-                                                        {canApprovePayroll ? <>
+                                                        {canEnterHR && pr.status === 'pending' ? <>
                                                         <input 
                                                             type="number" 
                                                             aria-label={`خصومات أخرى لـ ${pr.employeeName}`} min={0} step={0.01} value={pr.otherDeductions || ''}
@@ -1966,6 +2303,7 @@ export const HRModule: React.FC = () => {
                                         <th className={voucherThClass}>أيام الغياب</th>
                                         <th className={voucherThClass}>ساعات التأخير</th>
                                         <th className={voucherThClass}>ساعات إضافية</th>
+                                        <th className={voucherThClass}>اعتماد الأوفر تايم</th>
                                         <th className={voucherThClass}>ملاحظات</th>
                                     </tr>
                                 </thead>
@@ -1978,12 +2316,32 @@ export const HRModule: React.FC = () => {
                                                 <td className={`${voucherTdClass} tabular-nums`}>{att.month}</td>
                                                 <td className={`${voucherTdClass} tabular-nums font-bold text-red-600`}>{att.absenceDays > 0 ? att.absenceDays : '-'}</td>
                                                 <td className={`${voucherTdClass} tabular-nums font-bold text-amber-700`}>{att.delayHours > 0 ? att.delayHours : '-'}</td>
-                                                <td className={`${voucherTdClass} font-bold tabular-nums`}>{(att.overtimeHours ?? 0) > 0 ? att.overtimeHours : '-'}</td>
+                                                <td className={`${voucherTdClass} font-bold tabular-nums`}>
+                                                    {((att.overtimeHours ?? 0) + (att.overtimeRestDayHours ?? 0)) > 0
+                                                        ? <>{att.overtimeHours ?? 0} ساعة{(att.overtimeRestDayHours ?? 0) > 0 && <> + {att.overtimeRestDayHours} راحة/عطلة</>} × {money(att.overtimeRate ?? 0)}</>
+                                                        : '-'}
+                                                </td>
+                                                <td className={`${voucherTdClass} text-center`}>
+                                                    {att.overtimeStatus === 'pending' ? (
+                                                        <span className="flex flex-wrap items-center justify-center gap-1">
+                                                            <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-black text-amber-800">بانتظار اعتماد مشرف/مدير</span>
+                                                            {canManageHR && att.overtimeEnteredBy !== currentUser?.id && <>
+                                                                <button title="اعتماد الأوفر تايم" onClick={() => decideOvertime(att, 'approved')} className={voucherBtnPrimaryClass}>اعتماد</button>
+                                                                <button title="رفض الأوفر تايم" onClick={() => decideOvertime(att, 'rejected')} className={voucherBtnClass}>رفض</button>
+                                                            </>}
+                                                            {canManageHR && att.overtimeEnteredBy === currentUser?.id && <span className="font-bold text-slate-500">أدخلته أنت؛ يعتمده غيرك</span>}
+                                                        </span>
+                                                    ) : att.overtimeStatus === 'approved'
+                                                        ? <span className="rounded-full bg-green-100 px-2 py-0.5 text-[11px] font-black text-green-800">معتمد{att.overtimeApprovedByName ? ` — ${att.overtimeApprovedByName}` : ''}</span>
+                                                        : att.overtimeStatus === 'rejected'
+                                                            ? <span className="rounded-full bg-red-100 px-2 py-0.5 text-[11px] font-black text-red-800">مرفوض</span>
+                                                            : '-'}
+                                                </td>
                                                 <td className={`${voucherTdClass} font-bold text-slate-600`}>{att.notes || '-'}</td>
                                             </tr>
                                         );
                                     })}
-                                    {filteredAttendance.length === 0 && <tr><td colSpan={6} className="p-10 text-center font-bold text-slate-400">لا توجد سجلات حضور تطابق البحث والفلاتر.</td></tr>}
+                                    {filteredAttendance.length === 0 && <tr><td colSpan={7} className="p-10 text-center font-bold text-slate-400">لا توجد سجلات حضور تطابق البحث والفلاتر.</td></tr>}
                                 </tbody>
                             </table>
                         </div></div>
@@ -2093,11 +2451,11 @@ export const HRModule: React.FC = () => {
             {renderPrintOverlay()}
 
             {/* Modals */}
-            {canManageHR && showEmployeeForm && renderEmployeeForm()}
-            {canManageHR && showCommissionForm && renderCommissionForm()}
-            {canManageHR && showLoanForm && renderLoanForm()}
-            {canManageHR && showAttendanceForm && renderAttendanceForm()}
-            {canManageHR && showLeaveForm && renderLeaveForm()}
+            {canEnterHR && showEmployeeForm && renderEmployeeForm()}
+            {canEnterHR && showCommissionForm && renderCommissionForm()}
+            {canEnterHR && showLoanForm && renderLoanForm()}
+            {canEnterHR && showAttendanceForm && renderAttendanceForm()}
+            {canEnterHR && showLeaveForm && renderLeaveForm()}
             {renderEmployeeStatement()}
         </div>
     );
