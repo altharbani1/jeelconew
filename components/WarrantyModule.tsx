@@ -9,6 +9,7 @@ import { cloudService } from '../services/cloudService';
 import { useProject } from '../contexts/ProjectContext.tsx';
 import { ListPager, pageSlice, useListPage } from './PagedList.tsx';
 import { useDebouncedValue } from '../lib/useDebouncedValue.ts';
+import { findWarrantyContractConflict, warrantyDuplicateGroups } from '../lib/consistency.mjs';
 import { VoucherStats, voucherFontStyle, voucherInputClass, voucherLabelClass, voucherBtnClass, voucherBtnPrimaryClass, voucherBtnNavyClass, voucherThClass, voucherTdClass } from './VoucherPrint.tsx';
 
 const INITIAL_CONFIG: CompanyConfig = {
@@ -37,7 +38,7 @@ export const WarrantyModule: React.FC = () => {
     const { language } = useLanguage();
     const ui = (ar: string, en: string) => language === 'en' ? en : ar;
     const { customers } = useSales();
-    const { warranties, saveProjectRecord, deleteProjectRecord } = useProject();
+    const { warranties, contracts, saveProjectRecord, deleteProjectRecord } = useProject();
 
     const [viewMode, setViewMode] = useState<'list' | 'editor'>('list');
     const [searchTerm, setSearchTerm] = useState('');
@@ -172,6 +173,20 @@ export const WarrantyModule: React.FC = () => {
             .some(years => years != null && (!Number.isInteger(years) || years < 1 || years > 30))) {
             return setError(ui('مدة التغطية من ١ إلى ٣٠ سنة', 'Coverage must be between 1 and 30 whole years'));
         }
+        // One certificate per contract (package C): block creating, or
+        // moving onto, a contract that already has a certificate.
+        // Editing an existing duplicate without changing its contract
+        // stays allowed; nothing is auto-deleted.
+        const stored = warranties.find((w: WarrantyData) => w.id === currentWarranty.id);
+        const contractChanged = !stored
+            || (stored.contractId || '') !== (currentWarranty.contractId || '')
+            || (stored.contractNumber || '') !== (currentWarranty.contractNumber || '');
+        if (contractChanged) {
+            const conflict = findWarrantyContractConflict(currentWarranty, warranties);
+            if (conflict) return setError(ui(
+                `يوجد شهادة ضمان مسجلة لهذا العقد مسبقًا (${conflict.certificateNumber})؛ لا تُنشأ شهادة ثانية للعقد نفسه. عدّل الشهادة الموجودة أو اختر عقدًا آخر.`,
+                `A warranty certificate already exists for this contract (${conflict.certificateNumber}); a second one cannot be created.`));
+        }
         setSaving(true);
         setError('');
         try {
@@ -232,9 +247,14 @@ export const WarrantyModule: React.FC = () => {
         ).sort((left: WarrantyData, right: WarrantyData) =>
             (right.date || '').localeCompare(left.date || '') || (right.certificateNumber || '').localeCompare(left.certificateNumber || '')
         );
+        const duplicateGroups = warrantyDuplicateGroups(warranties);
+        const duplicateIds = new Set(duplicateGroups.flatMap(group => group.certificates.map((w: any) => w.id)));
         const badge = (warranty: WarrantyData) => {
             const status = statuses.find(item => item.value === statusOf(warranty))!;
-            return <span className={'inline-block rounded-full px-2.5 py-0.5 text-[11px] font-black ' + status.style}>{status.label}</span>;
+            return <span className="inline-flex flex-wrap gap-1">
+                <span className={'inline-block rounded-full px-2.5 py-0.5 text-[11px] font-black ' + status.style}>{status.label}</span>
+                {duplicateIds.has(warranty.id) && <span className="inline-block rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-black text-amber-900">⚠ {ui('مكررة محتملة', 'Possible duplicate')}</span>}
+            </span>;
         };
         const actions = (warranty: WarrantyData) => (
             <div className="flex flex-wrap items-center gap-1.5">
@@ -267,6 +287,10 @@ export const WarrantyModule: React.FC = () => {
                         { label: ui('منتهية', 'Expired'), value: String(warranties.filter(w => statusOf(w) === 'expired').length), tone: 'red' },
                     ]} />
                     {error && <p role="alert" className="rounded border border-red-200 bg-red-50 px-3 py-2 font-bold text-red-800">{error}</p>}
+                    {duplicateGroups.length > 0 && <p role="alert" className="rounded border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-black text-amber-900">
+                        ⚠ {ui(`يوجد ${duplicateGroups.length} مجموعة شهادات مكررة محتملة لنفس العقد/المصعد (${duplicateGroups.map(g => g.certificateNumbers.join(' + ')).join('؛ ')}). لم تُحذف أي شهادة؛ راجعها وعدّل أو احذف يدويًا ما ثبت تكراره، واربط كل شهادة بعقدها لمنع التكرار مستقبلًا.`,
+                        `${duplicateGroups.length} possible duplicate certificate group(s) for the same contract/elevator. Nothing was deleted; review manually.`)}
+                    </p>}
                     <div className="overflow-hidden rounded-md border border-slate-300 bg-white">
                         <div className="space-y-2 border-b border-slate-300 p-3">
                             <p aria-live="polite" className="text-xs font-extrabold text-slate-500">{filteredWarranties.length} {ui('من', 'of')} {warranties.length} {ui('شهادة', 'certificates')}</p>
@@ -384,6 +408,17 @@ export const WarrantyModule: React.FC = () => {
                         <label htmlFor="warranty-input-1" className={voucherLabelClass}>{ui('اسم العميل', 'Customer name')}<input id="warranty-input-1" readOnly={readOnly} title="Customer Name" type="text" placeholder={ui('اسم العميل', 'Customer name')} value={currentWarranty.customerName} onChange={e => setCurrentWarranty({ ...currentWarranty, customerName: e.target.value })} className={voucherInputClass} /></label>
                         <label htmlFor="warranty-input-2" className={voucherLabelClass}>{ui('اسم المشروع / المبنى', 'Project / building')}<input id="warranty-input-2" readOnly={readOnly} title="Project Name" type="text" placeholder={ui('اسم المشروع / المبنى', 'Project / building')} value={currentWarranty.projectName} onChange={e => setCurrentWarranty({ ...currentWarranty, projectName: e.target.value })} className={voucherInputClass} /></label>
                         <label htmlFor="warranty-input-3" className={voucherLabelClass}>{ui('الموقع', 'Location')}<input id="warranty-input-3" readOnly={readOnly} title="Location" type="text" placeholder={ui('الموقع', 'Location')} value={currentWarranty.location} onChange={e => setCurrentWarranty({ ...currentWarranty, location: e.target.value })} className={voucherInputClass} /></label>
+                        <label className={voucherLabelClass}>{ui('العقد المرتبط (شهادة واحدة لكل عقد)', 'Linked contract (one certificate per contract)')}
+                            <select disabled={readOnly} title={ui('اختر العقد المرتبط بالشهادة', 'Select linked contract')} className={voucherInputClass}
+                                value={currentWarranty.contractId || ''}
+                                onChange={e => { const row: any = (contracts || []).find((c: any) => (c.data?.id || c.id) === e.target.value);
+                                    const data = row?.data || row;
+                                    setCurrentWarranty({ ...currentWarranty, contractId: e.target.value || undefined, contractNumber: data?.number || undefined }); }}>
+                                <option value="">{ui('-- دون ربط بعقد --', '-- No contract link --')}</option>
+                                {(contracts || []).map((c: any) => { const data = c.data || c; return data?.id ? <option key={data.id} value={data.id}>{data.number || data.id}{data.secondPartyName ? ` — ${data.secondPartyName}` : ''}</option> : null; })}
+                            </select>
+                        </label>
+                        {currentWarranty.contractNumber && <p className="text-[11px] font-bold text-slate-500">{ui('مرتبطة بالعقد', 'Linked to contract')} <span dir="ltr">{currentWarranty.contractNumber}</span></p>}
                     </div>
 
                     <div className="space-y-2">

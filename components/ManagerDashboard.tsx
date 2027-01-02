@@ -13,6 +13,8 @@ import { useHR } from '../contexts/HRContext.tsx';
 import { useSubcontract } from '../contexts/SubcontractContext.tsx';
 import { useManager } from '../contexts/ManagerContext.tsx';
 import { computeProjectFinance } from '../lib/projectFinance.mjs';
+import { displayQuoteStatus } from '../lib/quotes.mjs';
+import { resolveProjectContract } from '../lib/consistency.mjs';
 import {
   BANK_ACCOUNTS_COLLECTION, APPROVALS_COLLECTION, APPROVAL_SETTINGS_COLLECTION,
   approvalLimitFor, buildApprovalRecord, canApproveAmount, collectPendingApprovals,
@@ -126,7 +128,7 @@ export const ManagerDashboard: React.FC<{ setView?: (view: SystemView) => void }
         // claims must not double across projects).
         const finance = computeProjectFinance({
           project,
-          contract: contractRows.find((contract: any) => contract.id === project.contractId),
+          contract: resolveProjectContract(project, contractRows).contract || undefined,
           claims: claimRows, invoices: invoiceRows, receipts: receiptRows,
           purchases: purchaseRows, subcontracts, expenses: expenseRows, inventoryTransactions,
           taxNotes, supplierPayments, allProjects: projectRows,
@@ -139,10 +141,11 @@ export const ManagerDashboard: React.FC<{ setView?: (view: SystemView) => void }
       })
       .sort((a: any, b: any) => Number((b.finance.margin ?? 0) < 0) - Number((a.finance.margin ?? 0) < 0));
 
-    const openQuotes = unwrapAll(quotes).filter((quote: any) => {
-      const details = quote.details || quote;
-      return ['draft', 'sent'].includes(details.status || quote.status || 'draft');
-    });
+    // Derived status: expired drafts/sent and converted quotes are not
+    // open (package C), matching the quotes screen counters.
+    const openQuotes = unwrapAll(quotes).filter((quote: any) =>
+      ['draft', 'sent'].includes(displayQuoteStatus(
+        quote.details || quote, invoiceRows, contracts, quote.id, today)));
     const decidedQuotes = unwrapAll(quotes).filter((quote: any) =>
       ['accepted', 'rejected'].includes((quote.details || quote).status || quote.status));
     const acceptedQuotes = decidedQuotes.filter((quote: any) =>
@@ -484,7 +487,11 @@ export const ManagerDashboard: React.FC<{ setView?: (view: SystemView) => void }
           {statCard(`محصّل ${periodLabels[period]}`, money(data.collectedPeriod),
             'من سندات القبض', 'receipts')}
           {statCard('مستحق لنا (صافي)', money(data.receivables.total),
-            `إجمالي ${money(data.receivables.grossTotal)} · متأخر ${money(data.receivables.overdue)}`
+            `ذمم فواتير ${money(data.receivables.breakdown.invoiceTotal)}`
+            + ` + مطالبات ${money(data.receivables.breakdown.claimTotal)}`
+            + (data.receivables.breakdown.debitNoteTotal > 0
+              ? ` + إشعارات مدينة ${money(data.receivables.breakdown.debitNoteTotal)}` : '')
+            + ` = إجمالي ${money(data.receivables.grossTotal)} · متأخر ${money(data.receivables.overdue)}`
             + (data.receivables.creditBalance > 0
               ? ` · رصيد دائن للعملاء ${money(data.receivables.creditBalance)}` : ''), 'invoices',
             data.receivables.overdue > 0 ? 'text-rose-700' : 'text-brand-navy')}
@@ -996,6 +1003,11 @@ export const ManagerDashboard: React.FC<{ setView?: (view: SystemView) => void }
                     <button type="button" onClick={() => go('invoices')}
                       className="flex w-full items-center justify-between rounded border border-slate-200 px-2.5 py-2 text-xs font-bold">
                       <span>{row.customer}
+                        {row.claimAmount > 0 && (
+                          <span className="block text-[10px] text-slate-500">
+                            فواتير {money(row.invoiceAmount)} + مطالبات {money(row.claimAmount)}
+                          </span>
+                        )}
                         {row.creditBalance > 0 && (
                           <span className="block text-[10px] text-teal-700">
                             إجمالي {money(row.grossAmount)} − رصيد دائن {money(row.creditBalance)}

@@ -13,6 +13,9 @@ import { useProject } from '../contexts/ProjectContext';
 import { getSalesInvoiceTotal } from '../lib/financialCalculations';
 import { belongsToCustomer } from '../lib/customerMatching.mjs';
 import { adjustedInvoiceAmounts, derivedInvoiceStatus } from '../lib/taxNotes.mjs';
+import { computeReceivables } from '../lib/managerDashboard.mjs';
+import { customerDataQuality } from '../lib/consistency.mjs';
+import { displayQuoteStatus } from '../lib/quotes.mjs';
 import { CustomerSites } from './CustomerSites';
 import { ShareButton } from './ShareButton';
 import {
@@ -66,6 +69,8 @@ const QUOTE_STATUS: Record<string, { label: string; tone: 'in' | 'ok' | 'out' | 
   sent: { label: 'بانتظار الرد', tone: 'in' },
   accepted: { label: 'مقبول', tone: 'ok' },
   rejected: { label: 'مرفوض', tone: 'out' },
+  expired: { label: 'منتهي الصلاحية', tone: 'out' },
+  converted: { label: 'محوَّل', tone: 'ok' },
 };
 
 type ViewMode = 'list' | 'form' | 'profile' | 'statement';
@@ -337,6 +342,15 @@ export const CustomerModule: React.FC<{ statementOnly?: boolean }> = ({ statemen
   const dueFollowUps = (customers as Customer[]).filter(c => c.followUpDate && c.followUpDate <= today);
   const dueCustomers = (customers as Customer[]).filter(c => (balances.get(c.id) || 0) > 0.005);
   const totalDue = dueCustomers.reduce((s, c) => s + (balances.get(c.id) || 0), 0);
+  // Same receivables source as home/manager (package C): the balance
+  // column is the invoice statement only; open claims sit on top.
+  const receivables = useMemo(() => computeReceivables(
+    { invoices: allInvoices, claims, taxNotes: allTaxNotes }, riyadhToday()),
+  [allInvoices, claims, allTaxNotes]);
+  // Detection only: flags likely test/duplicate/incomplete customer
+  // records for the manager. Nothing is edited or deleted from here.
+  const dataQuality = useMemo(() => customerDataQuality(customers), [customers]);
+  const isManager = ['admin', 'manager'].includes(currentUser?.role || '');
 
   const filteredCustomers = (customers as Customer[]).filter(customer => {
     const balance = balances.get(customer.id) || 0;
@@ -785,6 +799,30 @@ export const CustomerModule: React.FC<{ statementOnly?: boolean }> = ({ statemen
           ))}
         </div>
 
+        <p className="rounded-md border border-brand-navy/30 bg-white px-3 py-2 text-xs font-black text-brand-navy">
+          تفكيك المستحق (نفس مصدر الرئيسية ولوحة المدير): ذمم فواتير {money(receivables.breakdown.invoiceTotal)} ر.س
+          {' '}+ مطالبات مفتوحة {money(receivables.breakdown.claimTotal)} ر.س ({receivables.breakdown.claimCount})
+          {receivables.breakdown.debitNoteTotal > 0 && <> + إشعارات مدينة {money(receivables.breakdown.debitNoteTotal)} ر.س</>}
+          {' '}= إجمالي {money(receivables.breakdown.grossTotal)} ر.س
+          {receivables.breakdown.creditBalance > 0 && <> − رصيد دائن {money(receivables.breakdown.creditBalance)} ر.س</>}
+          {' '}= صافي {money(receivables.total)} ر.س.
+          <span className="block font-bold text-slate-500">عمود «الرصيد المستحق» أدناه وكشف الحساب للفواتير فقط ولا يشمل المطالبات؛ لذلك كان مجموع أرصدة العملاء أقل من مستحق الرئيسية بمقدار المطالبات.</span>
+        </p>
+        {isManager && dataQuality.flaggedCount > 0 && (
+          <section className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-900" aria-label="جودة بيانات العملاء">
+            <h2 className="mb-1 text-[13px] font-black">⚠ جودة بيانات العملاء — كشف فقط، لا حذف ولا تعديل تلقائي ({dataQuality.flaggedCount} سجل موسوم من {dataQuality.total})</h2>
+            <ul className="flex flex-wrap gap-x-4 gap-y-1">
+              <li>أسماء قصيرة/تجريبية محتملة: {dataQuality.counts.shortOrTestName}</li>
+              <li>أسماء مكررة: {dataQuality.counts.duplicateName}</li>
+              <li>شركات مصنفة «فرد»: {dataQuality.counts.companyAsIndividual}</li>
+              <li>هاتف مفقود: {dataQuality.counts.missingPhone}</li>
+              <li>هاتف ناقص/غير صالح: {dataQuality.counts.invalidPhone}</li>
+              <li>هاتف مكرر: {dataQuality.counts.duplicatePhone}</li>
+            </ul>
+            <p className="mt-1 font-bold">راجع السجلات الموسومة يدويًا من البحث والتصفية قبل أي تنظيف؛ قد تكون بعضها عملاء حقيقيين ببيانات ناقصة.</p>
+          </section>
+        )}
+
         <div className={voucherSectionClass}>
           <div className="grid grid-cols-2 gap-2 lg:grid-cols-[2fr_1fr_1fr_1fr_auto]">
             <div className="col-span-2 lg:col-span-1">
@@ -858,7 +896,7 @@ export const CustomerModule: React.FC<{ statementOnly?: boolean }> = ({ statemen
           <ListPager total={filteredCustomers.length} page={listPage} onPage={setListPage} />
         </div>
         <p className="rounded-md border border-brand-teal/40 bg-brand-teal-soft px-3 py-2 text-xs font-bold text-brand-teal-dark">
-          الرصيد محسوب من الفواتير غير الملغاة ناقص سندات القبض والمدفوعات التاريخية، كما في كشف الحساب. المستندات القديمة باسم مطابق لأكثر من عميل لا تُحتسب حتى تُربط بمعرّف العميل.
+          الرصيد محسوب من الفواتير غير الملغاة ناقص سندات القبض والمدفوعات التاريخية، كما في كشف الحساب، ولا يشمل المطالبات المالية المفتوحة (تظهر في تفكيك المستحق أعلاه). المستندات القديمة باسم مطابق لأكثر من عميل لا تُحتسب حتى تُربط بمعرّف العميل.
         </p>
       </>,
     );
@@ -1042,7 +1080,7 @@ export const CustomerModule: React.FC<{ statementOnly?: boolean }> = ({ statemen
           </tr></thead>
           <tbody>
             {rows.map(quote => {
-              const status = QUOTE_STATUS[quote.details?.status] || { label: 'محفوظ', tone: 'neutral' as const };
+              const status = QUOTE_STATUS[displayQuoteStatus(quote.details || {}, allInvoices, projectContracts, quote.id, riyadhToday())] || { label: 'محفوظ', tone: 'neutral' as const };
               return (
                 <tr key={quote.id} className="hover:bg-slate-50">
                   <td className={`${voucherTdClass} font-extrabold text-brand-navy`} dir="ltr">{quote.details?.number || '—'}</td>

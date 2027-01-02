@@ -11,7 +11,7 @@ import { useData } from '../contexts/DataContext.tsx';
 import { loggerService } from '../services/loggerService.ts';
 import { openPdfForPrinting } from '../lib/pdfShareService.ts';
 import { voucherBtnClass, voucherBtnNavyClass, voucherBtnPrimaryClass, voucherFontStyle, voucherIconBtnClass, voucherInputClass, voucherTdClass, voucherThClass, VoucherBadge } from './VoucherPrint.tsx';
-import { QUOTE_STATUS_LABELS, appendQuoteHistory, canConvertQuote, effectiveQuoteStatus, isQuoteLocked, nextQuoteNumber, normalizeQuoteDetails, normalizeQuoteItems, quoteAmounts, quoteConversionState, quoteExpiryDate, quoteVersionNumber } from '../lib/quotes.mjs';
+import { QUOTE_STATUS_LABELS, appendQuoteHistory, canConvertQuote, displayQuoteStatus, effectiveQuoteStatus, isQuoteLocked, nextQuoteNumber, normalizeQuoteDetails, normalizeQuoteItems, quoteAmounts, quoteConversionState, quoteExpiryDate, quoteVersionNumber } from '../lib/quotes.mjs';
 import { contractAmountsFromBeforeTax, nextContractNumber } from '../lib/contracts.mjs';
 import { supabase } from '../services/supabaseClient';
 
@@ -231,7 +231,8 @@ export const QuoteModule: React.FC = () => {
         const allowed = (quote.details.status === 'draft' && status === 'sent')
             || (quote.details.status === 'sent' && (status === 'accepted' || status === 'rejected'));
         if (!allowed) { alert('انتقال الحالة غير مسموح من الحالة الحالية.'); return; }
-        if (status === 'sent') { const error = validate(quote.details, quote.items); if (error) { alert(error); return; } }
+        if (status === 'sent') { const error = validate(quote.details, quote.items); if (error) { alert(error); return; }
+            if (effectiveQuoteStatus(quote.details, localDateString()) === 'expired') { alert('انتهت صلاحية العرض؛ حدّث تاريخه أو مدة صلاحيته في المحرر ثم أرسله، أو أنشئ إصدارًا جديدًا.'); return; } }
         const label = (QUOTE_STATUS_LABELS as Record<string, string>)[status] || status;
         if (!window.confirm(`تغيير حالة العرض ${quote.details.number} إلى «${label}»؟ ${status==='sent'?'سيُقفل العرض عن التعديل.':''}`)) return;
         const now = new Date().toISOString();
@@ -358,14 +359,21 @@ export const QuoteModule: React.FC = () => {
     };
 
     const search = searchTerm.trim().toLocaleLowerCase();
+    // Derived display status (package C): expired drafts read «منتهي»
+    // and converted quotes read «محوَّل» in list, filters and counters.
+    const effOf = (q: SavedQuote) => displayQuoteStatus(q.details, invoices, contracts, q.id, localDateString());
+    const statusCounts = useMemo(()=>{ const counts: Record<string, number> = { all: normalizedQuotes.length };
+        normalizedQuotes.forEach(q=>{ const eff = effOf(q); counts[eff] = (counts[eff]||0)+1; }); return counts;
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    },[normalizedQuotes,invoices,contracts]);
     const filtered = useMemo(()=>normalizedQuotes.filter(q=>{
-        const eff = effectiveQuoteStatus(q.details);
+        const eff = effOf(q);
         if (statusFilter!=='all' && eff!==statusFilter) return false;
         if (customerFilter && q.details.customerId!==customerFilter) return false;
         if (dateFrom && q.details.date<dateFrom) return false;
         if (dateTo && q.details.date>dateTo) return false;
         return !search || [q.details.number,q.details.customerName,q.details.projectName].some(v=>String(v||'').toLocaleLowerCase().includes(search));
-    }).sort((a,b)=>String(b.details.date||'').localeCompare(String(a.details.date||''))||String(b.details.number).localeCompare(String(a.details.number),undefined,{numeric:true})),[normalizedQuotes,search,statusFilter,customerFilter,dateFrom,dateTo]);
+    }).sort((a,b)=>String(b.details.date||'').localeCompare(String(a.details.date||''))||String(b.details.number).localeCompare(String(a.details.number),undefined,{numeric:true})),[normalizedQuotes,search,statusFilter,customerFilter,dateFrom,dateTo,invoices,contracts]);
     const pageSize=25, pageCount=Math.max(1,Math.ceil(filtered.length/pageSize)), currentPage=Math.min(archivePage,pageCount);
     const visible=filtered.slice((currentPage-1)*pageSize,currentPage*pageSize);
     const monthPrefix=localDateString().slice(0,7);
@@ -373,13 +381,15 @@ export const QuoteModule: React.FC = () => {
     const stats=[
         ['عروض الشهر', String(monthQuotes.length)],
         ['قيمة عروض الشهر شاملة الضريبة', money(monthQuotes.reduce((s,q)=>s+quoteAmounts(q.items).grandTotal,0))],
-        ['بانتظار الرد', String(normalizedQuotes.filter(q=>effectiveQuoteStatus(q.details)==='sent').length)],
-        ['مقبولة سارية', String(normalizedQuotes.filter(q=>effectiveQuoteStatus(q.details)==='accepted').length)],
+        ['بانتظار الرد', String(statusCounts.sent||0)],
+        ['مقبولة سارية', String(statusCounts.accepted||0)],
+        ['منتهية الصلاحية', String(statusCounts.expired||0)],
+        ['محوَّلة لعقد/فاتورة', String(statusCounts.converted||0)],
     ];
     const exportCsv=()=>{
         const rows=[['رقم العرض','العميل','المشروع','التاريخ','الانتهاء','قبل الضريبة','الضريبة','الإجمالي','الحالة','فاتورة','عقد']];
         for(const q of filtered){const a=quoteAmounts(q.items);const st=quoteConversionState(q.details,invoices,contracts,q.id);
-            rows.push([q.details.number,q.details.customerName,q.details.projectName,q.details.date,q.details.expiryDate||'',String(a.subtotal),String(a.taxAmount),String(a.grandTotal),(QUOTE_STATUS_LABELS as Record<string, string>)[effectiveQuoteStatus(q.details)] || effectiveQuoteStatus(q.details),st.invoiceNumber,st.contractNumber]);}
+            rows.push([q.details.number,q.details.customerName,q.details.projectName,q.details.date,q.details.expiryDate||'',String(a.subtotal),String(a.taxAmount),String(a.grandTotal),(QUOTE_STATUS_LABELS as Record<string, string>)[effOf(q)] || effOf(q),st.invoiceNumber,st.contractNumber]);}
         const csv='﻿'+rows.map(r=>r.map(c=>`"${String(c??'').replace(/"/g,'""')}"`).join(',')).join('\n');
         const link=document.createElement('a');link.href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));link.download='jeelco-quotes.csv';link.click();URL.revokeObjectURL(link.href);
     };
@@ -402,10 +412,10 @@ export const QuoteModule: React.FC = () => {
                     </div>
                 </header>
                 <div className="mb-3 flex flex-wrap gap-1.5">
-                    {[['all','الكل'],['draft','مسودة'],['sent','مرسل'],['accepted','مقبول'],['rejected','مرفوض'],['expired','منتهي']].map(([id,label])=>(
-                        <button key={id} onClick={()=>{setStatusFilter(id);setArchivePage(1);}} className={statusFilter===id?voucherBtnNavyClass:voucherBtnClass}>{label}</button>))}
+                    {[['all','الكل'],['draft','مسودة'],['sent','مرسل'],['accepted','مقبول'],['rejected','مرفوض'],['expired','منتهي'],['converted','محوَّل']].map(([id,label])=>(
+                        <button key={id} onClick={()=>{setStatusFilter(id);setArchivePage(1);}} className={statusFilter===id?voucherBtnNavyClass:voucherBtnClass}>{label} ({statusCounts[id]||0})</button>))}
                 </div>
-                <section className="mb-3 grid grid-cols-2 gap-2 lg:grid-cols-4">
+                <section className="mb-3 grid grid-cols-2 gap-2 lg:grid-cols-3 xl:grid-cols-6">
                     {stats.map(([label,value])=>(<div key={label} className="rounded-md border border-slate-300 bg-white p-3"><p className="text-xs font-extrabold text-slate-500">{label}</p><p className="mt-1 text-lg font-black text-brand-navy">{value}</p></div>))}
                 </section>
                 <section className="mb-3 grid gap-2 rounded-md border border-slate-300 bg-white p-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -417,14 +427,14 @@ export const QuoteModule: React.FC = () => {
                 <section className="overflow-x-auto rounded-md border border-slate-300 bg-white">
                     <table className="w-full min-w-[980px] text-[13px]">
                         <thead><tr>{['رقم العرض','العميل','المشروع','التاريخ','الانتهاء','قبل الضريبة','الضريبة','الإجمالي شاملًا','الحالة','التحويل','إجراءات'].map(h=><th key={h} className={voucherThClass}>{h}</th>)}</tr></thead>
-                        <tbody>{visible.map(q=>{const a=quoteAmounts(q.items);const eff=effectiveQuoteStatus(q.details);const st=quoteConversionState(q.details,invoices,contracts,q.id);const conv=canConvertQuote(q.details);
+                        <tbody>{visible.map(q=>{const a=quoteAmounts(q.items);const eff=effOf(q);const st=quoteConversionState(q.details,invoices,contracts,q.id);const conv=canConvertQuote(q.details);
                             return (<tr key={q.id} className="hover:bg-slate-50">
                                 <td className={voucherTdClass+' font-black text-brand-navy'}>{q.details.number}{(q.details.version||1)>1?` · إصدار ${q.details.version}`:''}</td>
                                 <td className={voucherTdClass}>{q.details.customerName||'—'}</td><td className={voucherTdClass}>{q.details.projectName||'—'}</td>
                                 <td className={voucherTdClass}>{q.details.date}</td><td className={voucherTdClass}>{q.details.expiryDate||'—'}</td>
                                 <td className={voucherTdClass}>{money(a.subtotal)}</td><td className={voucherTdClass}>{money(a.taxAmount)}</td>
                                 <td className={voucherTdClass+' font-black text-brand-teal'}>{money(a.grandTotal)}</td>
-                                <td className={voucherTdClass}><VoucherBadge tone={eff==='accepted'?'ok':eff==='rejected'||eff==='expired'?'out':eff==='sent'?'in':'draft'}>{(QUOTE_STATUS_LABELS as Record<string, string>)[eff] || eff}</VoucherBadge></td>
+                                <td className={voucherTdClass}><VoucherBadge tone={eff==='accepted'||eff==='converted'?'ok':eff==='rejected'||eff==='expired'?'out':eff==='sent'?'in':'draft'}>{(QUOTE_STATUS_LABELS as Record<string, string>)[eff] || eff}</VoucherBadge></td>
                                 <td className={voucherTdClass+' text-xs font-bold'}>{[st.invoiceNumber&&`فاتورة ${st.invoiceNumber}`,st.contractNumber&&`عقد ${st.contractNumber}`].filter(Boolean).join(' · ')||'—'}</td>
                                 <td className={voucherTdClass}><div className="flex gap-1">
                                     <button title={q.details.status==='draft'?'تعديل':'عرض مقفل'} aria-label={`${q.details.status==='draft'?'تعديل':'عرض'} ${q.details.number}`} className={voucherIconBtnClass} onClick={()=>openEditor(q)}><Edit size={14}/></button>
@@ -454,7 +464,7 @@ export const QuoteModule: React.FC = () => {
     const toolbar = (
         <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-slate-300 bg-white p-2 print:hidden" style={voucherFontStyle}>
             <button className={voucherBtnClass} onClick={()=>setViewMode('list')}><ArrowRight size={15}/> العروض</button>
-            <span className="text-[13px] font-black text-brand-navy">{details.number} · {(QUOTE_STATUS_LABELS as Record<string, string>)[effectiveQuoteStatus(details)] || effectiveQuoteStatus(details)}{dirty?' · تعديلات غير محفوظة':''}</span>
+            <span className="text-[13px] font-black text-brand-navy">{details.number} · {(QUOTE_STATUS_LABELS as Record<string, string>)[displayQuoteStatus(details, invoices, contracts, currentQuoteId || '', localDateString())] || effectiveQuoteStatus(details)}{dirty?' · تعديلات غير محفوظة':''}</span>
             <span className="flex-1"/>
             {currentQuote?.details.status==='draft' && !dirty && <button className={voucherBtnNavyClass} onClick={()=>transition(currentQuote,'sent')}><Send size={15}/> إرسال وقفل</button>}
             {currentQuote?.details.status==='sent' && effectiveQuoteStatus(details)!=='expired' && <><button className={voucherBtnPrimaryClass} onClick={()=>transition(currentQuote,'accepted')}><CheckCircle2 size={15}/> قبول</button><button className={voucherBtnClass} onClick={()=>transition(currentQuote,'rejected')}><XCircle size={15}/> رفض</button></>}

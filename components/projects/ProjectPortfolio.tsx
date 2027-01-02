@@ -44,8 +44,9 @@ export const ProjectPortfolio: React.FC<{
   writeStatus: 'idle' | 'saving' | 'saved' | 'error';
   canEdit: boolean; canViewFinance: boolean;
   financeByProject: Map<string, ProjectFinanceSummary>;
+  contractWarnings?: Map<string, string>;
   onOpen: (id: string) => void; onCreate: () => void;
-}> = ({ projects, phases, today, syncStatus, writeStatus, canEdit, canViewFinance, financeByProject, onOpen, onCreate }) => {
+}> = ({ projects, phases, today, syncStatus, writeStatus, canEdit, canViewFinance, financeByProject, contractWarnings, onOpen, onCreate }) => {
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<Filter>('all');
   const [listPage, setListPage] = useState(1);
@@ -54,8 +55,14 @@ export const ProjectPortfolio: React.FC<{
     phases.forEach(phase => grouped.set(phase.projectId, [...(grouped.get(phase.projectId) || []), phase]));
     return grouped;
   }, [phases]);
-  const attentionByProject = useMemo(() => new Map(projects.map(project =>
-    [project.id, projectAttention(project, phasesByProject.get(project.id) || [], today)])), [projects, phasesByProject, today]);
+  const attentionByProject = useMemo(() => new Map(projects.map(project => {
+    const items = projectAttention(project, phasesByProject.get(project.id) || [], today);
+    const warning = contractWarnings?.get(project.id);
+    // A project with no linked contract is an explicit attention item,
+    // never a silent zero in the contract-value total (package C).
+    if (warning) items.push(warning);
+    return [project.id, items] as [string, string[]];
+  })), [projects, phasesByProject, today, contractWarnings]);
   const visible = useMemo(() => {
     const needle = query.trim().toLocaleLowerCase('ar');
     return projects.filter(project => {
@@ -69,9 +76,15 @@ export const ProjectPortfolio: React.FC<{
   }, [projects, phasesByProject, attentionByProject, query, filter]);
   const active = projects.filter(project => effectiveProjectStatus(project, phasesByProject.get(project.id) || []) === 'in_progress');
   const attentionCount = [...attentionByProject.values()].reduce((sum, items) => sum + items.length, 0);
-  const activeFinance = active.map(project => financeByProject.get(project.id)).filter(Boolean) as ProjectFinanceSummary[];
+  // Contract value covers running AND upcoming (not-started) projects:
+  // counting in-progress only read 0 while signed contracts sat in
+  // not-started projects (package C). Completed/stopped stay out.
+  const contractProjects = projects.filter(project =>
+    ['in_progress', 'not_started'].includes(effectiveProjectStatus(project, phasesByProject.get(project.id) || [])));
+  const activeFinance = contractProjects.map(project => financeByProject.get(project.id)).filter(Boolean) as ProjectFinanceSummary[];
   const contractValue = activeFinance.reduce((sum, item) => sum + item.revenueBeforeTax, 0);
   const collected = activeFinance.reduce((sum, item) => sum + item.collected, 0);
+  const unlinkedCount = contractProjects.filter(project => contractWarnings?.get(project.id)).length;
   const margins = activeFinance.map(item => item.forecastMargin).filter((value): value is number => value != null);
   const avgMargin = margins.length ? Math.round(margins.reduce((sum, value) => sum + value, 0) / margins.length * 10) / 10 : null;
   const hasError = writeStatus === 'error' || syncStatus === 'error';
@@ -96,7 +109,7 @@ export const ProjectPortfolio: React.FC<{
         { label: 'مشاريع نشطة', value: String(active.length), hint: `${projects.length} مشروع في السجل` },
         { label: 'يحتاج متابعة', value: String(attentionCount), tone: attentionCount ? 'red' : 'teal', hint: attentionCount ? 'عوائق وتأخير واعتمادات' : 'لا عناصر عاجلة' },
         ...(canViewFinance ? [
-          { label: 'قيمة عقود النشطة قبل الضريبة', value: fmtMoney(contractValue), hint: `المحصّل ${fmtMoney(collected)} ر.س`, tone: 'navy' as const },
+          { label: 'قيمة عقود الجارية والمقبلة قبل الضريبة', value: fmtMoney(contractValue), hint: `المحصّل ${fmtMoney(collected)} ر.س · ${contractProjects.length} مشروع${unlinkedCount ? ` · ⚠ ${unlinkedCount} بلا عقد مرتبط (قيمته غير محسوبة)` : ''}`, tone: unlinkedCount ? 'red' as const : 'navy' as const },
           { label: 'هامش متوقع متوسط', value: avgMargin == null ? '—' : `${avgMargin}%`, hint: avgMargin == null ? 'يرتبط بقيمة العقد والتكاليف' : 'بعد التكلفة الفعلية والملتزمة', tone: 'teal' as const },
         ] : [
           { label: 'مكتملة', value: String(projects.filter(p => p.status === 'completed').length) },
@@ -161,6 +174,7 @@ export const ProjectPortfolio: React.FC<{
                     <button type="button" onClick={() => onOpen(project.id)} className="text-right">
                       <span className="block max-w-[240px] truncate font-black text-brand-navy">{project.name || 'مشروع بلا اسم'}</span>
                       <span dir="ltr" className="mt-0.5 block text-right text-[11px] font-bold text-slate-500">{projectDisplayNumber(project)}</span>
+                      {contractWarnings?.get(project.id) && <span className="mt-0.5 block text-[11px] font-black text-rose-700">⚠ {contractWarnings.get(project.id)}</span>}
                     </button>
                   </td>
                   <td className={voucherTdClass}>

@@ -19,6 +19,7 @@ import {
 import { amountInArabicWords } from '../lib/invoiceCalculations.mjs';
 import { purchaseTaxAmounts, friendlyError } from '../lib/governance.mjs';
 import { useApprovalGate } from '../lib/useApprovalGate.ts';
+import { purchaseBalance, validateSupplierPayment } from '../lib/consistency.mjs';
 import {
   voucherFontStyle, voucherInputClass, voucherLabelClass, voucherSectionClass,
   voucherSectionTitleClass, voucherBtnClass, voucherBtnPrimaryClass, voucherBtnNavyClass,
@@ -360,9 +361,9 @@ export const PurchaseModule: React.FC<{ initialTab?: PurchaseTab; reportOnly?: b
     if (!currentPayment.supplierId || !currentPayment.amount) return alert('بيانات ناقصة');
     if (!(Number(currentPayment.amount) > 0)) return alert('مبلغ الدفعة يجب أن يكون أكبر من صفر');
     if (currentPayment.invoiceId) { const inv = invoices.find(i => i.id === currentPayment.invoiceId);
-      if (inv && Number(currentPayment.amount) > purchaseDueAmount(inv, payments) + 0.005) {
-        return alert(`الدفعة تتجاوز متبقي الفاتورة (${purchaseDueAmount(inv, payments).toFixed(2)} ر.س). لا يمكن تجاوز المتبقي؛ سجّل الفائض دفعة مقدمة للمورد دون ربط بفاتورة.`);
-      } }
+      const check = validateSupplierPayment({ amount: Number(currentPayment.amount), invoice: inv, payments, exceptPaymentId: currentPayment.id || '' });
+      if (inv && !check.ok) return alert(check.reason);
+    }
 
     const paymentData: SupplierPayment = {
       ...currentPayment as SupplierPayment,
@@ -501,7 +502,9 @@ setCurrentInvoice(prev => ({ ...prev, attachments: (prev.attachments || []).filt
             <div key={label as string} className="flex flex-wrap justify-between gap-x-3 border-b border-slate-200 px-3 py-2 font-extrabold print:py-1"><span>{label}</span><b dir="ltr" className="tabular-nums">{money(value as number)}</b></div>))}
           <div className="flex flex-wrap justify-between gap-x-3 bg-brand-navy px-3 py-2 text-base print:py-1 font-black text-white"><span>الإجمالي شامل الضريبة</span><b dir="ltr" className="tabular-nums">{money(grand)}</b></div>
           <div className="flex flex-wrap justify-between gap-x-3 border-b border-slate-200 px-3 py-2 font-extrabold print:py-1"><span>المدفوع</span><b dir="ltr" className="tabular-nums">{money(paid)}</b></div>
-          <div className="flex flex-wrap justify-between gap-x-3 bg-red-50 px-3 py-2 font-extrabold print:py-1 text-red-800"><span>المتبقي للمورد</span><b dir="ltr" className="tabular-nums">{money(Math.max(0, grand - paid))}</b></div>
+          {paid > grand + 0.005
+            ? <div className="flex flex-wrap justify-between gap-x-3 bg-amber-50 px-3 py-2 font-extrabold print:py-1 text-amber-900"><span>⚠ دفع زائد — رصيد دائن لدى المورد</span><b dir="ltr" className="tabular-nums">{money(paid - grand)}</b></div>
+            : <div className="flex flex-wrap justify-between gap-x-3 bg-red-50 px-3 py-2 font-extrabold print:py-1 text-red-800"><span>المتبقي للمورد</span><b dir="ltr" className="tabular-nums">{money(Math.max(0, grand - paid))}</b></div>}
         </div>
         {linked.length > 0 && <>
           <h3 className={voucherSectionTitleClass + ' mt-4 print:mt-2'}>الدفعات وسندات الصرف المرتبطة</h3>
@@ -703,6 +706,10 @@ setCurrentInvoice(prev => ({ ...prev, attachments: (prev.attachments || []).filt
           <button disabled={!canEditPurchases} onClick={() => { setCurrentSupplier({}); setShowSupplierModal(true); }} className={`${voucherBtnClass} disabled:opacity-40`}><Plus size={15} /> مورد جديد</button>
           <button disabled={!canEditPurchases} onClick={openNewInvoice} className={`${voucherBtnPrimaryClass} disabled:opacity-40`}><Plus size={15} /> فاتورة شراء جديدة</button>
         </div>
+        {(() => { const over = invoices.filter(inv => inv.status !== 'draft' && purchaseBalance(inv, payments).isOverpaid);
+          return over.length ? <p role="alert" className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-black text-amber-900">
+            ⚠ {over.length} فاتورة شراء مدفوعة بأكثر من إجماليها — رصيد دائن لدى الموردين {money(over.reduce((sum, inv) => sum + purchaseBalance(inv, payments).overpaid, 0))}؛ يُسترد أو يُخصم من فواتير قادمة، ولا يُسجَّل دفع جديد عليها.
+          </p> : null; })()}
         <VoucherStats items={[
           { label: 'مشتريات هذا الشهر شامل الضريبة', value: money(monthInvoices.reduce((sum, i) => sum + i.grandTotal, 0)), tone: 'teal' },
           { label: 'مستحق للموردين', value: money(due.reduce((sum, i) => sum + purchaseDueAmount(i, payments), 0)), tone: 'red' },
@@ -742,7 +749,9 @@ setCurrentInvoice(prev => ({ ...prev, attachments: (prev.attachments || []).filt
                   <td className={voucherTdClass}>{inv.projectName || 'عام (مخزون)'}</td>
                   <td dir="ltr" className={`${voucherTdClass} text-right font-black tabular-nums`}>{money(inv.grandTotal)}</td>
                   <td dir="ltr" className={`${voucherTdClass} text-right tabular-nums`}>{money(paid)}</td>
-                  <td dir="ltr" className={`${voucherTdClass} text-right font-black tabular-nums`}>{money(Math.max(0, inv.grandTotal - paid))}</td>
+                  <td dir="ltr" className={`${voucherTdClass} text-right font-black tabular-nums`}>{paid > inv.grandTotal + 0.005
+                    ? <span className="text-amber-800">⚠ دائن {money(paid - inv.grandTotal)}</span>
+                    : money(Math.max(0, inv.grandTotal - paid))}</td>
                   <td className={voucherTdClass}><VoucherBadge tone={meta.tone}>{meta.label}</VoucherBadge></td>
                   <td className={voucherTdClass}>{linked.length ? linked.map(pay => <button key={pay.id} title="طباعة سند الصرف" onClick={() => setPrintingPayment(pay)} className="me-1"><VoucherBadge tone="in">PV-{pay.id.slice(-6)}</VoucherBadge></button>) : '—'}</td>
                   <td className={voucherTdClass}><div className="flex gap-1">
@@ -887,7 +896,9 @@ setCurrentInvoice(prev => ({ ...prev, attachments: (prev.attachments || []).filt
               <div className="flex flex-wrap justify-between gap-x-3 border-b border-slate-200 px-3 py-2 font-extrabold print:py-1"><span>ضريبة القيمة المضافة 15%</span><b dir="ltr" className="tabular-nums">{money(tax)}</b></div>
               <div className="flex flex-wrap justify-between gap-x-3 bg-brand-navy px-3 py-2 text-base print:py-1 font-black text-white"><span>الإجمالي شامل الضريبة</span><b dir="ltr" className="tabular-nums">{money(grand)}</b></div>
               <div className="flex flex-wrap justify-between gap-x-3 border-b border-slate-200 px-3 py-2 font-extrabold print:py-1"><span>المدفوع</span><b dir="ltr" className="tabular-nums">{money(paid)}</b></div>
-              <div className="flex flex-wrap justify-between gap-x-3 bg-red-50 px-3 py-2 font-extrabold print:py-1 text-red-800"><span>المتبقي للمورد</span><b dir="ltr" className="tabular-nums">{money(Math.max(0, grand - paid))}</b></div>
+              {paid > grand + 0.005
+                ? <div className="flex flex-wrap justify-between gap-x-3 bg-amber-50 px-3 py-2 font-extrabold print:py-1 text-amber-900"><span>⚠ دفع زائد — رصيد دائن لدى المورد</span><b dir="ltr" className="tabular-nums">{money(paid - grand)}</b></div>
+                : <div className="flex flex-wrap justify-between gap-x-3 bg-red-50 px-3 py-2 font-extrabold print:py-1 text-red-800"><span>المتبقي للمورد</span><b dir="ltr" className="tabular-nums">{money(Math.max(0, grand - paid))}</b></div>}
             </div>
           </section>
         </div>
@@ -919,9 +930,14 @@ setCurrentInvoice(prev => ({ ...prev, attachments: (prev.attachments || []).filt
         <div className="print:hidden"><VoucherStats items={[
           { label: 'إجمالي الفاتورة شامل الضريبة', value: money(inv.grandTotal) },
           { label: 'المدفوع بسندات صرف', value: money(paid), tone: 'teal' },
-          { label: 'المتبقي للمورد', value: money(remain), tone: 'red' },
+          paid > inv.grandTotal + 0.005
+            ? { label: '⚠ دفع زائد — رصيد دائن لدى المورد', value: money(paid - inv.grandTotal), tone: 'red' as const }
+            : { label: 'المتبقي للمورد', value: money(remain), tone: 'red' as const },
           { label: 'نسبة السداد', value: `${pct}%` },
         ]} /></div>
+        {paid > inv.grandTotal + 0.005 && <p role="alert" className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-black text-amber-900 print:hidden">
+          ⚠ المدفوع ({money(paid)}) يتجاوز إجمالي الفاتورة ({money(inv.grandTotal)}) بمقدار {money(paid - inv.grandTotal)} — رصيد دائن لدى المورد يُسترد أو يُخصم من فاتورة قادمة.
+        </p>}
         <div className="h-2 overflow-hidden rounded-full bg-slate-200 print:hidden"><div className="h-full bg-brand-teal" style={{ width: `${pct}%` }} /></div>
         {renderPurchaseSheet(inv, false, !printingInvoice && !printingPayment)}
       </div>
@@ -1330,7 +1346,13 @@ setCurrentInvoice(prev => ({ ...prev, attachments: (prev.attachments || []).filt
 
               <div>
                 <label className={voucherLabelClass}>المبلغ</label>
-                <input type="number" title="مبلغ الدفعة" placeholder="0.00" className={voucherInputClass} value={currentPayment.amount || ''} onChange={e => setCurrentPayment({ ...currentPayment, amount: parseFloat(e.target.value) })} />
+                <input type="number" min="0" step="0.01" title="مبلغ الدفعة" placeholder="0.00" className={voucherInputClass} value={currentPayment.amount || ''} onChange={e => setCurrentPayment({ ...currentPayment, amount: parseFloat(e.target.value) })} />
+                {(() => { const inv = currentPayment.invoiceId ? invoices.find(i => i.id === currentPayment.invoiceId) : undefined;
+                  if (!inv) return null;
+                  const check = validateSupplierPayment({ amount: Number(currentPayment.amount) || 0, invoice: inv, payments, exceptPaymentId: currentPayment.id || '' });
+                  return <p role={check.ok ? undefined : 'alert'} className={`mt-1 text-[11px] font-black ${check.ok ? 'text-slate-500' : 'text-red-700'}`}>
+                    متبقي الفاتورة {money(check.due || 0)}{check.ok ? '' : ` — ⚠ المبلغ يتجاوزه بمقدار ${money(check.overBy)} ولن يُحفظ؛ سجّل الفائض دفعة عامة دون ربط بفاتورة.`}
+                  </p>; })()}
               </div>
               <div>
                 <label className={voucherLabelClass}>التاريخ</label>
@@ -1360,7 +1382,7 @@ setCurrentInvoice(prev => ({ ...prev, attachments: (prev.attachments || []).filt
             </div>
             <div className="flex justify-end gap-2 mt-6">
               <button onClick={() => setShowPaymentModal(false)} className={voucherBtnClass}>إلغاء</button>
-              <button onClick={handleSavePayment} className={voucherBtnPrimaryClass}>حفظ الدفعة</button>
+              <button onClick={handleSavePayment} disabled={Boolean(currentPayment.invoiceId) && !validateSupplierPayment({ amount: Number(currentPayment.amount) || 0, invoice: invoices.find(i => i.id === currentPayment.invoiceId), payments, exceptPaymentId: currentPayment.id || '' }).ok} className={`${voucherBtnPrimaryClass} disabled:opacity-40`}>حفظ الدفعة</button>
             </div>
           </div>
         </div>

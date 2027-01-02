@@ -16,6 +16,7 @@ import {
   projectDisplayNumber, validateProjectContract, visibleProjectsForUser,
 } from '../lib/projectFinance.mjs';
 import { openProjectDocument, uploadProjectDocument } from '../services/projectDocuments';
+import { projectContractWarning, resolveProjectContract } from '../lib/consistency.mjs';
 import { supabase } from '../services/supabaseClient';
 import type { Project, ProjectActivityEntry, ProjectLaborAllocation, ProjectPhase } from '../types';
 import {
@@ -94,6 +95,11 @@ export function ProjectModule() {
 
   const contracts = useMemo(() => unwrapAll(projectContext.contracts), [projectContext.contracts]);
   const claims = useMemo(() => unwrapAll(projectContext.claims), [projectContext.claims]);
+  // Contract-link warnings are not financial data: shown even when the
+  // viewer cannot see finance, so a missing link is never a silent 0.
+  const contractWarnings = useMemo(() => new Map(visibleProjects.map(item =>
+    [item.id, projectContractWarning(item, contracts)] as [string, string])
+    .filter(([, warning]) => warning)), [visibleProjects, contracts]);
   const expenses = useMemo(() => unwrapAll(projectContext.expenses), [projectContext.expenses]);
   const customerRecords = useMemo(() => unwrapAll(customers), [customers]);
   const invoiceRecords = useMemo(() => unwrapAll(invoices), [invoices]);
@@ -106,7 +112,7 @@ export function ProjectModule() {
 
   const financeFor = (item: Project) => computeProjectFinance({
     project: item,
-    contract: contracts.find(contract => contract.id === item.contractId),
+    contract: resolveProjectContract(item, contracts).contract || undefined,
     claims,
     invoices: invoiceRecords,
     receipts: receiptRecords,
@@ -404,6 +410,7 @@ export function ProjectModule() {
         canEdit={canApprove}
         canViewFinance={canViewFinance}
         financeByProject={financeByProject}
+        contractWarnings={contractWarnings}
         onOpen={id => { setProjectId(id); setTab('execution'); setMessage(''); setView('detail'); }}
         onCreate={() => setView('create')}
       />
@@ -524,9 +531,9 @@ export function ProjectModule() {
       ]}>
       <StatCards items={[
         { label: 'نسبة الإنجاز', value: `${execution.progress}%`, hint: `${projectPhases.filter(phase => phase.status === 'completed').length} من ${projectPhases.length} مرحلة` },
-        { label: 'التسليم المستهدف', value: fmtDate(project.endDate), hint: project.contractNumber ? `العقد ${project.contractNumber}` : 'لا عقد مرتبط', tone: execution.latePhaseCount ? 'red' : 'navy' },
+        { label: 'التسليم المستهدف', value: fmtDate(project.endDate), hint: contractWarnings.get(project.id) || `العقد ${resolveProjectContract(project, contracts).contract?.number || project.contractNumber || ''}`, tone: contractWarnings.get(project.id) || execution.latePhaseCount ? 'red' : 'navy' },
         ...(canViewFinance ? [
-          { label: 'قيمة العقد قبل الضريبة', value: fmtMoney(selectedFinance.revenue.beforeTax), hint: `شامل ${fmtMoney(selectedFinance.revenue.total)} ر.س` },
+          { label: 'قيمة العقد قبل الضريبة', value: fmtMoney(selectedFinance.revenue.beforeTax), hint: contractWarnings.get(project.id) ? `⚠ ${contractWarnings.get(project.id)} — القيمة غير محسوبة` : `شامل ${fmtMoney(selectedFinance.revenue.total)} ر.س`, tone: contractWarnings.get(project.id) ? 'red' as const : 'navy' as const },
           { label: 'المحصّل / الهامش المتوقع', value: fmtMoney(selectedFinance.collected),
             hint: selectedFinance.forecastMargin == null ? 'لا هامش قبل قيمة عقد مكتملة' : `هامش متوقع ${selectedFinance.forecastMargin}%`,
             tone: 'teal' as const },

@@ -12,6 +12,7 @@ import { useSales } from '../contexts/SalesContext.tsx';
 import { cloudService, BACKUP_RESTORE_KEYS } from '../services/cloudService.ts';
 import { formatInvoiceMoney } from '../lib/invoiceCalculations.mjs';
 import { adjustedInvoiceAmounts, derivedInvoiceStatus, taxNotesPeriodEffect } from '../lib/taxNotes.mjs';
+import { computeReceivables } from '../lib/managerDashboard.mjs';
 import {
   VoucherBadge, VoucherStats, voucherBtnClass, voucherBtnNavyClass, voucherBtnPrimaryClass,
   voucherFontStyle, voucherInputClass, voucherLabelClass, voucherSectionClass,
@@ -81,9 +82,13 @@ export const Dashboard: React.FC<{ setView?: (view: SystemView) => void }> = ({ 
     ) + noteEffect.grandTotal;
     const periodReceipts = (receipts || []).filter((r: any) => inPeriod(r.date));
     const collected = periodReceipts.reduce((sum: number, r: any) => sum + (Number(r.amount) || 0), 0);
-    const outstanding = activeInvoices.reduce(
-      (sum: number, inv: any) => sum + adjustedInvoiceAmounts(inv, taxNotes || []).amountDue, 0,
-    );
+    // One receivables definition with the manager dashboard and the
+    // customers screen (package C): invoice receivables + open claims
+    // = gross, minus customer credit = net. The old home figure mixed
+    // drafts in and left claims unexplained beside customer balances.
+    const receivables = computeReceivables(
+      { invoices: invoices || [], claims: claims || [], taxNotes: taxNotes || [] });
+    const outstanding = receivables.total;
     const overdue = activeInvoices.filter(
       (inv: any) => derivedInvoiceStatus(inv, taxNotes || []) === 'overdue',
     );
@@ -101,6 +106,7 @@ export const Dashboard: React.FC<{ setView?: (view: SystemView) => void }> = ({ 
       ),
       pendingClaimAmount: pendingClaims.reduce((sum: number, c: any) => sum + (Number(c.claimAmount) || 0), 0),
       pendingClaimCount: pendingClaims.length,
+      receivablesBreakdown: receivables.breakdown,
       expenseAmount: periodExpenses.reduce((sum: number, e: any) => sum + (Number(e.amount) || 0), 0),
       expenseCount: periodExpenses.length,
       activeProjects: (projects || []).filter(
@@ -242,8 +248,8 @@ export const Dashboard: React.FC<{ setView?: (view: SystemView) => void }> = ({ 
         <div className="[&>div]:print:grid-cols-4"><VoucherStats items={[
           { label: `المفوتر (${stats.invoiceCount} فاتورة)`, value: money(stats.invoiced), tone: 'navy' },
           { label: `المحصل (${stats.receiptCount} سند قبض)`, value: money(stats.collected), tone: 'teal' },
-          { label: 'المستحق على العملاء (كل الفترات)', value: money(stats.outstanding), tone: 'red' },
-          { label: `مطالبات معلّقة (${stats.pendingClaimCount})`, value: money(stats.pendingClaimAmount), tone: 'navy' },
+          { label: `المستحق على العملاء صافيًا (كل الفترات): ذمم فواتير ${money(stats.receivablesBreakdown.invoiceTotal)} + مطالبات ${money(stats.receivablesBreakdown.claimTotal)}${stats.receivablesBreakdown.debitNoteTotal > 0 ? ` + إشعارات مدينة ${money(stats.receivablesBreakdown.debitNoteTotal)}` : ''} = إجمالي ${money(stats.receivablesBreakdown.grossTotal)}${stats.receivablesBreakdown.creditBalance > 0 ? ` − رصيد دائن ${money(stats.receivablesBreakdown.creditBalance)}` : ''}`, value: money(stats.outstanding), tone: 'red' },
+          { label: `مطالبات مفتوحة (${stats.receivablesBreakdown.claimCount}) — ضمن المستحق أعلاه، منها معلّقة ${stats.pendingClaimCount}`, value: money(stats.receivablesBreakdown.claimTotal), tone: 'navy' },
         ]} /></div>
 
         <div className="grid grid-cols-2 gap-2 lg:grid-cols-4 print:grid-cols-4">
