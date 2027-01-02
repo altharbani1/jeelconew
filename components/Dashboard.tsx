@@ -320,7 +320,7 @@ export const Dashboard: React.FC<{ setView?: (view: SystemView) => void }> = ({ 
         </section>
 
         <div className="grid gap-3 [&>*]:min-w-0 xl:grid-cols-2 print:block print:space-y-3">
-          <section className={`${voucherSectionClass} jf-keep`}>
+          <section className={`${voucherSectionClass}`}>
             <div className="flex items-center justify-between gap-2">
               <h2 className={voucherSectionTitleClass}>أحدث الفواتير</h2>
               {canOpen('invoices') && <button type="button" onClick={() => go('invoices')} className={`${voucherBtnClass} no-print`}>كل الفواتير<ArrowLeft size={13} /></button>}
@@ -353,7 +353,7 @@ export const Dashboard: React.FC<{ setView?: (view: SystemView) => void }> = ({ 
             </div>
           </section>
 
-          <section className={`${voucherSectionClass} jf-keep`}>
+          <section className={`${voucherSectionClass}`}>
             <div className="flex items-center justify-between gap-2">
               <h2 className={voucherSectionTitleClass}>أحدث المطالبات المالية</h2>
               {canOpen('claims') && <button type="button" onClick={() => go('claims')} className={`${voucherBtnClass} no-print`}>كل المطالبات<ArrowLeft size={13} /></button>}
@@ -386,7 +386,7 @@ export const Dashboard: React.FC<{ setView?: (view: SystemView) => void }> = ({ 
           </section>
         </div>
 
-        <section className={`${voucherSectionClass} jf-keep`}>
+        <section className={`${voucherSectionClass}`}>
           <div className="flex items-center justify-between gap-2">
             <h2 className={voucherSectionTitleClass}><Briefcase size={15} className="me-1 inline" />أحدث المشاريع</h2>
             {canOpen('projects') && <button type="button" onClick={() => go('projects')} className={`${voucherBtnClass} no-print`}>كل المشاريع<ArrowLeft size={13} /></button>}

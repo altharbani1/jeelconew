@@ -378,9 +378,9 @@ export const WarrantyModule: React.FC = () => {
                 the certificate only opts into it via .jf-print-doc. */}
             <style>{`@media print {
               body:has(.warranty-certificate-page) #root *:not(:has(.warranty-certificate-page)):not(.warranty-certificate-page):not(.warranty-certificate-page *) { display: none !important; }
-              body #root .warranty-certificate-page { width: auto !important; min-height: 244mm !important; display: flex !important; flex-direction: column !important; }
+              body #root .warranty-certificate-page { width: auto !important; min-height: 0 !important; display: block !important; }
               body #root .warranty-certificate-page .warranty-signatures { break-inside: avoid !important; }
-              body #root .warranty-certificate-page .warranty-certificate-content { display: flex !important; flex-direction: column !important; flex: 1 !important; }
+              body #root .warranty-certificate-page .warranty-certificate-content { display: block !important; }
             }`}</style>
 
             <div className="no-print sticky top-0 z-20 flex flex-wrap items-center gap-2 border-b border-slate-300 bg-white px-3 py-2">
@@ -715,7 +715,7 @@ const CertificateContent: React.FC<{
                 </div> */}
 
                 {/* ── TERMS ── */}
-                <div className="warranty-terms" style={{ flex: 1, minHeight: 0 }}>
+                <div className="warranty-terms" style={{ flex: 'none' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '2mm', marginBottom: '2mm' }}>
                         <div style={{ flex: 1, height: '0.5px', background: '#d1d5db' }} />
                         <span style={{ fontSize: '2.3mm', fontWeight: 900, color: '#6b7280', letterSpacing: '1.5px', textTransform: 'uppercase' }}>الشروط والأحكام</span>

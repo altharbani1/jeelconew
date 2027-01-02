@@ -979,6 +979,7 @@ export const ContractModule: React.FC = () => {
     return shell(
       <>
         {toolbar}
+        <div className="hidden" aria-hidden="true"><ContractPrintDocument contract={contract} specs={specs} config={config} /></div>
         {!editable && (
           <div className="no-print mb-3 rounded-md border border-amber-300 bg-amber-50 p-3 font-bold text-amber-900">
             {contract.status === 'ended' || contract.status === 'cancelled'

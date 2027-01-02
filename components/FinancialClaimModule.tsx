@@ -640,7 +640,7 @@ export const FinancialClaimModule: React.FC = () => {
               </section>
             )}
 
-            <div className="jf-voucher-end jf-keep mt-8 print:mt-2">
+            <div className="jf-voucher-end jf-keep pt-2 mt-8 print:mt-2">
               {config.stamp && (
                 <img src={config.stamp} alt="ختم الشركة" className="mx-auto mt-4 h-[104px] w-[104px] -rotate-6 object-contain opacity-90 mix-blend-multiply print:mt-2 print:h-16 print:w-16" />
               )}

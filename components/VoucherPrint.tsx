@@ -174,7 +174,7 @@ export const VoucherPrint: React.FC<VoucherPrintProps> = ({
                 <b dir="ltr" className={`text-2xl font-black tabular-nums ${isReceipt ? 'text-brand-teal-dark' : 'text-red-800'}`}>{formatInvoiceMoney(amount)} ر.س</b>
             </div>
 
-            <div className="jf-voucher-end jf-keep">
+            <div className="jf-voucher-end pt-2 jf-keep">
             {showStamp && config.stamp && (
                 <img src={config.stamp} alt="ختم الشركة" className="mx-auto mt-4 h-[104px] w-[104px] -rotate-6 object-contain opacity-90 mix-blend-multiply print:mt-2 print:h-[64px] print:w-[64px]" />
             )}

@@ -212,7 +212,7 @@ export const QuotePreview: React.FC<QuotePreviewProps> = ({ items, details, tech
                                                     <p className="font-black text-[9px] mb-12 print:mb-4 text-gray-400 uppercase tracking-[0.2em]">Authorized Signature</p>
                                                     <div className="border-b-2 border-brand-navy mx-auto w-48 mb-2"></div>
                                                     <p className="font-black text-brand-navy text-xs uppercase">{config.headerTitle || 'الشركة'}</p>
-                                                    {isDisplayableAssetUrl(config.stamp) && (details.status === 'sent' || details.status === 'accepted') && (
+                                                    {isDisplayableAssetUrl(config.stamp) && (
                                                         <div className="absolute left-1/2 -translate-x-1/2 bottom-[30px] z-50 pointer-events-none">
                                                             <img key={config.stamp as string} src={config.stamp as string} alt="stamp" className="h-32 mx-auto mix-blend-multiply opacity-95 brightness-90 print:h-24" onError={hideBrokenImage} />
                                                         </div>
