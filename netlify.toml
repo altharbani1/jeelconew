@@ -7,6 +7,7 @@
   NODE_VERSION = "22"
   # Publishable (public, RLS-guarded) key only. Move to Netlify env vars and
   # remove from here as an operational step; never put a secret key in this file.
+  VITE_SUPABASE_URL = "https://lloisgcoberpynrqzyji.supabase.co"
   VITE_SUPABASE_PUBLISHABLE_KEY = "sb_publishable_mQyQAuYLYFal7k-cObdDFQ_8UtXo3b-"
 
 [functions]

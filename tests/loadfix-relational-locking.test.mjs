@@ -20,5 +20,5 @@ test('portal font is local, no external requests', () => {
   assert.doesNotMatch(portal, /googleapis|gstatic/);
   // Embedded font: the GitHub connector snapshot cannot push binary
   // woff2 files, so the cacheable-file split (C-05) is deferred.
-  assert.match(portal, /data:font\/woff2;base64/);
+  assert.match(portal, /\/portal\/font-1.woff2/);
 });
