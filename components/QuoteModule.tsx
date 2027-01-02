@@ -143,7 +143,7 @@ export const QuoteModule: React.FC = () => {
     const staleStatus = (quote: SavedQuote) => {
         const fresh = freshQuote(quote);
         if (fresh.details.status !== quote.details.status) {
-            alert(`تغيّرت حالة العرض إلى «${QUOTE_STATUS_LABELS[fresh.details.status] || fresh.details.status}» في جلسة أخرى؛ حدّث الصفحة قبل المتابعة.`);
+            alert(`تغيّرت حالة العرض إلى «${(QUOTE_STATUS_LABELS as Record<string, string>)[fresh.details.status || ''] || fresh.details.status}» في جلسة أخرى؛ حدّث الصفحة قبل المتابعة.`);
             return true;
         }
         return false;
@@ -232,7 +232,7 @@ export const QuoteModule: React.FC = () => {
             || (quote.details.status === 'sent' && (status === 'accepted' || status === 'rejected'));
         if (!allowed) { alert('انتقال الحالة غير مسموح من الحالة الحالية.'); return; }
         if (status === 'sent') { const error = validate(quote.details, quote.items); if (error) { alert(error); return; } }
-        const label = QUOTE_STATUS_LABELS[status] || status;
+        const label = (QUOTE_STATUS_LABELS as Record<string, string>)[status] || status;
         if (!window.confirm(`تغيير حالة العرض ${quote.details.number} إلى «${label}»؟ ${status==='sent'?'سيُقفل العرض عن التعديل.':''}`)) return;
         const now = new Date().toISOString();
         const d = (normalizeQuoteDetails as any)({ ...quote.details, status,
@@ -379,7 +379,7 @@ export const QuoteModule: React.FC = () => {
     const exportCsv=()=>{
         const rows=[['رقم العرض','العميل','المشروع','التاريخ','الانتهاء','قبل الضريبة','الضريبة','الإجمالي','الحالة','فاتورة','عقد']];
         for(const q of filtered){const a=quoteAmounts(q.items);const st=quoteConversionState(q.details,invoices,contracts,q.id);
-            rows.push([q.details.number,q.details.customerName,q.details.projectName,q.details.date,q.details.expiryDate||'',String(a.subtotal),String(a.taxAmount),String(a.grandTotal),QUOTE_STATUS_LABELS[effectiveQuoteStatus(q.details)] || effectiveQuoteStatus(q.details),st.invoiceNumber,st.contractNumber]);}
+            rows.push([q.details.number,q.details.customerName,q.details.projectName,q.details.date,q.details.expiryDate||'',String(a.subtotal),String(a.taxAmount),String(a.grandTotal),(QUOTE_STATUS_LABELS as Record<string, string>)[effectiveQuoteStatus(q.details)] || effectiveQuoteStatus(q.details),st.invoiceNumber,st.contractNumber]);}
         const csv='﻿'+rows.map(r=>r.map(c=>`"${String(c??'').replace(/"/g,'""')}"`).join(',')).join('\n');
         const link=document.createElement('a');link.href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));link.download='jeelco-quotes.csv';link.click();URL.revokeObjectURL(link.href);
     };
@@ -390,7 +390,7 @@ export const QuoteModule: React.FC = () => {
         <div className="h-full flex-1 overflow-auto bg-slate-100 p-3 sm:p-5" style={voucherFontStyle}>
             <div className="mx-auto max-w-7xl">
                 <header className="sticky top-0 z-10 mb-3 flex flex-wrap items-center justify-between gap-2 rounded-md border border-slate-300 bg-white px-3 py-2">
-                    <div><h1 className="text-base font-black text-[#1b2b5b]">عروض الأسعار</h1><p className="text-xs font-bold text-slate-500">جيلكو المالية | JEELCO Finance</p></div>
+                    <div><h1 className="text-base font-black text-brand-navy">عروض الأسعار</h1><p className="text-xs font-bold text-slate-500">جيلكو المالية | JEELCO Finance</p></div>
                     <div className="flex flex-wrap gap-2">
                         {!migrated && <button className={voucherBtnClass} onClick={async()=>{ if(!window.confirm('ترحيل العروض القديمة للجدول الجديد؟'))return;
                             try{const {cloudService}=await import('../services/cloudService');const r=await cloudService.migrateLegacyQuotes();
@@ -406,7 +406,7 @@ export const QuoteModule: React.FC = () => {
                         <button key={id} onClick={()=>{setStatusFilter(id);setArchivePage(1);}} className={statusFilter===id?voucherBtnNavyClass:voucherBtnClass}>{label}</button>))}
                 </div>
                 <section className="mb-3 grid grid-cols-2 gap-2 lg:grid-cols-4">
-                    {stats.map(([label,value])=>(<div key={label} className="rounded-md border border-slate-300 bg-white p-3"><p className="text-xs font-extrabold text-slate-500">{label}</p><p className="mt-1 text-lg font-black text-[#1b2b5b]">{value}</p></div>))}
+                    {stats.map(([label,value])=>(<div key={label} className="rounded-md border border-slate-300 bg-white p-3"><p className="text-xs font-extrabold text-slate-500">{label}</p><p className="mt-1 text-lg font-black text-brand-navy">{value}</p></div>))}
                 </section>
                 <section className="mb-3 grid gap-2 rounded-md border border-slate-300 bg-white p-3 sm:grid-cols-2 lg:grid-cols-4">
                     <label className="relative"><Search size={15} className="absolute right-2 top-2.5 text-slate-400"/><input type="search" value={searchTerm} onChange={e=>{setSearchTerm(e.target.value);setArchivePage(1);}} placeholder="رقم العرض أو العميل أو المشروع" className={voucherInputClass+' pr-8'}/></label>
@@ -419,12 +419,12 @@ export const QuoteModule: React.FC = () => {
                         <thead><tr>{['رقم العرض','العميل','المشروع','التاريخ','الانتهاء','قبل الضريبة','الضريبة','الإجمالي شاملًا','الحالة','التحويل','إجراءات'].map(h=><th key={h} className={voucherThClass}>{h}</th>)}</tr></thead>
                         <tbody>{visible.map(q=>{const a=quoteAmounts(q.items);const eff=effectiveQuoteStatus(q.details);const st=quoteConversionState(q.details,invoices,contracts,q.id);const conv=canConvertQuote(q.details);
                             return (<tr key={q.id} className="hover:bg-slate-50">
-                                <td className={voucherTdClass+' font-black text-[#1b2b5b]'}>{q.details.number}{(q.details.version||1)>1?` · إصدار ${q.details.version}`:''}</td>
+                                <td className={voucherTdClass+' font-black text-brand-navy'}>{q.details.number}{(q.details.version||1)>1?` · إصدار ${q.details.version}`:''}</td>
                                 <td className={voucherTdClass}>{q.details.customerName||'—'}</td><td className={voucherTdClass}>{q.details.projectName||'—'}</td>
                                 <td className={voucherTdClass}>{q.details.date}</td><td className={voucherTdClass}>{q.details.expiryDate||'—'}</td>
                                 <td className={voucherTdClass}>{money(a.subtotal)}</td><td className={voucherTdClass}>{money(a.taxAmount)}</td>
-                                <td className={voucherTdClass+' font-black text-[#087474]'}>{money(a.grandTotal)}</td>
-                                <td className={voucherTdClass}><VoucherBadge tone={eff==='accepted'?'ok':eff==='rejected'||eff==='expired'?'out':eff==='sent'?'in':'draft'}>{QUOTE_STATUS_LABELS[eff] || eff}</VoucherBadge></td>
+                                <td className={voucherTdClass+' font-black text-brand-teal'}>{money(a.grandTotal)}</td>
+                                <td className={voucherTdClass}><VoucherBadge tone={eff==='accepted'?'ok':eff==='rejected'||eff==='expired'?'out':eff==='sent'?'in':'draft'}>{(QUOTE_STATUS_LABELS as Record<string, string>)[eff] || eff}</VoucherBadge></td>
                                 <td className={voucherTdClass+' text-xs font-bold'}>{[st.invoiceNumber&&`فاتورة ${st.invoiceNumber}`,st.contractNumber&&`عقد ${st.contractNumber}`].filter(Boolean).join(' · ')||'—'}</td>
                                 <td className={voucherTdClass}><div className="flex gap-1">
                                     <button title={q.details.status==='draft'?'تعديل':'عرض مقفل'} aria-label={`${q.details.status==='draft'?'تعديل':'عرض'} ${q.details.number}`} className={voucherIconBtnClass} onClick={()=>openEditor(q)}><Edit size={14}/></button>
@@ -441,7 +441,7 @@ export const QuoteModule: React.FC = () => {
                     </table>
                     {filtered.length>pageSize && <nav className="flex items-center justify-between border-t p-3 text-[13px] font-bold"><button disabled={currentPage===1} onClick={()=>setArchivePage(currentPage-1)} className={voucherBtnClass}>السابق</button><span>صفحة {currentPage} من {pageCount} · {filtered.length} عرض</span><button disabled={currentPage===pageCount} onClick={()=>setArchivePage(currentPage+1)} className={voucherBtnClass}>التالي</button></nav>}
                 </section>
-                <nav className="fixed inset-x-0 bottom-0 z-20 grid grid-cols-3 bg-[#1b2b5b] text-white sm:hidden">
+                <nav className="fixed inset-x-0 bottom-0 z-20 grid grid-cols-3 bg-brand-navy text-white sm:hidden">
                     <button className="py-2.5 text-xs font-black" onClick={()=>setStatusFilter('all')}>العروض</button>
                     <button className="py-2.5 text-xs font-black" onClick={()=>setStatusFilter('sent')}>بانتظار الرد</button>
                     <button className="py-2.5 text-xs font-black" onClick={()=>openEditor(null)}>عرض جديد</button>
@@ -454,7 +454,7 @@ export const QuoteModule: React.FC = () => {
     const toolbar = (
         <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-slate-300 bg-white p-2 print:hidden" style={voucherFontStyle}>
             <button className={voucherBtnClass} onClick={()=>setViewMode('list')}><ArrowRight size={15}/> العروض</button>
-            <span className="text-[13px] font-black text-[#1b2b5b]">{details.number} · {QUOTE_STATUS_LABELS[effectiveQuoteStatus(details)] || effectiveQuoteStatus(details)}{dirty?' · تعديلات غير محفوظة':''}</span>
+            <span className="text-[13px] font-black text-brand-navy">{details.number} · {(QUOTE_STATUS_LABELS as Record<string, string>)[effectiveQuoteStatus(details)] || effectiveQuoteStatus(details)}{dirty?' · تعديلات غير محفوظة':''}</span>
             <span className="flex-1"/>
             {currentQuote?.details.status==='draft' && !dirty && <button className={voucherBtnNavyClass} onClick={()=>transition(currentQuote,'sent')}><Send size={15}/> إرسال وقفل</button>}
             {currentQuote?.details.status==='sent' && effectiveQuoteStatus(details)!=='expired' && <><button className={voucherBtnPrimaryClass} onClick={()=>transition(currentQuote,'accepted')}><CheckCircle2 size={15}/> قبول</button><button className={voucherBtnClass} onClick={()=>transition(currentQuote,'rejected')}><XCircle size={15}/> رفض</button></>}
