@@ -818,8 +818,12 @@ export const cloudService = {
              record_id: row.legacy_id || row.id,
              updated_at: row.updated_at || null,
              data: {
-                 id: row.legacy_id || row.id,
                  ...row,
+                 // The original record id must win over the database row id:
+                 // spreading the row after it replaced the legacy id, so an
+                 // edit after reload looked like a new quote and collided
+                 // with the unique quote-number index on save.
+                 id: row.legacy_id || row.id,
                  details: {
                      ...meta,
                      number: row.number,

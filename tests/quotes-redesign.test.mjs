@@ -56,3 +56,18 @@ test('UI and migration carry the approved design guards', () => {
   assert.match(migration, /guard_quote_lifecycle/);
   assert.match(migration, /invoices_company_quote_uidx/);
 });
+
+test('quote loader keeps the original record id after reload so edits save in place', () => {
+  const cloud = readFileSync(new URL('../services/cloudService.ts', import.meta.url), 'utf8');
+  const loader = cloud.slice(cloud.indexOf("collection === 'jilco_quotes_archive'"), cloud.indexOf('const phase3Collections'));
+  // Row spread first, legacy id re-asserted after it: the database row id
+  // must never replace the original record id, or an edit after reload is
+  // inserted as a new quote and collides with the unique number index.
+  assert.match(loader, /\.\.\.row,\s*\n(?:\s*\/\/[^\n]*\n)*\s*id: row\.legacy_id \|\| row\.id,/);
+  const row = { id: 'db-uuid', legacy_id: 'Q-2027-001', number: 'Q-2027-001' };
+  assert.equal({ ...row, id: row.legacy_id || row.id }.id, 'Q-2027-001');
+  // Sibling relational loaders assert the legacy id explicitly too.
+  assert.match(cloud, /id: row\.legacy_id \|\| row\.id,\n\s+fullName: row\.full_name/);
+  assert.match(cloud, /id: row\.legacy_id \|\| row\.id, number: row\.number, date: row\.date, dueDate: row\.due_date/);
+  assert.match(cloud, /\.\.\.meta,\s*\n\s+id: row\.legacy_id \|\| row\.id,/);
+});
