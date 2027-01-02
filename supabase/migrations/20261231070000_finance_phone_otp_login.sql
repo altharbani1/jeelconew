@@ -392,15 +392,8 @@ comment on table public.finance_login_otp_challenges is
 comment on table public.finance_login_otp_events is
   'سجل إرسال وتحقق OTP دون رمز ودون رقم صريح؛ الرقم وIP بصيغة HMAC.';
 
--- Link Mohammed's current mobile to the unique active finance admin named محمد الشهري.
-insert into public.login_phone_identities(app_user_id, company_id, phone_normalized)
-select id, company_id, '966564359821'
-from public.app_users
-where full_name = 'محمد الشهري' and role = 'admin' and status = 'active' and company_id is not null
-on conflict (app_user_id) do update
-  set company_id = excluded.company_id,
-      phone_normalized = excluded.phone_normalized,
-      updated_at = now();
+-- B-08: no personal phone numbers in migrations. After setup, the admin
+-- links their own number from user management (auth-otp setPhone action).
 
 comment on table public.login_phone_identities is
   'هويات دخول جوال جيلكو المالية: خادمية فقط، رقم فريد لكل مستخدم مالية.';

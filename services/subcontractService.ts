@@ -25,7 +25,9 @@ const receiptFields: Record<string, string> = {
 const voucherFields: Record<string, string> = {
   subcontractId: 'subcontract_id', certificateId: 'certificate_id', number: 'number', type: 'type', status: 'status', amount: 'amount',
   voucherDate: 'voucher_date', paymentDate: 'payment_date', paymentMethod: 'payment_method', referenceNumber: 'reference_number', description: 'description',
-  approvedBy: 'approved_by', paidAt: 'paid_at'
+  approvedBy: 'approved_by', paidAt: 'paid_at',
+  bankAccountId: 'bank_account_id', chequeStatus: 'cheque_status',
+  chequeDueDate: 'cheque_due_date', chequeClearedDate: 'cheque_cleared_date'
 };
 const decode = (row: any, fields: Record<string, string>) => Object.fromEntries(Object.entries(fields).map(([key, column]) => [key, row[column]]));
 async function checked(query: any) {
@@ -62,6 +64,8 @@ export const subcontractService = {
           grossWorkValue: Number(p.gross_work_value || 0), vatAmount: Number(p.vat_amount || 0), retentionAmount: Number(p.retention_amount || 0),
           advanceRecoveryAmount: Number(p.advance_recovery_amount || 0), deductionsAmount: Number(p.deductions_amount || 0),
           dueDate: p.due_date, status: p.status, paymentMethod: p.payment_method, paymentDate: p.payment_date,
+          bankAccountId: p.bank_account_id || undefined, chequeStatus: p.cheque_status || undefined,
+          chequeDueDate: p.cheque_due_date || undefined, chequeClearedDate: p.cheque_cleared_date || undefined,
           referenceNumber: p.reference_number, progressPercentage: p.progress_percentage == null ? undefined : Number(p.progress_percentage),
           notes: p.notes, engineerApprovedAt: p.engineer_approved_at, financeApprovedAt: p.finance_approved_at, updatedAt: p.updated_at
         })),
@@ -129,8 +133,10 @@ export const subcontractService = {
   async setArchive(type: 'contract' | 'certificate' | 'voucher', id: string, archived: boolean) {
     return checked(supabase.rpc('set_subcontract_archive', { p_type: type, p_id: id, p_archived: archived }));
   },
-  async voucherAction(id: string, action: string, method?: string) {
-    return checked(supabase.rpc('subcontract_voucher_action', { p_id: id, p_action: action, p_method: method || null }));
+  async voucherAction(id: string, action: string, method?: string, bankAccountId?: string) {
+    const args: Record<string, any> = { p_id: id, p_action: action, p_method: method || null };
+    if (bankAccountId) args.p_bank_account_id = bankAccountId;
+    return checked(supabase.rpc('subcontract_voucher_action', args));
   },
   async postCertificate(id: string) {
     return checked(supabase.rpc('post_subcontract_certificate', { p_certificate_id: id }));
@@ -159,10 +165,14 @@ export const subcontractService = {
     return checked(supabase.rpc('subcontract_certificate_action', { p_action: action, p_id: id, p_data: data }));
   },
   async pay(id: string, details: any) {
-    return checked(supabase.rpc('pay_subcontract_certificate', {
+    const args: Record<string, any> = {
       p_certificate_id: id, p_payment_method: details.paymentMethod,
-      p_payment_date: details.paymentDate, p_reference_number: details.referenceNumber || null
-    }));
+      p_payment_date: details.paymentDate, p_reference_number: details.referenceNumber || null,
+    };
+    if (details.bankAccountId) args.p_bank_account_id = details.bankAccountId;
+    if (details.chequeStatus) args.p_cheque_status = details.chequeStatus;
+    if (details.chequeDueDate) args.p_cheque_due_date = details.chequeDueDate;
+    return checked(supabase.rpc('pay_subcontract_certificate', args));
   },
   async upload(company: string, contractId: string, file: File, userId: string) {
     if (!['application/pdf', 'image/png', 'image/jpeg', 'image/webp'].includes(file.type) || file.size > 20 * 1024 * 1024)

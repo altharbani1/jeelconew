@@ -5,7 +5,7 @@ import { useData } from '../contexts/DataContext';
 import { DEFAULT_SPECS_DB, normalizeSpecsDatabase } from '../lib/specsDatabase';
 
 export interface ElevatorSurveyData {
-  [key: string]: string;
+  [key: string]: string | undefined;
   customerId?: string;
   customer?: string;
   project?: string;

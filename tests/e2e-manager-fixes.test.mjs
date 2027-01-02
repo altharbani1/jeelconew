@@ -157,8 +157,8 @@ test('dashboard decide executes document transitions before recording', () => {
   const dashboard = read('components/ManagerDashboard.tsx');
   for (const marker of [
     "status: 'approved', approvedAt: now", // purchase/claim
-    'jilco_inventory_transactions', // purchase stock-in
-    'approveHRPayrollBatch', // payroll pays
+    'approvePurchaseWithStock', // A-02 shared purchase stock-in
+    'decideHRPayroll', // A-12 payroll approve/reject without paying
     'approvePayment(payment)', // subcontract stage
     "setArchive('certificate'", // subcontract reject
     'resolveHRLeave', // leave
@@ -237,7 +237,7 @@ const env = {
   WHATSAPP_ACCESS_TOKEN: 'wa-test', WHATSAPP_PHONE_NUMBER_ID: '123456',
 };
 const res = (status, data) => ({ ok: status < 300, status, text: async () => JSON.stringify(data) });
-const pdfBase64 = Buffer.from('%PDF-1.4 test').toString('base64');
+const pdfBase64 = Buffer.from('%PDF-1.4 test\n%%EOF').toString('base64');
 let uidSeq = 0;
 function mockFetch({ role = 'manager', saved = true, logRows = [] } = {}) {
   const uid = `22222222-2222-4222-8222-${String(++uidSeq).padStart(12, '0')}`;
@@ -247,8 +247,12 @@ function mockFetch({ role = 'manager', saved = true, logRows = [] } = {}) {
     calls.push([u, opt]);
     if (u.endsWith('/auth/v1/user')) return res(200, { id: uid });
     if (u.includes('/app_users')) return res(200, [{ id: uid, company_id: 'c1', role, status: 'active' }]);
-    if (u.includes('whatsapp_document_sends') && (opt.method || 'GET') === 'GET') return res(200, logRows);
-    if (u.includes('whatsapp_document_sends')) return res(201, {});
+    if (u.includes('reserve_whatsapp_document_send')) {
+      return res(200, logRows.length >= 20
+        ? { result_status: 'rate_limited', send_id: null }
+        : { result_status: 'reserved', send_id: 'send-1' });
+    }
+    if (u.includes('finish_whatsapp_document_send')) return res(200, true);
     if (u.includes('/invoices?')) return res(200, saved ? [{ legacy_id: 'INV-1' }] : []);
     if (u.includes('/rest/v1/')) return res(200, []);
     if (u.endsWith('/media')) return res(200, { id: 'media1' });
@@ -257,9 +261,11 @@ function mockFetch({ role = 'manager', saved = true, logRows = [] } = {}) {
   };
   return { fetchFn, calls, headers: { authorization: 'Bearer token' } };
 }
+let waSeq = 0;
 const waInput = phone => ({
   phone, customerName: 'عميل', documentType: 'invoice',
   documentLabel: 'الفاتورة', documentNumber: 'INV-1', fileName: 'inv.pdf', pdfBase64,
+  documentKind: 'saved', idempotencyKey: `e2e-key-${String(++waSeq).padStart(8, '0')}`,
 });
 
 test('whatsapp: technician role is not an authorized sender', async () => {
@@ -282,12 +288,13 @@ test('whatsapp: unsaved document number is rejected, saved one sends and logs', 
     input: waInput('0564000003'), headers: okMock.headers, env, fetchFn: okMock.fetchFn,
   });
   assert.equal(sent.statusCode, 200);
-  const logCall = okMock.calls.find(([u, opt]) => u.includes('whatsapp_document_sends') && opt.method === 'POST');
-  assert.ok(logCall, 'send log row written');
-  const logged = JSON.parse(logCall[1].body);
-  assert.equal(logged.status, 'sent');
-  assert.equal(logged.document_number, 'INV-1');
-  assert.equal(logged.provider_message_id, 'wamid.1');
+  const reserveCall = okMock.calls.find(([u]) => u.includes('reserve_whatsapp_document_send'));
+  assert.ok(reserveCall, 'atomic reservation written before send');
+  assert.equal(JSON.parse(reserveCall[1].body).p_document_number, 'INV-1');
+  const finishCall = okMock.calls.find(([u]) => u.includes('finish_whatsapp_document_send'));
+  const logged = JSON.parse(finishCall[1].body);
+  assert.equal(logged.p_status, 'sent');
+  assert.equal(logged.p_provider_message_id, 'wamid.1');
 });
 
 test('whatsapp: rate limit blocks sender over the hourly cap', async () => {

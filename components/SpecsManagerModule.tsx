@@ -109,9 +109,9 @@ export const SpecsManagerModule: React.FC = () => {
   };
 
   return (
-    <div dir="rtl" style={voucherFontStyle} className="min-h-0 min-w-0 flex-1 overflow-y-auto bg-[#eef1f3] text-[13px] text-[#14202e]">
+    <div dir="rtl" style={voucherFontStyle} className="min-h-0 min-w-0 flex-1 overflow-y-auto bg-brand-surface text-[13px] text-brand-ink">
       <header className="sticky top-0 z-20 flex flex-wrap items-center gap-2.5 border-b border-slate-300 bg-white px-3 py-2">
-          <h1 className="m-0 flex items-center gap-2 text-[15px] font-black text-[#1b2b5b]"><Database size={17} className="text-[#087474]" /> قاعدة بيانات المواصفات</h1>
+          <h1 className="m-0 flex items-center gap-2 text-[15px] font-black text-brand-navy"><Database size={17} className="text-brand-teal" /> قاعدة بيانات المواصفات</h1>
           <div className="ms-auto flex flex-wrap gap-1.5">
             <button title="استعادة الإعدادات الافتراضية" disabled={busy} onClick={resetToDefaults} className={voucherBtnClass}>
               <RefreshCw size={14} /> استعادة الافتراضي
@@ -138,7 +138,7 @@ export const SpecsManagerModule: React.FC = () => {
           {(Object.keys(LABELS) as Array<keyof TechnicalSpecs>).map(key => (
             <button key={key} type="button" disabled={busy} aria-pressed={selectedCategory === key}
               onClick={() => { setSelectedCategory(key); setEditingIndex(null); setMessage(''); setItemQuery(''); }}
-              className={`min-h-10 shrink-0 rounded border px-3 py-1.5 text-[13px] font-extrabold ${selectedCategory === key ? 'border-[#1b2b5b] bg-[#1b2b5b] text-white' : 'border-slate-300 bg-white text-slate-600'}`}>
+              className={`min-h-10 shrink-0 rounded border px-3 py-1.5 text-[13px] font-extrabold ${selectedCategory === key ? 'border-brand-navy bg-brand-navy text-white' : 'border-slate-300 bg-white text-slate-600'}`}>
               {LABELS[key]} ({db[key]?.length || 0})
             </button>
           ))}
@@ -158,7 +158,7 @@ export const SpecsManagerModule: React.FC = () => {
                   title={`تحديد تصنيف ${LABELS[key]}`}
                   key={key}
                   disabled={busy} onClick={() => { setSelectedCategory(key); setEditingIndex(null); setMessage(''); setItemQuery(''); }}
-                  className={`flex min-h-10 w-full items-center justify-between gap-2 border-b border-slate-200 px-3 py-2 text-start text-[13px] transition ${selectedCategory === key ? 'border-r-4 border-r-[#087474] bg-[#eef6f6] font-black text-[#1b2b5b]' : 'font-bold text-slate-600 hover:bg-slate-50'}`}
+                  className={`flex min-h-10 w-full items-center justify-between gap-2 border-b border-slate-200 px-3 py-2 text-start text-[13px] transition ${selectedCategory === key ? 'border-r-4 border-r-[#087474] bg-brand-teal-soft font-black text-brand-navy' : 'font-bold text-slate-600 hover:bg-slate-50'}`}
                 >
                   {LABELS[key]}
                   <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-black text-slate-700">
@@ -172,7 +172,7 @@ export const SpecsManagerModule: React.FC = () => {
           {/* Items Editor */}
           <div className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-md border border-slate-300 bg-white">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-300 bg-slate-100 px-3 py-2">
-              <h3 className="inline-block border-b-2 border-[#087474] pb-1 text-sm font-black text-[#1b2b5b]">{LABELS[selectedCategory]}</h3>
+              <h3 className="inline-block border-b-2 border-brand-teal pb-1 text-sm font-black text-brand-navy">{LABELS[selectedCategory]}</h3>
               <span className="text-xs font-extrabold text-slate-500">إضافة الخيارات وتعديلها وترتيبها — يُحفظ كل تعديل فورًا</span>
             </div>
 
@@ -204,7 +204,7 @@ export const SpecsManagerModule: React.FC = () => {
               </div>
             </div>
 
-            <div className="min-h-0 flex-1 overflow-y-auto bg-[#eef1f3] p-3">
+            <div className="min-h-0 flex-1 overflow-y-auto bg-brand-surface p-3">
               <div className="overflow-hidden rounded-md border border-slate-300 bg-white">
                 {(db[selectedCategory]?.length === 0 || (itemQuery.trim() && !db[selectedCategory]?.some(item => item.toLocaleLowerCase().includes(itemQuery.trim().toLocaleLowerCase())))) && (
                   <div className="px-3 py-10 text-center font-black text-slate-500">{db[selectedCategory]?.length === 0 ? 'لا توجد خيارات مضافة.' : 'لا توجد خيارات مطابقة للبحث.'}</div>
@@ -220,7 +220,7 @@ export const SpecsManagerModule: React.FC = () => {
                       <div className="flex shrink-0 gap-1">
                         <button type="button" title="نقل لأعلى" disabled={busy || index === 0} onClick={() => void moveItem(index, -1)} className="grid h-9 w-9 place-items-center rounded border border-slate-300 bg-white text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"><ArrowUp size={15} /></button>
                         <button type="button" title="نقل لأسفل" disabled={busy || index === db[selectedCategory].length - 1} onClick={() => void moveItem(index, 1)} className="grid h-9 w-9 place-items-center rounded border border-slate-300 bg-white text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"><ArrowDown size={15} /></button>
-                        <button type="button" title="تعديل الخيار" disabled={busy} onClick={() => { setEditingIndex(index); setEditingValue(item); }} className="grid h-9 w-9 place-items-center rounded border border-slate-300 bg-white text-[#087474] transition hover:bg-[#eef6f6] disabled:cursor-not-allowed disabled:opacity-40"><Pencil size={15} /></button>
+                        <button type="button" title="تعديل الخيار" disabled={busy} onClick={() => { setEditingIndex(index); setEditingValue(item); }} className="grid h-9 w-9 place-items-center rounded border border-slate-300 bg-white text-brand-teal transition hover:bg-brand-teal-soft disabled:cursor-not-allowed disabled:opacity-40"><Pencil size={15} /></button>
                         <button type="button" title="حذف الخيار" disabled={busy} onClick={() => void deleteItem(index)} className="grid h-9 w-9 place-items-center rounded border border-red-200 bg-white text-red-700 transition hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-40"><Trash2 size={15} /></button>
                       </div>
                     </>}
@@ -232,9 +232,9 @@ export const SpecsManagerModule: React.FC = () => {
         </div>
 
       </div>
-      <nav aria-label="تنقل المواصفات" className="fixed inset-x-0 bottom-0 z-30 flex bg-[#1b2b5b] sm:hidden">
-        <span className="flex-1 bg-[#087474]/40 px-1 py-3 text-center text-xs font-extrabold text-white">{LABELS[selectedCategory]}</span>
-        <button type="button" disabled={busy} onClick={() => void persistSpecs(db)} className="flex-1 px-1 py-3 text-xs font-extrabold text-[#d7e0f2] disabled:opacity-50">{saveStatus === 'saving' ? 'جارٍ الحفظ…' : 'حفظ التغييرات'}</button>
+      <nav aria-label="تنقل المواصفات" className="fixed inset-x-0 bottom-0 z-30 flex bg-brand-navy sm:hidden">
+        <span className="flex-1 bg-brand-teal/40 px-1 py-3 text-center text-xs font-extrabold text-white">{LABELS[selectedCategory]}</span>
+        <button type="button" disabled={busy} onClick={() => void persistSpecs(db)} className="flex-1 px-1 py-3 text-xs font-extrabold text-brand-navy-pale disabled:opacity-50">{saveStatus === 'saving' ? 'جارٍ الحفظ…' : 'حفظ التغييرات'}</button>
       </nav>
     </div>
   );
