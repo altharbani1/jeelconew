@@ -2,6 +2,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { Users, DollarSign, Wrench, Plus, Search, Edit, Trash2, Save, UserPlus, CheckCircle2, XCircle, Printer, Calendar, Award, Check, FileSpreadsheet, X, ArrowLeft } from 'lucide-react';
 import { ShareButton } from './ShareButton';
+import { roundMoney } from '../lib/money.mjs';
 import {
     voucherFontStyle, voucherInputClass, voucherLabelClass, voucherSectionClass,
     voucherSectionTitleClass, voucherBtnClass, voucherBtnPrimaryClass, voucherBtnNavyClass,
@@ -18,6 +19,8 @@ import { useHR } from '../contexts/HRContext.tsx';
 import { useProject } from '../contexts/ProjectContext.tsx';
 import { useAuth } from '../contexts/AuthContext.tsx';
 import { useManager } from '../contexts/ManagerContext.tsx';
+import { commissionBasis, commissionEligible } from '../lib/governance.mjs';
+import { useApprovalGate } from '../lib/useApprovalGate.ts';
 
 const ROLES: Record<EmployeeRole, string> = {
     sales: 'مبيعات وتسويق',
@@ -36,7 +39,6 @@ const normalizeEmployeeSearch = (value: string) => value.normalize('NFKC').toLow
     .replace(/[٠-٩۰-۹]/g, digit => String(digit.charCodeAt(0) & 15))
     .replace(/[\s()+-]/g, '');
 
-const roundMoney = (value: number) => Math.round((value + Number.EPSILON) * 100) / 100;
 const money = (value: number) => `${(value || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ر.س`;
 const moneyPlain = (value: number) => (value || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const maskId = (value?: string) => {
@@ -97,6 +99,7 @@ export const HRModule: React.FC = () => {
     const { config } = useData();
     const canManageHR = currentUser?.role === 'admin' || currentUser?.role === 'manager';
     const { contracts } = useProject();
+    const { checkApproval, recordApproval } = useApprovalGate();
     const { bankAccounts: ledgerAccounts } = useManager();
     const {
         hrEmployees: employees,
@@ -106,7 +109,7 @@ export const HRModule: React.FC = () => {
         hrLoans: loans,
         hrAttendance: attendance,
         hrLeaves: leaves,
-        saveHRRecord, deleteHRRecord, approveHRPayrollBatch, recordHRPayrollPayment, resolveHRLeave, getHRPayrollRules
+        saveHRRecord, deleteHRRecord, approveHRPayrollBatch, recordHRPayrollPayment, resolveHRLeave, getHRPayrollRules, savePendingHRPayroll, decideHRPayroll
     } = useHR();
 
     const [activeTab, setActiveTab] = useState<HRTab>('employees');
@@ -181,7 +184,7 @@ export const HRModule: React.FC = () => {
     const [recordingPayment, setRecordingPayment] = useState(false);
     const savedPayrollsForMonth = payrolls.filter(record => record.month === payrollMonth
         && (selectedEmployeeForPayroll === 'all' || record.employeeId === selectedEmployeeForPayroll)
-        && (record.status === 'partial' || record.status === 'paid'));
+        && (record.status === 'approved' || record.status === 'partial' || record.status === 'paid'));
     const [payrollMessage, setPayrollMessage] = useState('');
     const [resolvingLeaveId, setResolvingLeaveId] = useState<string | null>(null);
     const [leaveMessage, setLeaveMessage] = useState('');
@@ -313,7 +316,10 @@ export const HRModule: React.FC = () => {
             return reportFormError('أدخل نسبة عمولة بين ٠ و١٠٠.', 'hr-commission-6');
         }
 
-        const amount = roundMoney((currentCommission.contractValue * percentage) / 100);
+        // A-17: commission base is the contract value before VAT.
+        const basisBeforeVat = (currentCommission as any).contractValueBeforeVat
+            || roundMoney(currentCommission.contractValue / 1.15);
+        const amount = roundMoney((basisBeforeVat * percentage) / 100);
         const emp = employees.find(e => e.id === currentCommission.employeeId);
 
         const commData: Commission = {
@@ -321,6 +327,9 @@ export const HRModule: React.FC = () => {
             id: currentCommission.id || `COM-${Date.now()}`,
             employeeName: emp?.name || '',
             commissionAmount: amount,
+            contractValueBeforeVat: basisBeforeVat,
+            accrualTrigger: (currentCommission as any).accrualTrigger || 'contract',
+            createdBy: currentUser?.id || '',
             status: currentCommission.status || 'pending'
         };
 
@@ -407,6 +416,8 @@ export const HRModule: React.FC = () => {
         if (!canManageHR) return;
         const c = commissions.find(comm => comm.id === id);
         if (!c) return;
+        const gateError = checkApproval(c.commissionAmount || 0, (c as any).createdBy || '');
+        if (gateError) return alert(gateError);
 
         const updates: Partial<Commission> = { status: newStatus };
         if (newStatus === 'approved') updates.approvalDate = riyadhDateString();
@@ -414,6 +425,11 @@ export const HRModule: React.FC = () => {
         const updatedComm = { ...c, ...updates };
         const saved = await saveHRRecord('jilco_hr_commissions', id, updatedComm);
         ensureSaved(saved);
+        if (saved) await recordApproval({
+            documentType: 'commission', documentId: id,
+            title: `عمولة ${c.employeeName || ''}`, amount: c.commissionAmount || 0,
+            record: updatedComm, requestedById: (c as any).createdBy || '',
+        });
     };
 
     const handleDeleteRecord = async (collection: string, id: string, label: string) => {
@@ -456,6 +472,7 @@ export const HRModule: React.FC = () => {
                 ...currentCommission,
                 contractNumber: contract.data?.number || contract.id,
                 contractValue: contract.data?.totalValue || 0,
+                contractValueBeforeVat: commissionBasis(contract.data || contract),
                 commissionPercentage: 1 // Default percentage suggestion
             });
         }
@@ -496,7 +513,12 @@ export const HRModule: React.FC = () => {
 
                 // Calculate unpaid commissions for this month
                 const empCommissions = commissions
-                    .filter(c => c.employeeId === emp.id && c.status === 'approved' && Boolean(c.date || c.approvalDate) && (c.date || c.approvalDate || '').slice(0, 7) <= payrollMonth)
+                    .filter(c => c.employeeId === emp.id && c.status === 'approved' && Boolean(c.date || c.approvalDate) && (c.date || c.approvalDate || '').slice(0, 7) <= payrollMonth
+                        && commissionEligible(c, {
+                            contractStatus: contracts.find((row: any) => (row.data?.number || row.id) === c.contractNumber)?.data?.status,
+                            collectedAmount: (c as any).collectionConfirmed ? (c.contractValueBeforeVat || c.contractValue) : 0,
+                            delivered: Boolean((c as any).deliveryConfirmed),
+                        }))
                     .reduce((sum, c) => sum + c.commissionAmount, 0);
 
                 // Apply the policy effective for the selected payroll month.
@@ -535,6 +557,8 @@ export const HRModule: React.FC = () => {
                     transportAllowance: roundMoney((emp.transportAllowance || 0) * factor),
                     otherAllowances: roundMoney((emp.otherAllowances || 0) * factor),
                     commissions: empCommissions,
+                    // Employer GOSI share is a company cost, not a deduction.
+                    employerGosiAmount: roundMoney(gosi),
                     overtimeAmount,
                     gosiDeduction: gosi,
                     loanDeduction: loanDed,
@@ -546,6 +570,19 @@ export const HRModule: React.FC = () => {
                 };
             });
             setGeneratedPayrolls(newPayrolls);
+            // A-12: persist the generated run as pending so it appears
+            // in the manager approval inbox before any payment.
+            const pendingRows = newPayrolls.filter(record => record.status === 'pending');
+            let savedPending = 0;
+            for (const record of pendingRows) {
+                const result = await savePendingHRPayroll(record);
+                if (result.success) savedPending += 1;
+            }
+            if (pendingRows.length) {
+                setPayrollMessage(savedPending === pendingRows.length
+                    ? 'حُفظ المسير كمسودة معلقة؛ يظهر في صندوق اعتمادات لوحة المدير، والاعتماد منفصل عن الصرف.'
+                    : 'تولّد المسير محليًا لكن تعذر حفظه معلقًا في الخادم (يلزم ترحيل الحوكمة). الاعتماد والصرف من هنا ما زالا متاحين.');
+            }
         } catch (error) {
             const code = (error as { code?: string } | null)?.code;
             setPayrollMessage(code === 'PGRST202' || code === '42883'
@@ -593,6 +630,8 @@ export const HRModule: React.FC = () => {
                 || amount < 0 || (record.netSalary > 0 && amount === 0);
         });
         if (invalid) return setPayrollMessage(`أدخل مبلغ صرف صالحًا للموظف ${invalid.employeeName}، بدقة هللتين وبحد أقصى صافي راتبه.`);
+        const gateError = checkApproval(pendingRecords.reduce((s, r) => s + r.netSalary, 0));
+        if (gateError) return setPayrollMessage(gateError);
         if (!window.confirm(`هل تعتمد مسير شهر ${approvalMonth} وتسجّل الدفعات الموضحة؟`)) return;
 
         const approvedPayrolls = pendingRecords.map(record => ({ ...record, applyGosiDeduction, status: 'paid' as const }));
@@ -624,11 +663,33 @@ export const HRModule: React.FC = () => {
         }
     };
 
+    const handleApprovePayrollOnly = async () => {
+        if (!canApprovePayroll || approvingPayroll) return;
+        const pendingRecords = generatedPayrolls.filter(record => record.status === 'pending');
+        if (!pendingRecords.length) return setPayrollMessage('لا يوجد مسير معلق للاعتماد.');
+        const gateError = checkApproval(pendingRecords.reduce((s, r) => s + r.netSalary, 0));
+        if (gateError) return setPayrollMessage(gateError);
+        setApprovingPayroll(true);
+        try {
+            for (const record of pendingRecords) await savePendingHRPayroll(record);
+            const result = await decideHRPayroll(pendingRecords.map(r => r.id), 'approved');
+            if (!result.success) return setPayrollMessage(result.error || 'تعذر اعتماد المسير.');
+            await recordApproval({
+                documentType: 'payroll', documentId: `payroll-${pendingRecords[0].month}`,
+                title: `مسير رواتب ${pendingRecords[0].month}`,
+                amount: pendingRecords.reduce((s, r) => s + r.netSalary, 0),
+                record: pendingRecords,
+            });
+            setPayrollMessage('اعتُمد المسير وأصبح مستحقًا دون صرف؛ سجّل الدفعات من قائمة الرواتب المعتمدة.');
+            setGeneratedPayrolls([]);
+        } finally { setApprovingPayroll(false); }
+    };
+
     const handleAdditionalPayrollPayment = async (event: React.FormEvent<HTMLFormElement>) => {
         event.preventDefault();
         if (!paymentDraft || !canApprovePayroll || recordingPayment) return;
         const record = payrolls.find(row => row.id === paymentDraft.payrollId);
-        if (!record || record.status !== 'partial') {
+        if (!record || !['approved', 'partial'].includes(record.status)) {
             setPaymentDraft(null);
             setPayrollMessage('تم تحديث حالة المسير. راجع الرصيد قبل تسجيل دفعة أخرى.');
             return;
@@ -657,9 +718,9 @@ export const HRModule: React.FC = () => {
 
     const renderEmployeeForm = () => (
         <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-0 sm:items-center sm:p-4">
-            <div role="dialog" aria-modal="true" aria-labelledby="hr-employee-title" style={voucherFontStyle} className="flex max-h-[95dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-md border border-slate-300 bg-white text-[13px] text-[#14202e] sm:rounded-md">
+            <div role="dialog" aria-modal="true" aria-labelledby="hr-employee-title" style={voucherFontStyle} className="flex max-h-[95dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-md border border-slate-300 bg-white text-[13px] text-brand-ink sm:rounded-md">
                 <div className="flex flex-wrap items-center gap-2 border-b border-slate-300 bg-white px-3 py-2">
-                    <h3 id="hr-employee-title" className="m-0 flex items-center gap-1.5 text-[15px] font-black text-[#1b2b5b]"><UserPlus size={20} /> {currentEmployee.id ? 'تعديل ملف موظف' : 'تسجيل موظف جديد'}</h3>
+                    <h3 id="hr-employee-title" className="m-0 flex items-center gap-1.5 text-[15px] font-black text-brand-navy"><UserPlus size={20} /> {currentEmployee.id ? 'تعديل ملف موظف' : 'تسجيل موظف جديد'}</h3>
                     <span className="flex-1" />
                     <button title="حفظ البيانات" onClick={handleSaveEmployee} className={voucherBtnPrimaryClass}><Save size={15} /> حفظ البيانات</button>
                     <button title="إغلاق النافذة" onClick={() => setShowEmployeeForm(false)} className={voucherIconBtnClass}><X size={16} /></button>
@@ -769,9 +830,9 @@ export const HRModule: React.FC = () => {
 
     const renderCommissionForm = () => (
         <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-0 sm:items-center sm:p-4">
-            <div role="dialog" aria-modal="true" aria-labelledby="hr-commission-title" style={voucherFontStyle} className="flex max-h-[95dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-md border border-slate-300 bg-white text-[13px] text-[#14202e] sm:rounded-md">
+            <div role="dialog" aria-modal="true" aria-labelledby="hr-commission-title" style={voucherFontStyle} className="flex max-h-[95dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-md border border-slate-300 bg-white text-[13px] text-brand-ink sm:rounded-md">
                 <div className="flex flex-wrap items-center gap-2 border-b border-slate-300 bg-white px-3 py-2">
-                    <h3 id="hr-commission-title" className="m-0 flex items-center gap-1.5 text-[15px] font-black text-[#1b2b5b]"><Award size={20} /> تسجيل استحقاق عمولة</h3>
+                    <h3 id="hr-commission-title" className="m-0 flex items-center gap-1.5 text-[15px] font-black text-brand-navy"><Award size={20} /> تسجيل استحقاق عمولة</h3>
                     <span className="flex-1" />
                     <button title="حفظ المستند" onClick={handleSaveCommission} className={voucherBtnPrimaryClass}><Save size={15} /> حفظ المستند</button>
                     <button title="إغلاق النافذة" onClick={() => setShowCommissionForm(false)} className={voucherIconBtnClass}><X size={16} /></button>
@@ -813,7 +874,7 @@ export const HRModule: React.FC = () => {
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <div>
-                            <label htmlFor="hr-commission-5" className={voucherLabelClass}>قيمة العقد (ر.س)</label>
+                            <label htmlFor="hr-commission-5" className={voucherLabelClass}>قيمة العقد شامل الضريبة (ر.س) — تُحسب العمولة قبل الضريبة</label>
                             <input id="hr-commission-5" title="قيمة العقد" type="number" className={voucherInputClass} value={currentCommission.contractValue || ''} onChange={e => setCurrentCommission({ ...currentCommission, contractValue: parseFloat(e.target.value) })} />
                         </div>
                         <div>
@@ -822,14 +883,26 @@ export const HRModule: React.FC = () => {
                         </div>
                     </div>
 
-                    <div className="rounded-md border border-[#087474]/40 bg-[#eef6f6] p-3 text-center">
+                    <div className="rounded-md border border-brand-teal/40 bg-brand-teal-soft p-3 text-center">
                         <p className="text-xs text-green-800 font-bold mb-1">صافي العمولة المستحقة</p>
-                        <p className="text-2xl font-black tabular-nums text-[#065f5b]">
+                        <p className="text-2xl font-black tabular-nums text-brand-teal-dark">
                             {((currentCommission.contractValue || 0) * (currentCommission.commissionPercentage || 0) / 100).toLocaleString()} <span className="text-sm">ر.س</span>
                         </p>
                     </div>
 
                     <div>
+                        <label htmlFor="hr-commission-trigger" className={voucherLabelClass}>شرط الاستحقاق (الأساس قبل الضريبة)</label>
+                        <select id="hr-commission-trigger" title="شرط استحقاق العمولة" className={voucherInputClass} value={(currentCommission as any).accrualTrigger || 'contract'} onChange={e => setCurrentCommission({ ...currentCommission, accrualTrigger: e.target.value } as any)}>
+                            <option value="contract">عند التعاقد</option>
+                            <option value="collection">عند تحصيل العميل</option>
+                            <option value="delivery">عند التسليم</option>
+                        </select>
+                        {(currentCommission as any).accrualTrigger === 'collection' && (
+                            <label className="flex items-center gap-2 font-bold"><input type="checkbox" checked={Boolean((currentCommission as any).collectionConfirmed)} onChange={e => setCurrentCommission({ ...currentCommission, collectionConfirmed: e.target.checked } as any)} /> تم تحصيل قيمة العقد</label>
+                        )}
+                        {(currentCommission as any).accrualTrigger === 'delivery' && (
+                            <label className="flex items-center gap-2 font-bold"><input type="checkbox" checked={Boolean((currentCommission as any).deliveryConfirmed)} onChange={e => setCurrentCommission({ ...currentCommission, deliveryConfirmed: e.target.checked } as any)} /> تم التسليم</label>
+                        )}
                         <label htmlFor="hr-commission-7" className={voucherLabelClass}>ملاحظات</label>
                         <input id="hr-commission-7" title="ملاحظات" type="text" className={voucherInputClass} value={currentCommission.notes || ''} onChange={e => setCurrentCommission({ ...currentCommission, notes: e.target.value })} />
                     </div>
@@ -844,9 +917,9 @@ export const HRModule: React.FC = () => {
 
     const renderLoanForm = () => (
         <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-0 sm:items-center sm:p-4">
-            <div role="dialog" aria-modal="true" aria-labelledby="hr-loan-title" style={voucherFontStyle} className="flex max-h-[95dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-md border border-slate-300 bg-white text-[13px] text-[#14202e] sm:rounded-md">
+            <div role="dialog" aria-modal="true" aria-labelledby="hr-loan-title" style={voucherFontStyle} className="flex max-h-[95dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-md border border-slate-300 bg-white text-[13px] text-brand-ink sm:rounded-md">
                 <div className="flex flex-wrap items-center gap-2 border-b border-slate-300 bg-white px-3 py-2">
-                    <h3 id="hr-loan-title" className="m-0 flex items-center gap-1.5 text-[15px] font-black text-[#1b2b5b]"><DollarSign size={20} /> تسجيل سلفة جديدة</h3>
+                    <h3 id="hr-loan-title" className="m-0 flex items-center gap-1.5 text-[15px] font-black text-brand-navy"><DollarSign size={20} /> تسجيل سلفة جديدة</h3>
                     <span className="flex-1" />
                     <button title="حفظ السلفة" onClick={handleSaveLoan} className={voucherBtnPrimaryClass}><Save size={15} /> حفظ السلفة</button>
                     <button title="إغلاق النافذة" onClick={() => setShowLoanForm(false)} className={voucherIconBtnClass}><X size={16} /></button>
@@ -873,7 +946,7 @@ export const HRModule: React.FC = () => {
                     {currentLoan.amount && currentLoan.installmentsCount ? (
                         <div className="rounded-md border border-slate-300 bg-slate-50 p-3 text-center">
                             <p className="text-xs text-blue-800 font-bold mb-1">القسط الشهري</p>
-                            <p className="text-2xl font-black tabular-nums text-[#1b2b5b]">
+                            <p className="text-2xl font-black tabular-nums text-brand-navy">
                                 {calculateLoanInstallment(currentLoan.amount, currentLoan.installmentsCount).toLocaleString(undefined, { maximumFractionDigits: 2 })} <span className="text-sm">ر.س</span>
                             </p>
                         </div>
@@ -897,9 +970,9 @@ export const HRModule: React.FC = () => {
 
     const renderAttendanceForm = () => (
         <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-0 sm:items-center sm:p-4">
-            <div role="dialog" aria-modal="true" aria-labelledby="hr-attendance-title" style={voucherFontStyle} className="flex max-h-[95dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-md border border-slate-300 bg-white text-[13px] text-[#14202e] sm:rounded-md">
+            <div role="dialog" aria-modal="true" aria-labelledby="hr-attendance-title" style={voucherFontStyle} className="flex max-h-[95dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-md border border-slate-300 bg-white text-[13px] text-brand-ink sm:rounded-md">
                 <div className="flex flex-wrap items-center gap-2 border-b border-slate-300 bg-white px-3 py-2">
-                    <h3 id="hr-attendance-title" className="m-0 flex items-center gap-1.5 text-[15px] font-black text-[#1b2b5b]"><Calendar size={20} /> تسجيل حضور وغياب شهري</h3>
+                    <h3 id="hr-attendance-title" className="m-0 flex items-center gap-1.5 text-[15px] font-black text-brand-navy"><Calendar size={20} /> تسجيل حضور وغياب شهري</h3>
                     <span className="flex-1" />
                     <button title="حفظ السجل" onClick={handleSaveAttendance} className={voucherBtnPrimaryClass}><Save size={15} /> حفظ السجل</button>
                     <button title="إغلاق النافذة" onClick={() => setShowAttendanceForm(false)} className={voucherIconBtnClass}><X size={16} /></button>
@@ -954,9 +1027,9 @@ export const HRModule: React.FC = () => {
 
     const renderLeaveForm = () => (
         <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-0 sm:items-center sm:p-4">
-            <div role="dialog" aria-modal="true" aria-labelledby="hr-leave-title" style={voucherFontStyle} className="flex max-h-[95dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-md border border-slate-300 bg-white text-[13px] text-[#14202e] sm:rounded-md">
+            <div role="dialog" aria-modal="true" aria-labelledby="hr-leave-title" style={voucherFontStyle} className="flex max-h-[95dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-md border border-slate-300 bg-white text-[13px] text-brand-ink sm:rounded-md">
                 <div className="flex flex-wrap items-center gap-2 border-b border-slate-300 bg-white px-3 py-2">
-                    <h3 id="hr-leave-title" className="m-0 flex items-center gap-1.5 text-[15px] font-black text-[#1b2b5b]"><Calendar size={20} /> رفع طلب إجازة</h3>
+                    <h3 id="hr-leave-title" className="m-0 flex items-center gap-1.5 text-[15px] font-black text-brand-navy"><Calendar size={20} /> رفع طلب إجازة</h3>
                     <span className="flex-1" />
                     <button title="رفع الطلب" onClick={handleSaveLeave} className={voucherBtnPrimaryClass}><Save size={15} /> رفع الطلب</button>
                     <button title="إغلاق النافذة" onClick={() => setShowLeaveForm(false)} className={voucherIconBtnClass}><X size={16} /></button>
@@ -1017,29 +1090,29 @@ export const HRModule: React.FC = () => {
 
         return (
             <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-0 sm:items-center sm:p-4 print:static print:bg-white print:p-0" role="dialog" aria-modal="true" aria-label={`كشف حساب موظف ${employee.name}`}>
-                <div style={voucherFontStyle} className="flex max-h-[95dvh] w-full max-w-4xl flex-col overflow-hidden rounded-t-md border border-slate-300 bg-white text-[13px] text-[#14202e] sm:rounded-md print:max-h-none print:max-w-none print:overflow-visible print:border-0">
+                <div style={voucherFontStyle} className="flex max-h-[95dvh] w-full max-w-4xl flex-col overflow-hidden rounded-t-md border border-slate-300 bg-white text-[13px] text-brand-ink sm:rounded-md print:max-h-none print:max-w-none print:overflow-visible print:border-0">
                     <div className="flex flex-wrap items-center gap-2 border-b border-slate-300 bg-white px-3 py-2">
-                        <h3 className="m-0 flex items-center gap-1.5 text-[15px] font-black text-[#1b2b5b]"><FileSpreadsheet size={16} className="text-[#087474]" /> كشف حساب موظف: {employee.name}</h3>
+                        <h3 className="m-0 flex items-center gap-1.5 text-[15px] font-black text-brand-navy"><FileSpreadsheet size={16} className="text-brand-teal" /> كشف حساب موظف: {employee.name}</h3>
                         <span className="flex-1" />
                         <button title="طباعة كشف حساب الموظف" onClick={() => window.print()} className={voucherBtnClass}><Printer size={15} /> طباعة</button>
                         <ShareButton elementId="printable-area" fileName={`كشف_حساب_${employee.name}`} documentTitle={`كشف حساب موظف ${employee.name}`} className="[&>button]:min-h-10 sm:[&>button]:min-h-8 [&>button]:justify-center [&>button]:rounded" />
                         <button title="إغلاق كشف الحساب" onClick={() => setViewStatementEmployeeId(null)} className={voucherIconBtnClass}><X size={16} /></button>
                     </div>
-                    <div className="flex-1 overflow-y-auto bg-[#eef1f3] p-3 print:overflow-visible print:bg-white print:p-0">
-                        <div id="printable-area" lang="ar" dir="rtl" style={voucherFontStyle} className="jf-print-doc jf-hr-print relative mx-auto w-full max-w-[980px] rounded-md border border-slate-400 bg-white p-3.5 text-[#14202e] print:max-w-none print:border-0 print:p-0">
+                    <div className="flex-1 overflow-y-auto bg-brand-surface p-3 print:overflow-visible print:bg-white print:p-0">
+                        <div id="printable-area" lang="ar" dir="rtl" style={voucherFontStyle} className="jf-print-doc jf-hr-print relative mx-auto w-full max-w-[980px] rounded-md border border-slate-400 bg-white p-3.5 text-brand-ink print:max-w-none print:border-0 print:p-0">
                             {printHeader('JEELCO Elevators — جيلكو المالية | JEELCO Finance')}
-                            <div className="mt-4 text-center"><h2 className="m-0 text-[22px] font-black text-[#1b2b5b]">كشف حساب موظف</h2></div>
+                            <div className="mt-4 text-center"><h2 className="m-0 text-[22px] font-black text-brand-navy">كشف حساب موظف</h2></div>
                             <p className="mb-3 text-center font-extrabold text-slate-600">
                                 {employee.name} · {ROLES[employee.role as EmployeeRole] || employee.role} · الهوية/الإقامة: <span dir="ltr">{maskId(employee.nationalId)}</span> · تاريخ المباشرة: <span dir="ltr">{employee.joinDate}</span>
                             </p>
                             <div className="mb-3 grid grid-cols-1 gap-2 min-[420px]:grid-cols-3">
-                                <div className="rounded-md border border-[#087474]/40 bg-[#eef6f6] p-3 text-center">
+                                <div className="rounded-md border border-brand-teal/40 bg-brand-teal-soft p-3 text-center">
                                     <p className="m-0 font-extrabold text-slate-600">إجمالي المستحقات</p>
-                                    <p className="m-0 text-xl font-black tabular-nums text-[#065f5b]" dir="ltr">{money(totalEntitlements)}</p>
+                                    <p className="m-0 text-xl font-black tabular-nums text-brand-teal-dark" dir="ltr">{money(totalEntitlements)}</p>
                                 </div>
                                 <div className="rounded-md border border-slate-300 bg-slate-50 p-3 text-center">
                                     <p className="m-0 font-extrabold text-slate-600">إجمالي المنصرف</p>
-                                    <p className="m-0 text-xl font-black tabular-nums text-[#1b2b5b]" dir="ltr">{money(totalPaid)}</p>
+                                    <p className="m-0 text-xl font-black tabular-nums text-brand-navy" dir="ltr">{money(totalPaid)}</p>
                                 </div>
                                 <div className={`rounded-md border p-3 text-center ${totalEntitlements - totalPaid > 0 ? 'border-red-300 bg-red-50' : 'border-slate-300 bg-slate-50'}`}>
                                     <p className="m-0 font-extrabold text-slate-600">الرصيد المتبقي</p>
@@ -1064,9 +1137,9 @@ export const HRModule: React.FC = () => {
                                                 <td className={`${voucherTdClass} tabular-nums text-slate-500`} dir="ltr">{pr.month}</td>
                                                 <td className={`${voucherTdClass} whitespace-normal break-words font-bold`}>
                                                     راتب شهر <span dir="ltr">{pr.month}</span>
-                                                    {pr.commissions > 0 && <span className="font-extrabold text-[#087474]"> (شامل عمولات: {money(pr.commissions)})</span>}
+                                                    {pr.commissions > 0 && <span className="font-extrabold text-brand-teal"> (شامل عمولات: {money(pr.commissions)})</span>}
                                                 </td>
-                                                <td className={`${voucherTdClass} font-black tabular-nums text-[#065f5b]`} dir="ltr">{money(pr.netSalary)}</td>
+                                                <td className={`${voucherTdClass} font-black tabular-nums text-brand-teal-dark`} dir="ltr">{money(pr.netSalary)}</td>
                                                 <td className={voucherTdClass}>—</td>
                                             </tr>
                                         ))}
@@ -1094,16 +1167,16 @@ export const HRModule: React.FC = () => {
     };
 
     const printHeader = (subtitle: string) => (
-        <header className="flex items-center justify-between gap-4 rounded border-b-[3px] border-[#087474] bg-[#1b2b5b] px-3.5 py-2.5 text-white">
+        <header className="flex items-center justify-between gap-4 rounded border-b-[3px] border-brand-teal bg-brand-navy px-3.5 py-2.5 text-white">
             <div className="flex items-center gap-3">
                 {config?.logo && <img src={config.logo} alt="جيلكو للمصاعد" className="h-11 max-w-[40mm] rounded bg-white object-contain p-1" />}
                 <div>
                     <b className="text-[17px] font-black">{config?.headerTitle || 'جيلكو للمصاعد'}</b>
-                    <div className="text-[11px] font-bold text-[#b9c6e4]">{subtitle}</div>
+                    <div className="text-[11px] font-bold text-brand-navy-soft">{subtitle}</div>
                 </div>
             </div>
             {(config?.commercialRegistration || config?.taxNumber) && (
-                <div className="text-left text-[11px] font-bold text-[#b9c6e4]">
+                <div className="text-left text-[11px] font-bold text-brand-navy-soft">
                     {config.commercialRegistration && <div>سجل تجاري<br /><b dir="ltr" className="text-[13px] text-white">{config.commercialRegistration}</b></div>}
                     {config.taxNumber && <div>الرقم الضريبي<br /><b dir="ltr" className="text-[13px] text-white">{config.taxNumber}</b></div>}
                 </div>
@@ -1140,19 +1213,19 @@ export const HRModule: React.FC = () => {
         const deductions = (r: PayrollRecord) => r.gosiDeduction + r.loanDeduction + r.absenceDeduction + r.otherDeductions;
 
         return (
-            <div className="fixed inset-0 z-[60] overflow-y-auto bg-[#eef1f3] print:static print:overflow-visible print:bg-white" dir="rtl" style={voucherFontStyle}>
+            <div className="fixed inset-0 z-[60] overflow-y-auto bg-brand-surface print:static print:overflow-visible print:bg-white" dir="rtl" style={voucherFontStyle}>
                 <header className="no-print sticky top-0 z-20 flex flex-wrap items-center gap-2 border-b border-slate-300 bg-white px-3 py-2">
-                    <h2 className="m-0 text-[15px] font-black text-[#1b2b5b]">{title}</h2>
+                    <h2 className="m-0 text-[15px] font-black text-brand-navy">{title}</h2>
                     <span className="flex-1" />
                     <button title="رجوع للموارد البشرية" onClick={close} className={voucherBtnClass}><ArrowLeft size={15} /> رجوع</button>
                     <button title={hasPending ? 'احفظ واعتمد المسير أولًا' : `طباعة ${title}`} onClick={() => window.print()} disabled={hasPending} className={voucherBtnClass}><Printer size={15} /> طباعة</button>
                     <ShareButton disabled={hasPending} disabledTitle="احفظ واعتمد المسير أولًا" elementId="printable-area" fileName={fileName} documentTitle={title} className="[&>button]:min-h-10 sm:[&>button]:min-h-8 [&>button]:justify-center [&>button]:rounded" />
                 </header>
                 <div className="mx-auto grid max-w-[1100px] gap-3 p-3 print:block print:max-w-none print:p-0">
-                    <div id="printable-area" lang="ar" dir="rtl" style={voucherFontStyle} className={`${printPayroll?.kind === 'register' ? 'jf-print-doc-landscape' : 'jf-print-doc'} jf-hr-print relative mx-auto w-full max-w-[980px] rounded-md border border-slate-400 bg-white p-3.5 text-[13px] text-[#14202e] print:max-w-none print:border-0 print:p-0`}>
+                    <div id="printable-area" lang="ar" dir="rtl" style={voucherFontStyle} className={`${printPayroll?.kind === 'register' ? 'jf-print-doc-landscape' : 'jf-print-doc'} jf-hr-print relative mx-auto w-full max-w-[980px] rounded-md border border-slate-400 bg-white p-3.5 text-[13px] text-brand-ink print:max-w-none print:border-0 print:p-0`}>
                         {hasPending && <div className="jf-draft-banner mb-3 border border-amber-200 bg-amber-50 p-2 text-center text-sm font-bold text-amber-900">مسودة غير محفوظة — احفظ واعتمد المسير أولًا</div>}
                         {printHeader('JEELCO Elevators — جيلكو المالية | JEELCO Finance')}
-                        <div className="mt-4 text-center"><h2 className="m-0 text-[22px] font-black text-[#1b2b5b]">{title}</h2></div>
+                        <div className="mt-4 text-center"><h2 className="m-0 text-[22px] font-black text-brand-navy">{title}</h2></div>
 
                         {printCommission && (
                             <>
@@ -1203,9 +1276,9 @@ export const HRModule: React.FC = () => {
                             return (
                                 <dl className="m-0 mt-3 overflow-hidden rounded border border-slate-300">
                                     {rows.map(([label, value]) => (
-                                        <div key={label} className={`grid grid-cols-[118px_1fr] border-b border-slate-200 last:border-b-0 sm:grid-cols-[170px_1fr] ${label === 'صافي الراتب' ? 'bg-[#eef6f6]' : ''}`}>
+                                        <div key={label} className={`grid grid-cols-[118px_1fr] border-b border-slate-200 last:border-b-0 sm:grid-cols-[170px_1fr] ${label === 'صافي الراتب' ? 'bg-brand-teal-soft' : ''}`}>
                                             <dt className="bg-slate-100 px-3 py-2 font-black text-slate-600">{label}</dt>
-                                            <dd className={`m-0 break-words px-3 py-2 tabular-nums ${label === 'صافي الراتب' ? 'font-black text-[#065f5b]' : 'font-bold'}`}>{value}</dd>
+                                            <dd className={`m-0 break-words px-3 py-2 tabular-nums ${label === 'صافي الراتب' ? 'font-black text-brand-teal-dark' : 'font-bold'}`}>{value}</dd>
                                         </div>
                                     ))}
                                 </dl>
@@ -1234,7 +1307,7 @@ export const HRModule: React.FC = () => {
                                                     {[r.basicSalary, allowances(r), r.commissions + (r.overtimeAmount ?? 0), r.bonuses, r.gosiDeduction, r.loanDeduction + r.absenceDeduction, r.otherDeductions].map((v, i) => (
                                                         <td key={i} className={`${voucherTdClass} tabular-nums print:whitespace-normal`} dir="ltr">{moneyPlain(v)}</td>
                                                     ))}
-                                                    <td className={`${voucherTdClass} font-black tabular-nums text-[#065f5b] print:whitespace-normal`} dir="ltr">{moneyPlain(r.netSalary)}</td>
+                                                    <td className={`${voucherTdClass} font-black tabular-nums text-brand-teal-dark print:whitespace-normal`} dir="ltr">{moneyPlain(r.netSalary)}</td>
                                                     <td className={`${voucherTdClass} tabular-nums print:whitespace-normal`} dir="ltr">{moneyPlain(getPaidPayrollAmount(r))}</td>
                                                     <td className={`${voucherTdClass} tabular-nums print:whitespace-normal`} dir="ltr">{moneyPlain(getPayrollRemaining(r))}</td>
                                                     <td className={`${voucherTdClass} print:whitespace-normal`}>{payrollStatusLabel(r)}</td>
@@ -1243,7 +1316,7 @@ export const HRModule: React.FC = () => {
                                         </tbody>
                                         <tfoot>
                                             <tr className="bg-slate-50">
-                                                <td className={`${voucherTdClass} font-black text-[#1b2b5b]`}>الإجمالي</td>
+                                                <td className={`${voucherTdClass} font-black text-brand-navy`}>الإجمالي</td>
                                                 {[records.reduce((sum, r) => sum + r.basicSalary, 0),
                                                   records.reduce((sum, r) => sum + allowances(r), 0),
                                                   records.reduce((sum, r) => sum + r.commissions + (r.overtimeAmount ?? 0), 0),
@@ -1255,7 +1328,7 @@ export const HRModule: React.FC = () => {
                                                   records.reduce((sum, r) => sum + getPaidPayrollAmount(r), 0),
                                                   records.reduce((sum, r) => sum + getPayrollRemaining(r), 0),
                                                 ].map((v, i) => (
-                                                    <td key={i} className={`${voucherTdClass} font-black tabular-nums text-[#1b2b5b] print:whitespace-normal`} dir="ltr">{moneyPlain(v)}</td>
+                                                    <td key={i} className={`${voucherTdClass} font-black tabular-nums text-brand-navy print:whitespace-normal`} dir="ltr">{moneyPlain(v)}</td>
                                                 ))}
                                                 <td className={voucherTdClass} />
                                             </tr>
@@ -1274,16 +1347,16 @@ export const HRModule: React.FC = () => {
 
 
     return (
-        <div dir="rtl" style={voucherFontStyle} className="flex-1 overflow-auto bg-[#eef1f3] text-[13px] text-[#14202e] print:overflow-visible print:bg-white">
+        <div dir="rtl" style={voucherFontStyle} className="flex-1 overflow-auto bg-brand-surface text-[13px] text-brand-ink print:overflow-visible print:bg-white">
             {hrPrintAnchor}
             <header className="no-print sticky top-0 z-20 flex items-center gap-2.5 border-b border-slate-300 bg-white px-3 py-2">
-                <h1 className="m-0 flex items-center gap-2 text-[15px] font-black text-[#1b2b5b]"><Users size={17} className="text-[#087474]" /> الموارد البشرية والعمولات</h1>
+                <h1 className="m-0 flex items-center gap-2 text-[15px] font-black text-brand-navy"><Users size={17} className="text-brand-teal" /> الموارد البشرية والعمولات</h1>
                 <div className="hidden max-w-[420px] flex-1 sm:block">
                     <input title="بحث بالاسم، الهوية، الجوال" type="search" placeholder="بحث بالاسم، الهوية، الجوال…" value={searchTerm} onChange={e => setSearchTerm(e.target.value)} className={voucherInputClass} />
                 </div>
                 {currentUser?.name && (
                     <div className="ms-auto flex items-center gap-2 font-extrabold text-slate-700">
-                        <span className="grid h-[30px] w-[30px] place-items-center rounded-full bg-[#087474] font-black text-white">{currentUser.name.trim().charAt(0) || 'م'}</span>
+                        <span className="grid h-[30px] w-[30px] place-items-center rounded-full bg-brand-teal font-black text-white">{currentUser.name.trim().charAt(0) || 'م'}</span>
                         <span className="hidden sm:inline">{currentUser.name}</span>
                     </div>
                 )}
@@ -1293,7 +1366,7 @@ export const HRModule: React.FC = () => {
                     <div className="flex flex-wrap gap-1.5">
                         {HR_TABS.map(tab => (
                             <button key={tab.id} aria-pressed={activeTab === tab.id} onClick={() => setActiveTab(tab.id)}
-                                className={`min-h-10 rounded border px-3.5 py-1.5 font-extrabold transition sm:min-h-8 ${activeTab === tab.id ? 'border-[#1b2b5b] bg-[#1b2b5b] text-white' : 'border-slate-300 bg-white text-slate-600 hover:bg-slate-50'}`}>
+                                className={`min-h-10 rounded border px-3.5 py-1.5 font-extrabold transition sm:min-h-8 ${activeTab === tab.id ? 'border-brand-navy bg-brand-navy text-white' : 'border-slate-300 bg-white text-slate-600 hover:bg-slate-50'}`}>
                                 {tab.label}
                             </button>
                         ))}
@@ -1374,12 +1447,12 @@ export const HRModule: React.FC = () => {
                                 <div key={emp.id} className="flex flex-col overflow-hidden rounded-md border border-slate-300 bg-white">
                                     <div className="flex items-start justify-between gap-2 border-b border-slate-200 p-3">
                                         <div className="flex gap-3">
-                                            <div className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-[#087474] text-lg font-black text-white">
+                                            <div className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-brand-teal text-lg font-black text-white">
                                                 {emp.name.charAt(0)}
                                             </div>
                                             <div>
                                                 <h3 className="m-0 break-words font-black text-slate-900">{emp.name}</h3>
-                                                <p className="m-0 font-bold text-slate-500">{ROLES[emp.role] || emp.role}</p>
+                                                <p className="m-0 font-bold text-slate-500">{(ROLES as Record<string, string>)[emp.role] || emp.role}</p>
                                             </div>
                                         </div>
                                         <span className={`inline-block shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-black ${STATUSES[normalizeEmployeeStatus(emp.status) as EmployeeStatus].color}`}>
@@ -1389,7 +1462,7 @@ export const HRModule: React.FC = () => {
                                     <div className="grid flex-1 gap-2 p-3">
                                         <div className="flex items-center justify-between gap-2 text-slate-600">
                                             <span className="font-extrabold">إجمالي الراتب</span>
-                                            <span className="font-black tabular-nums text-[#1b2b5b]">
+                                            <span className="font-black tabular-nums text-brand-navy">
                                                 {money((emp.basicSalary || 0) + (emp.housingAllowance || 0) + (emp.transportAllowance || 0) + (emp.otherAllowances || 0))}
                                             </span>
                                         </div>
@@ -1410,7 +1483,7 @@ export const HRModule: React.FC = () => {
                                         <div className="border-t border-slate-200 bg-slate-50 p-3">
                                             <p className="m-0 mb-2 flex items-center gap-1 font-extrabold text-slate-600"><Wrench size={13} /> العهد المسلمة:</p>
                                             <div className="flex flex-wrap gap-1">
-                                                {emp.custodyItems.map((item, i) => (
+                                                {emp.custodyItems.map((item: string, i: number) => (
                                                     <span key={i} className="rounded-full border border-slate-300 bg-white px-2 py-0.5 font-extrabold text-slate-700">{item}</span>
                                                 ))}
                                             </div>
@@ -1481,14 +1554,14 @@ export const HRModule: React.FC = () => {
                                     <tr key={comm.id} className="hover:bg-[#f4f8f8]">
                                         <td className={`${voucherTdClass} font-bold text-slate-800`}>{comm.employeeName}</td>
                                         <td className={voucherTdClass}>
-                                            <p className="tabular-nums font-bold text-xs text-[#1b2b5b]">{comm.contractNumber}</p>
+                                            <p className="tabular-nums font-bold text-xs text-brand-navy">{comm.contractNumber}</p>
                                             <p className="text-xs text-slate-500 mt-0.5 font-bold">قيمة العقد: {money(comm.contractValue)}</p>
                                         </td>
                                         <td className={`${voucherTdClass} text-center tabular-nums font-bold`}>{comm.commissionPercentage}%</td>
-                                        <td className={`${voucherTdClass} text-center font-black text-[#065f5b] tabular-nums text-base`}>{money(comm.commissionAmount)}</td>
+                                        <td className={`${voucherTdClass} text-center font-black text-brand-teal-dark tabular-nums text-base`}>{money(comm.commissionAmount)}</td>
                                         <td className={voucherTdClass}>
                                             <span className={`inline-block rounded-full px-2.5 py-0.5 text-[11px] font-black ${comm.status === 'paid' ? 'bg-green-100 text-green-800' :
-                                                comm.status === 'approved' ? 'bg-[#e0f2f1] text-[#065f5b]' :
+                                                comm.status === 'approved' ? 'bg-[#e0f2f1] text-brand-teal-dark' :
                                                     'bg-amber-100 text-amber-800'
                                                 }`}>
                                                 {comm.status === 'paid' ? 'تم الصرف' : comm.status === 'approved' ? 'معتمد' : 'معلق'}
@@ -1497,7 +1570,7 @@ export const HRModule: React.FC = () => {
                                         <td className={`${voucherTdClass} text-xs text-slate-500 tabular-nums font-bold`}>
                                             <div className="flex flex-col gap-1">
                                                 <span>استحقاق: {comm.date}</span>
-                                                {comm.paymentDate && <span className="text-[#087474] font-bold">صرف: {comm.paymentDate}</span>}
+                                                {comm.paymentDate && <span className="text-brand-teal font-bold">صرف: {comm.paymentDate}</span>}
                                             </div>
                                         </td>
                                         <td className={`${voucherTdClass} text-center`}>
@@ -1561,7 +1634,7 @@ export const HRModule: React.FC = () => {
                                         type="checkbox"
                                         checked={applyGosiDeduction}
                                         onChange={e => { setApplyGosiDeduction(e.target.checked); setGeneratedPayrolls([]); setPayrollMessage(''); }}
-                                        className="h-4 w-4 accent-[#087474]"
+                                        className="h-4 w-4 accent-brand-teal"
                                     />
                                     خصم التأمينات
                                 </label>
@@ -1665,7 +1738,7 @@ export const HRModule: React.FC = () => {
                         {generatedPayrolls.length > 0 && (
                             <div className="overflow-hidden rounded-md border border-slate-300 bg-white">
                                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-300 bg-slate-50 px-3 py-2">
-                                     <h2 className="m-0 flex items-center gap-1.5 text-sm font-black text-[#1b2b5b]"><CheckCircle2 size={16} className="text-[#087474]" /> مسير شهر <span dir="ltr">{generatedPayrolls[0].month}</span> ({generatedPayrolls.length} موظف)</h2>
+                                     <h2 className="m-0 flex items-center gap-1.5 text-sm font-black text-brand-navy"><CheckCircle2 size={16} className="text-brand-teal" /> مسير شهر <span dir="ltr">{generatedPayrolls[0].month}</span> ({generatedPayrolls.length} موظف)</h2>
                                      <span className="flex flex-wrap items-center gap-2">
                                         <button title={generatedPayrolls.some(record => record.status === 'pending') ? 'احفظ واعتمد المسير أولًا' : 'طباعة المسير'}
                                             disabled={generatedPayrolls.some(record => record.status === 'pending') || approvingPayroll}
@@ -1680,11 +1753,18 @@ export const HRModule: React.FC = () => {
                                         >
                                             <Save size={15} /> {approvingPayroll ? 'جارٍ الاعتماد…' : 'اعتماد المسير وتسجيل الدفعات'}
                                         </button>}
+                                        {canApprovePayroll && generatedPayrolls.some(record => record.status === 'pending') && <button
+                                            disabled={approvingPayroll || Boolean(paymentDraft)}
+                                            onClick={handleApprovePayrollOnly}
+                                            className={voucherBtnClass}
+                                        >
+                                            اعتماد فقط (دون صرف)
+                                        </button>}
                                      </span>
                                 </div>
                                 <p role="status" className={`m-3 mb-0 rounded border px-2.5 py-1.5 font-bold ${generatedPayrolls.some(record => record.status === 'pending') ? 'border-amber-200 bg-amber-50 text-amber-900' : 'border-emerald-200 bg-emerald-50 text-emerald-800'}`}>
                                     {generatedPayrolls.some(record => record.status === 'pending')
-                                        ? 'المسير غير محفوظ بعد: احفظ واعتمد المسير أولًا لتفعيل الطباعة وكشوف الرواتب.'
+                                        ? 'المسير محفوظ كمسودة معلقة ويظهر في صندوق اعتمادات لوحة المدير. الاعتماد منفصل عن الصرف.'
                                         : 'المسير معتمد ومحفوظ. الطباعة وكشوف الرواتب متاحة.'}
                                     {canApprovePayroll && generatedPayrolls.some(record => record.status === 'pending') ? ' اترك الدفعة الأولى فارغة لصرف كامل صافي الراتب.' : ''}
                                 </p>
@@ -1712,7 +1792,7 @@ export const HRModule: React.FC = () => {
                                                     <td className={`${voucherTdClass} tabular-nums text-slate-600`}>{money(pr.basicSalary)}</td>
                                                     <td className={`${voucherTdClass} tabular-nums text-slate-600`}>{money(pr.housingAllowance + pr.transportAllowance + pr.otherAllowances)}</td>
                                                     <td className={`${voucherTdClass} tabular-nums text-red-600`}>{money(pr.gosiDeduction)}</td>
-                                                    <td className={`${voucherTdClass} tabular-nums text-[#087474] font-bold`}>{money(pr.commissions)}{(pr.overtimeAmount ?? 0) > 0 && <span className="block text-xs text-slate-600">إضافي: {money(pr.overtimeAmount ?? 0)}</span>}</td>
+                                                    <td className={`${voucherTdClass} tabular-nums text-brand-teal font-bold`}>{money(pr.commissions)}{(pr.overtimeAmount ?? 0) > 0 && <span className="block text-xs text-slate-600">إضافي: {money(pr.overtimeAmount ?? 0)}</span>}</td>
                                                     <td className={voucherTdClass}>
                                                         {canApprovePayroll ? <>
                                                         <input 
@@ -1738,7 +1818,7 @@ export const HRModule: React.FC = () => {
                                                         />
                                                         </> : money(pr.otherDeductions)}
                                                     </td>
-                                                    <td className={`${voucherTdClass} text-center font-black text-[#065f5b] tabular-nums text-base`}>{money(pr.netSalary)}</td>
+                                                    <td className={`${voucherTdClass} text-center font-black text-brand-teal-dark tabular-nums text-base`}>{money(pr.netSalary)}</td>
                                                     <td className={`${voucherTdClass} text-center`}>
                                                         {canApprovePayroll && pr.status === 'pending' ? (
                                                             <div className="flex flex-wrap items-center justify-center gap-1">
@@ -1778,9 +1858,9 @@ export const HRModule: React.FC = () => {
                                                 </tr>
                                             ))}
                                             {generatedPayrolls.length > 0 && (
-                                                <tr className="border-t-2 border-[#087474]/40 bg-slate-50">
-                                                    <td colSpan={8} className="p-3 text-left font-black text-[#1b2b5b]">إجمالي مسير الرواتب:</td>
-                                                    <td className="p-3 text-center text-lg font-black tabular-nums text-[#1b2b5b]" dir="ltr">{money(generatedPayrolls.reduce((sum, p) => sum + p.netSalary, 0))}</td>
+                                                <tr className="border-t-2 border-brand-teal/40 bg-slate-50">
+                                                    <td colSpan={8} className="p-3 text-left font-black text-brand-navy">إجمالي مسير الرواتب:</td>
+                                                    <td className="p-3 text-center text-lg font-black tabular-nums text-brand-navy" dir="ltr">{money(generatedPayrolls.reduce((sum, p) => sum + p.netSalary, 0))}</td>
                                                     <td colSpan={2}></td>
                                                 </tr>
                                             )}
@@ -1836,7 +1916,7 @@ export const HRModule: React.FC = () => {
                                         return (
                                             <tr key={loan.id} className="hover:bg-[#f4f8f8]">
                                                 <td className={`${voucherTdClass} font-bold`}>{emp?.name || 'غير معروف'}</td>
-                                                <td className={`${voucherTdClass} tabular-nums font-bold text-[#087474]`}>{money(loan.amount)}</td>
+                                                <td className={`${voucherTdClass} tabular-nums font-bold text-brand-teal`}>{money(loan.amount)}</td>
                                                 <td className={`${voucherTdClass} tabular-nums`}>{loan.installmentsCount}</td>
                                                 <td className={`${voucherTdClass} text-slate-600`}>{loan.startDate}</td>
                                                 <td className={`${voucherTdClass} tabular-nums font-bold text-red-600`}>{money(loan.monthlyInstallment)}</td>
@@ -1962,7 +2042,7 @@ export const HRModule: React.FC = () => {
                                                 </td>
                                                 <td className={`${voucherTdClass} text-xs tabular-nums`}>
                                                     من: {lv.startDate} إلي: {lv.endDate} <br />
-                                                    <span className="font-bold text-[#087474]">({days} يوم)</span>
+                                                    <span className="font-bold text-brand-teal">({days} يوم)</span>
                                                 </td>
                                                 <td className={`${voucherTdClass} text-center`}>
                                                     <span className={`inline-block rounded-full px-2.5 py-0.5 text-[11px] font-black ${lv.status === 'approved' ? 'bg-green-100 text-green-800' : lv.status === 'rejected' ? 'bg-red-100 text-red-800' : 'bg-amber-100 text-amber-800'}`}>
@@ -1972,7 +2052,7 @@ export const HRModule: React.FC = () => {
                                                 <td className={voucherTdClass}>
                                                     {canManageHR && lv.status === 'pending' && (
                                                         <div className="flex gap-2">
-                                                            <button disabled={!!resolvingLeaveId} onClick={() => updateLeaveStatus(lv, 'approved')} className={`${voucherIconBtnClass} text-[#065f5b] disabled:opacity-45`} title="قبول الطلب"><Check size={16} /></button>
+                                                            <button disabled={!!resolvingLeaveId} onClick={() => updateLeaveStatus(lv, 'approved')} className={`${voucherIconBtnClass} text-brand-teal-dark disabled:opacity-45`} title="قبول الطلب"><Check size={16} /></button>
                                                             <button disabled={!!resolvingLeaveId} onClick={() => updateLeaveStatus(lv, 'rejected')} className={`${voucherIconBtnClass} text-red-700 disabled:opacity-45`} title="رفض الطلب"><XCircle size={16} /></button>
                                                         </div>
                                                     )}
@@ -1992,21 +2072,21 @@ export const HRModule: React.FC = () => {
                 <div className="no-print fixed inset-x-0 bottom-12 z-30 grid gap-1 border-t border-slate-300 bg-white p-2 sm:hidden">
                     {HR_TABS.slice(4).map(tab => (
                         <button key={tab.id} onClick={() => { setActiveTab(tab.id); setShowMoreTabs(false); }}
-                            className={`min-h-11 rounded border px-3 py-2 text-right font-extrabold ${activeTab === tab.id ? 'border-[#1b2b5b] bg-[#1b2b5b] text-white' : 'border-slate-300 bg-white text-slate-700'}`}>
+                            className={`min-h-11 rounded border px-3 py-2 text-right font-extrabold ${activeTab === tab.id ? 'border-brand-navy bg-brand-navy text-white' : 'border-slate-300 bg-white text-slate-700'}`}>
                             {tab.label}
                         </button>
                     ))}
                 </div>
             )}
-            <nav aria-label="تنقل الموارد البشرية" className="no-print fixed inset-x-0 bottom-0 z-30 flex bg-[#1b2b5b] sm:hidden">
+            <nav aria-label="تنقل الموارد البشرية" className="no-print fixed inset-x-0 bottom-0 z-30 flex bg-brand-navy sm:hidden">
                 {HR_TABS.slice(0, 4).map(tab => (
                     <button key={tab.id} onClick={() => { setActiveTab(tab.id); setShowMoreTabs(false); }}
-                        className={`min-h-12 flex-1 px-1 py-3 text-xs font-extrabold ${activeTab === tab.id ? 'bg-[#087474]/40 text-white' : 'text-[#d7e0f2]'}`}>
+                        className={`min-h-12 flex-1 px-1 py-3 text-xs font-extrabold ${activeTab === tab.id ? 'bg-brand-teal/40 text-white' : 'text-brand-navy-pale'}`}>
                         {tab.label}
                     </button>
                 ))}
                 <button aria-expanded={showMoreTabs} onClick={() => setShowMoreTabs(v => !v)}
-                    className={`min-h-12 flex-1 px-1 py-3 text-xs font-extrabold ${(activeTab === 'leaves' || activeTab === 'commissions') ? 'bg-[#087474]/40 text-white' : 'text-[#d7e0f2]'}`}>
+                    className={`min-h-12 flex-1 px-1 py-3 text-xs font-extrabold ${(activeTab === 'leaves' || activeTab === 'commissions') ? 'bg-brand-teal/40 text-white' : 'text-brand-navy-pale'}`}>
                     المزيد
                 </button>
             </nav>

@@ -75,6 +75,9 @@ export function ProjectFinancePanel({ project, finance, employees, payrolls, can
         { label: 'ربح وهامش فعلي', value: finance.profit == null ? '—' : fmtMoney(finance.profit),
           hint: finance.margin == null ? 'لا قيمة عقد مرتبطة' : `هامش ${finance.margin}% · متوقع ${finance.forecastMargin}%`,
           tone: finance.profit != null && finance.profit < 0 ? 'red' : 'teal' },
+        { label: 'ربح حتى اليوم (مفوتر قبل الضريبة − تكلفة فعلية)', value: fmtMoney(finance.profitToDate ?? 0),
+          hint: `مفوتر قبل الضريبة ${fmtMoney(finance.invoicedBeforeVat ?? 0)} ر.س${finance.marginToDate == null ? '' : ` · هامش حتى اليوم ${finance.marginToDate}%`}`,
+          tone: (finance.profitToDate ?? 0) < 0 ? 'red' : 'teal' },
       ]} />
       {finance.warnings.length > 0 && (
         <p role="status" className="rounded border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-900">
@@ -96,12 +99,12 @@ export function ProjectFinancePanel({ project, finance, employees, payrolls, can
                 const category = finance.categories[key];
                 return (
                   <tr key={key} className="hover:bg-slate-50">
-                    <td className={`${voucherTdClass} font-black text-[#1b2b5b]`}>{category.label}</td>
+                    <td className={`${voucherTdClass} font-black text-brand-navy`}>{category.label}</td>
                     <td className={`${voucherTdClass} tabular-nums`} dir="ltr">{fmtMoney(category.budget)}</td>
                     <td className={`${voucherTdClass} font-bold tabular-nums`} dir="ltr">{fmtMoney(category.actual)}</td>
                     <td className={`${voucherTdClass} tabular-nums`} dir="ltr">{fmtMoney(category.committed)}</td>
                     <td className={`${voucherTdClass} tabular-nums`} dir="ltr">{fmtMoney(category.paid)}</td>
-                    <td className={`${voucherTdClass} font-black tabular-nums ${category.budget && category.variance < 0 ? 'text-rose-700' : 'text-[#087474]'}`} dir="ltr">
+                    <td className={`${voucherTdClass} font-black tabular-nums ${category.budget && category.variance < 0 ? 'text-rose-700' : 'text-brand-teal'}`} dir="ltr">
                       {category.budget ? fmtMoney(category.variance) : '—'}
                     </td>
                   </tr>);
@@ -112,7 +115,7 @@ export function ProjectFinancePanel({ project, finance, employees, payrolls, can
                 <td className={`${voucherTdClass} tabular-nums`} dir="ltr">{fmtMoney(finance.actualCost)}</td>
                 <td className={`${voucherTdClass} tabular-nums`} dir="ltr">{fmtMoney(finance.committedCost)}</td>
                 <td className={`${voucherTdClass} tabular-nums`} dir="ltr">{fmtMoney(finance.cashPaid)}</td>
-                <td className={`${voucherTdClass} tabular-nums ${finance.budgetVariance < 0 ? 'text-rose-700' : 'text-[#087474]'}`} dir="ltr">
+                <td className={`${voucherTdClass} tabular-nums ${finance.budgetVariance < 0 ? 'text-rose-700' : 'text-brand-teal'}`} dir="ltr">
                   {finance.budgetTotal ? fmtMoney(finance.budgetVariance) : '—'}
                 </td>
               </tr>
@@ -133,7 +136,7 @@ export function ProjectFinancePanel({ project, finance, employees, payrolls, can
           <p className="rounded border border-slate-200 bg-slate-50 p-2.5 text-xs font-bold">
             تدفق نقدي: محصّل <b dir="ltr" className="tabular-nums">{fmtMoney(finance.collected)}</b>
             {' '}− مدفوع <b dir="ltr" className="tabular-nums">{fmtMoney(finance.cashPaid)}</b>
-            {' '}= <b dir="ltr" className={`tabular-nums ${finance.cashFlow < 0 ? 'text-rose-700' : 'text-[#087474]'}`}>{fmtMoney(finance.cashFlow)}</b> ر.س
+            {' '}= <b dir="ltr" className={`tabular-nums ${finance.cashFlow < 0 ? 'text-rose-700' : 'text-brand-teal'}`}>{fmtMoney(finance.cashFlow)}</b> ر.س
             <span className="block text-[11px] text-slate-500">مواد المخزون تكلفة غير نقدية ولا تدخل المدفوع.</span>
           </p>
         </div>

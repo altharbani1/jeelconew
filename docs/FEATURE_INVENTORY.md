@@ -1,5 +1,7 @@
 # Feature Inventory
 
+> ⚠️ وثيقة تاريخية: لا تعكس النطاق المنفذ الحالي (باطن/لوحة مدير/إشعارات ضريبية/حوكمة). المرجع الحالي: `docs/GOVERNANCE_RULES.md` وكود `lib/governance.mjs`.
+
 | Feature                | Path/Files                                 | User Actions                | Data Entities         | CRUD (C/R/U/D) | Needs Files? (Y/N) | Notes |
 |------------------------|--------------------------------------------|-----------------------------|-----------------------|----------------|--------------------|-------|
 | Dashboard              | components/Dashboard.tsx                   | View stats, quick links     | -                     | R              | N                  |       |

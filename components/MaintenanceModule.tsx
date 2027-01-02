@@ -13,6 +13,8 @@ import { useProject } from '../contexts/ProjectContext';
 import { useSales } from '../contexts/SalesContext';
 import { useHR } from '../contexts/HRContext';
 import { useAuth } from '../contexts/AuthContext';
+import { ListPager, pageSlice, useListPage } from './PagedList.tsx';
+import { useDebouncedValue } from '../lib/useDebouncedValue.ts';
 import { isActiveTicket, MaintenanceTicketQueue, ticketStatusLabels } from './MaintenanceTicketQueue';
 import { MaintenanceInsights } from './MaintenanceInsights';
 import { ShareButton } from './ShareButton';
@@ -63,6 +65,8 @@ export const MaintenanceModule: React.FC = () => {
     const [selectedAssetId] = useState(() => new URLSearchParams(window.location.search).get('maintenanceAsset') || undefined);
     const [activeTab, setActiveTab] = useState<MaintenanceSection>(selectedAssetId ? 'assets' : 'dashboard');
     const [searchTerm, setSearchTerm] = useState('');
+    const debouncedSearch = useDebouncedValue(searchTerm);
+    const { page: contractPage, setPage: setContractPage } = useListPage([debouncedSearch]);
     const canViewTechnicians = ['admin','manager'].includes(currentUser?.role || '');
     const canViewReports = hasPermission('view_maintenance_reports');
     const canManageSchedule = hasPermission('manage_maintenance_schedule');
@@ -543,7 +547,7 @@ ${share ? '' : '<div class="toolbar no-print"><button type="button" onclick="win
             setVisitSaveError('اختر فنيًا مرتبطًا بحساب نشط أو ألغِ الإسناد.');
             return;
         }
-        const lift = assetById.get(currentVisit.assetId);
+        const lift = assetById.get(currentVisit.assetId || '');
         const ticketLift = ticket?.assetId || ticket?.elevatorId;
         if ((currentVisit.assetId && (!lift || lift.customerId !== contract.customerId ||
             (lift.contractId && lift.contractId !== contract.id) || (currentVisit.technicianId && lift.status !== 'active'))) ||
@@ -740,7 +744,7 @@ ${share ? '' : '<div class="toolbar no-print"><button type="button" onclick="win
             ${field('اسم العميل', customer?.fullName)}
             ${field('جوال العميل', customer?.phone, true)}
             ${field('موقع المصعد', ticket.elevatorLocation)}
-            ${field('رقم المصعد / الأصل', ticket.elevatorNumber || assetById.get(ticket.assetId || ticket.elevatorId)?.serialNumber || assetById.get(ticket.assetId || ticket.elevatorId)?.name, true)}
+            ${field('رقم المصعد / الأصل', ticket.elevatorNumber || assetById.get(ticket.assetId || ticket.elevatorId || '')?.serialNumber || assetById.get(ticket.assetId || ticket.elevatorId || '')?.name, true)}
         </dl>
     </section>
     <section>
@@ -890,7 +894,7 @@ ${printOnLoad ? '<script>window.addEventListener("load", function () { window.pr
     };
 
     const renderContracts = () => {
-        const query = searchTerm.trim().toLowerCase();
+        const query = debouncedSearch.trim().toLowerCase();
         const matchingContracts = contracts.filter(contract => {
             const searchText = [contract.number, getCustomerName(contract.customerId), contract.location, contract.projectName].filter(Boolean).join(' ').toLowerCase();
             return searchText.includes(query) && (contractFilter === 'all' || contractDisplay(contract).key === contractFilter);
@@ -932,7 +936,7 @@ ${printOnLoad ? '<script>window.addEventListener("load", function () { window.pr
                     <tr><th className="p-4">رقم العقد</th><th className="p-4">العميل</th><th className="p-4">من - إلى</th><th className="p-4">زيارات سنويًا</th><th className="p-4">القيمة (ر.س)</th><th className="p-4">الحالة</th><th className="p-4 text-center">الإجراءات</th></tr>
                 </thead>
                 <tbody className="divide-y divide-gray-100">
-                    {matchingContracts.map(contract => (
+                    {pageSlice(matchingContracts, contractPage).map(contract => (
                         <tr key={contract.id} className="hover:bg-gray-50 transition-colors">
                             <td data-label="رقم العقد" className="p-4 font-mono font-bold">{contract.number}</td>
                             <td data-label="العميل" className="p-4 font-bold">{getCustomerName(contract.customerId)}</td>
@@ -953,6 +957,7 @@ ${printOnLoad ? '<script>window.addEventListener("load", function () { window.pr
                 </tbody>
             </table>
             </div>
+            <ListPager total={matchingContracts.length} page={contractPage} onPage={setContractPage} />
         </div>
         );
     };
@@ -997,7 +1002,7 @@ ${printOnLoad ? '<script>window.addEventListener("load", function () { window.pr
         .sort((a,b) => getTechName(a).localeCompare(getTechName(b),'ar')), [visits,employeeNames]);
     const matchingVisits = React.useMemo(() => {
         if (activeTab !== 'visits' && activeTab !== 'technicians') return [];
-        const query = searchTerm.trim().toLowerCase();
+        const query = debouncedSearch.trim().toLowerCase();
         return visits
             .filter(visit => !visitContractFilter || visit.contractId === visitContractFilter)
             .filter(visit => activeTab === 'technicians' || visitTechnicianFilter === 'all' || (visit.technicianId || 'unassigned') === visitTechnicianFilter)
@@ -1008,12 +1013,12 @@ ${printOnLoad ? '<script>window.addEventListener("load", function () { window.pr
                 const contract = contractById.get(visit.contractId);
                 if (!query) return true;
                 const ticketNumber = visit.ticketId ? linkedTickets.get(visit.ticketId)?.number : '';
-                const haystack = `${contract?.number || ''} ${getCustomerName(contract?.customerId || '')} ${getTechName(visit.technicianId)} ${visit.location || ''} ${assetById.get(visit.assetId)?.name || ''} ${visit.notes || ''} ${ticketNumber || ''}`.toLowerCase();
+                const haystack = `${contract?.number || ''} ${getCustomerName(contract?.customerId || '')} ${getTechName(visit.technicianId)} ${visit.location || ''} ${assetById.get(visit.assetId || '')?.name || ''} ${visit.notes || ''} ${ticketNumber || ''}`.toLowerCase();
                 return !query || haystack.includes(query) || visit.scheduledDate.includes(query);
             })
             .sort((a, b) => a.scheduledDate.localeCompare(b.scheduledDate) || (a.startTime || '').localeCompare(b.startTime || ''));
     }, [activeTab, visits, visitContractFilter, visitTechnicianFilter, visitRange, visitStatusFilter,
-        visitWorkOrderFilter, searchTerm, today, contractById, linkedTickets, assetById, employeeNames, customerNames]);
+        visitWorkOrderFilter, debouncedSearch, today, contractById, linkedTickets, assetById, employeeNames, customerNames]);
     const renderVisits = (employee?: string) => {
         const filteredVisits = employee ? matchingVisits.filter(v => v.technicianId === employee) : matchingVisits;
         const statusLabels: Record<VisitStatus, string> = { pending: 'مجدولة', completed: 'مكتملة', missed: 'فائتة', rescheduled: 'مؤجلة', cancelled: 'ملغاة' };
@@ -1060,7 +1065,7 @@ ${printOnLoad ? '<script>window.addEventListener("load", function () { window.pr
                             </div>
                             <div className="text-sm flex items-center gap-2 text-gray-600"><UserRound size={15} />{getTechName(visit.technicianId)}</div>
                             <div className="text-sm flex items-center gap-2 text-gray-500"><Clock size={15} /><span>{workOrderLabels[visit.workOrderStatus || 'not_started']}<br /><span className="text-[11px]">{visit.completedDate ? `التنفيذ: ${visit.completedDate}` : `المدة: ${visit.plannedDurationMinutes || 60} دقيقة`}</span></span></div>
-                            <div className="text-xs text-gray-500">{assetById.get(visit.assetId)?.name || visit.location || 'الموقع غير محدد'}</div>
+                            <div className="text-xs text-gray-500">{assetById.get(visit.assetId || '')?.name || visit.location || 'الموقع غير محدد'}</div>
                             {canManageSchedule && <div className="flex flex-wrap gap-1 xl:justify-end">
                                 <button type="button" title="تعديل الموعد" onClick={() => { setVisitSaveError(''); setCurrentVisit(visit); setShowVisitCreator(true); }} className="min-h-11 min-w-11 rounded-lg p-2 text-blue-700 hover:bg-blue-50"><Edit size={16} className="mx-auto" /></button>
                                 {(['pending', 'rescheduled'] as VisitStatus[]).includes(visit.status) && (
@@ -1350,7 +1355,7 @@ ${printOnLoad ? '<script>window.addEventListener("load", function () { window.pr
                                 <div>
                                     <label htmlFor="maintenance-work-field-15" className="block text-xs font-bold text-gray-700 mb-1">ربط بموعد / أمر عمل</label><select disabled={!canLinkWork} id="maintenance-work-field-15" title="ربط التذكرة بموعد" value={currentTicket.visitId || ''} onChange={e => {
                                         const visit = visits.find(v => v.id === e.target.value);
-                                        const lift = assetById.get(visit?.assetId);
+                                        const lift = assetById.get(visit?.assetId || '');
                                         setCurrentTicket(visit ? { ...currentTicket, visitId: visit.id,
                                             assetId: visit.assetId, elevatorId: visit.assetId, contractId: visit.contractId,
                                             technicianId: visit.technicianId, elevatorNumber: lift?.serialNumber,

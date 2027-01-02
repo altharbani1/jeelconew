@@ -47,3 +47,21 @@
   }
   .project-report-actions button { padding: 0.625rem 0.875rem; font-size: 0.875rem; }
 }
+
+/* Accessibility (C-10): a visible keyboard focus indicator even where a
+   utility removed the outline, and respect reduced-motion preferences. */
+@media screen {
+  button:focus-visible, a:focus-visible, summary:focus-visible,
+  [role="button"]:focus-visible, [tabindex]:focus-visible {
+    outline: 2px solid #087474;
+    outline-offset: 2px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

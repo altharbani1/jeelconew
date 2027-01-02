@@ -6,6 +6,18 @@ module.exports = {
             sans: ['Cairo Variable', 'sans-serif'],
           },
           colors: {
+            // Approved JEELCO identity tokens (C-09). Use these classes
+            // (text-brand-navy, bg-brand-teal, ...) instead of literal hex.
+            brand: {
+              navy: '#1b2b5b',
+              teal: '#087474',
+              'teal-dark': '#065f5b',
+              ink: '#14202e',
+              'navy-soft': '#b9c6e4',
+              'navy-pale': '#d7e0f2',
+              surface: '#eef1f3',
+              'teal-soft': '#eef6f6',
+            },
             jilco: {
               50: '#f0f9ff',
               100: '#e0f2fe',

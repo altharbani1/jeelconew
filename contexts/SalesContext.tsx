@@ -1,6 +1,8 @@
 import React, { createContext, useContext, useState, ReactNode } from 'react';
 import { useCloudSync } from '../lib/useCloudSync';
+import { cacheScope } from '../lib/cachePolicy.mjs';
 import { useSupabaseAuth } from './SupabaseAuthContext';
+import { gateModules } from '../lib/permissionGate';
 
 interface SalesContextType {
     quotes: any[];
@@ -24,7 +26,7 @@ interface SalesContextType {
 
 const SalesContext = createContext<SalesContextType | undefined>(undefined);
 
-export const SalesProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
+export const SalesProvider: React.FC<{ children: ReactNode; enabled?: boolean }> = ({ children, enabled }) => {
     const { user: cloudUser } = useSupabaseAuth();
     const [quotes, setQuotes] = useState<any[]>([]);
     const [customers, setCustomers] = useState<any[]>([]);
@@ -32,17 +34,17 @@ export const SalesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
     const [receipts, setReceipts] = useState<any[]>([]);
     const [taxNotes, setTaxNotes] = useState<any[]>([]);
 
-    const modules = [
-        { collection: 'jilco_quotes_archive', stateSetter: setQuotes },
-        { collection: 'jilco_customers', stateSetter: setCustomers },
-        { collection: 'jilco_invoices_archive', stateSetter: setInvoices },
-        { collection: 'jilco_receipts_archive', stateSetter: setReceipts },
-        { collection: 'jilco_tax_notes', stateSetter: setTaxNotes }
-    ];
+    const modules = gateModules(cloudUser, [
+        { collection: 'jilco_quotes_archive', stateSetter: setQuotes, permissions: ['view_quotes', 'view_contracts', 'view_reports', 'view_manager_dashboard', 'view_approvals'] },
+        { collection: 'jilco_customers', stateSetter: setCustomers, permissions: ['view_customers', 'view_quotes', 'view_invoices', 'view_contracts', 'view_claims', 'view_receipts', 'view_reports', 'view_manager_dashboard'] },
+        { collection: 'jilco_invoices_archive', stateSetter: setInvoices, permissions: ['view_invoices', 'view_receipts', 'view_reports', 'view_manager_dashboard', 'view_approvals', 'view_projects', 'view_claims'] },
+        { collection: 'jilco_receipts_archive', stateSetter: setReceipts, permissions: ['view_receipts', 'view_invoices', 'view_reports', 'view_manager_dashboard', 'view_approvals', 'view_projects', 'view_claims'] },
+        { collection: 'jilco_tax_notes', stateSetter: setTaxNotes, permissions: ['view_invoices', 'view_receipts', 'view_reports', 'view_manager_dashboard'] }
+    ]);
 
     // SupabaseAuthContext contains the verified cloud identity, unlike a local
     // session mirror that may still refer to the previous user during startup.
-    const { syncStatus, saveRecord, deleteRecord, voidInvoiceRecord, reserveInvoiceNumber } = useCloudSync(modules, cloudUser?.id);
+    const { syncStatus, saveRecord, deleteRecord, voidInvoiceRecord, reserveInvoiceNumber } = useCloudSync(modules, cacheScope(cloudUser?.company_id, cloudUser?.id), { enabled });
 
     const saveSalesRecord = (collection: string, id: string, data: any, previousCustomer?: { status: string; notes: unknown[] }) =>
         saveRecord(collection, id, data, previousCustomer);

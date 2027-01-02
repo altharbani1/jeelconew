@@ -48,7 +48,7 @@ test('no duplicate page frame inside group B components', () => {
 
 test('financial net row flows in tbody, dashboard prints its period', () => {
   assert.doesNotMatch(financial, /<tfoot>/);
-  assert.match(financial, /صافي الربح \/ الخسارة/);
+  assert.match(financial, /فائض نقدي تشغيلي تقريبي شامل الضريبة/);
   assert.match(dashboard, /الفترة: <span dir="ltr"/);
   assert.match(voucher, /print:max-w-none print:gap-0 print:p-0/);
 });

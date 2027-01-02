@@ -156,7 +156,8 @@ export async function generatePdfBlob(elementId: string, fileName: string, sourc
     const pages = Array.from(element.querySelectorAll<HTMLElement>('.a4-page'));
     const targets = pages.length > 0 ? pages : [element];
     const [{ default: html2canvas }, { jsPDF }] = await Promise.all([import('html2canvas'), import('jspdf')]);
-    const pdf = new jsPDF('p', 'mm', 'a4');
+    const pdf = new jsPDF({ orientation: 'p', unit: 'mm', format: 'a4', compress: true });
+    pdf.setProperties({ title: fileName, author: 'JEELCO Finance', creator: 'JEELCO Finance' });
 
     const ticketReference = element.dataset.ticketReference;
     // Exported/shared PDFs carry the same Page Border as browser printing:
@@ -168,10 +169,13 @@ export async function generatePdfBlob(elementId: string, fileName: string, sourc
     const contentHeight = 297 - marginTop - marginBottom;
     const slices: Array<{ image: string; width: number; height: number }> = [];
     for (let index = 0; index < targets.length; index += 1) {
+        // A4 at 2.5x is about 240 dpi. Cap total canvas pixels so a very
+        // long register cannot exhaust mobile memory (C-08); A4 sections
+        // are far below the cap and keep full quality.
+        const targetRect = targets[index].getBoundingClientRect();
+        const pixelCapScale = Math.sqrt(24_000_000 / Math.max(1, targetRect.width * targetRect.height));
         const canvas = await html2canvas(targets[index], {
-            // A4 at 2.5x is about 240 dpi. Lossless PNG keeps small Arabic
-            // glyphs and fine borders sharp when the PDF is printed.
-            scale: 2.5,
+            scale: Math.max(1, Math.min(2.5, pixelCapScale)),
             useCORS: true,
             allowTaint: false,
             backgroundColor: '#ffffff',
@@ -226,7 +230,9 @@ export async function generatePdfBlob(elementId: string, fileName: string, sourc
             if (!context) throw new Error('تعذر تجهيز صفحة PDF');
             context.drawImage(canvas, 0, y, canvas.width, sliceHeight, 0, 0, canvas.width, sliceHeight);
 
-            const image = pageCanvas.toDataURL('image/png');
+            // JPEG at 0.92 on a white page: a fraction of the PNG size
+            // with no visible loss on text/borders (C-08).
+            const image = pageCanvas.toDataURL('image/jpeg', 0.92);
             const naturalHeight = (sliceHeight * contentWidth) / canvas.width;
             const scaleToPage = Math.min(1, contentHeight / naturalHeight);
             slices.push({
@@ -234,13 +240,14 @@ export async function generatePdfBlob(elementId: string, fileName: string, sourc
                 width: contentWidth * scaleToPage,
                 height: naturalHeight * scaleToPage,
             });
+            pageCanvas.width = 0; pageCanvas.height = 0;
             y = pageEnd;
         }
     }
 
     slices.forEach((slice, index) => {
         if (index > 0) pdf.addPage('a4', 'p');
-        pdf.addImage(slice.image, 'PNG', (210 - slice.width) / 2, marginTop, slice.width, slice.height, undefined, 'FAST');
+        pdf.addImage(slice.image, 'JPEG', (210 - slice.width) / 2, marginTop, slice.width, slice.height, undefined, 'FAST');
         // Document Border: outer navy + inner teal, clear of header/footer.
         pdf.setDrawColor(27, 43, 91);
         pdf.setLineWidth(0.35);

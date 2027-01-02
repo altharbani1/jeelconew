@@ -80,7 +80,8 @@ export function useFieldReview() {
       if (action) await fieldWork(action,payload);
       setData(await fieldWork());
     } catch (e) {
-      setError(e.code === '23505' ? 'هذا الموظف مرتبط بحساب آخر. حدّث القائمة واختر موظفاً متاحاً.' : e.message === 'critical' ? 'توجد حالة حرجة للمصعد. عالج الحالات واعتمد الأقدم أولاً.' : 'تعذّر تنفيذ الطلب. تحقق من الربط والصلاحيات وحاول مجدداً.');
+      const err = e as { code?: string; message?: string };
+      setError(err.code === '23505' ? 'هذا الموظف مرتبط بحساب آخر. حدّث القائمة واختر موظفاً متاحاً.' : err.message === 'critical' ? 'توجد حالة حرجة للمصعد. عالج الحالات واعتمد الأقدم أولاً.' : 'تعذّر تنفيذ الطلب. تحقق من الربط والصلاحيات وحاول مجدداً.');
     } finally { setBusy(false); }
   };
   return {data, busy, error, run};
@@ -203,8 +204,8 @@ function TechnicianAccount({ user, choices, run }: { user: Account; choices: Sta
       } finally { save(false); }
     }}>
       {['newPassword','repeatPassword'].map((name,i) => {
-        const hint = i ? t('تأكيد كلمة المرور','Confirm password','پاس ورڈ کی تصدیق') : t('كلمة مرور جديدة (٨ أحرف على الأقل)','New password (8+ characters)','نیا پاس ورڈ (کم از کم ۸ حروف)');
-        return <input key={name} name={name} type="password" required minLength={8} className={control} autoComplete="new-password" placeholder={hint} aria-label={hint} />;
+        const hint = i ? t('تأكيد كلمة المرور','Confirm password','پاس ورڈ کی تصدیق') : t('كلمة مرور جديدة (١٢ حرفًا على الأقل مع أحرف وأرقام)','New password (12+ characters, letters and digits)','نیا پاس ورڈ (کم از کم ۱۲ حروف)');
+        return <input key={name} name={name} type="password" required minLength={12} className={control} autoComplete="new-password" placeholder={hint} aria-label={hint} />;
       })}
       <button className={button}>{t('حفظ','Save','محفوظ کریں')}</button>
     </form>}

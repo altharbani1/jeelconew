@@ -3,12 +3,14 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import ts from 'typescript';
 import * as syncGuards from '../lib/syncGuards.mjs';
+import * as localDataCleanup from '../lib/localDataCleanup.mjs';
+import * as cachePolicy from '../lib/cachePolicy.mjs';
 
 const source = readFileSync(new URL('../lib/useCloudSync.ts', import.meta.url), 'utf8');
 const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText;
 const flush = () => new Promise(resolve => setImmediate(resolve));
 
-async function run(scope, rows) {
+async function run(scope, rows, enabled = true) {
   const effects = [];
   const cache = new Map([
     ['jilco_customers', JSON.stringify([{ id: 'old-other-account' }])],
@@ -26,19 +28,24 @@ async function run(scope, rows) {
   vm.runInNewContext(compiled, {
     exports: module.exports,
     require: name => name === 'react'
-      ? { useState: () => ['idle', () => {}], useRef: current => ({ current }), useEffect: effect => effects.push(effect) }
-      : name.includes('syncGuards') ? syncGuards : { cloudService: cloud },
+      ? { useState: () => ['idle', () => {}], useRef: current => ({ current }), useCallback: fn => fn, useEffect: effect => effects.push(effect) }
+      : name.includes('syncGuards') ? syncGuards : name.includes('cachePolicy') ? cachePolicy
+      : name.includes('localDataCleanup') ? localDataCleanup : { cloudService: cloud },
     localStorage: { getItem: key => cache.get(key) ?? null, setItem: (key, value) => cache.set(key, value) },
     window: { addEventListener() {}, removeEventListener() {} },
     console,
   });
-  module.exports.useCloudSync([{ collection: 'jilco_customers', stateSetter: value => states.push(value) }], scope);
+  module.exports.useCloudSync([{ collection: 'jilco_customers', stateSetter: value => states.push(value) }], scope, { enabled });
   const cleanups = effects.map(effect => effect());
   await flush();
   cleanups.forEach(cleanup => cleanup?.());
   return { cache, states, calls };
 }
 
+// Lazy activation (C-02): a disabled context loads nothing and opens no
+// realtime channel, even for a signed-in user.
+const disabled = await run('company-a:account-a', [{ record_id: 'x', data: { id: 'x' } }], false);
+assert.equal(disabled.calls, 0);
 const signedOut = await run(undefined, []);
 assert.equal(signedOut.calls, 0);
 assert.equal(signedOut.states.length, 1);

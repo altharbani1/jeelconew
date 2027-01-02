@@ -5,6 +5,9 @@ import { UserLog, UserRole } from '../types';
 import { loggerService } from '../services/loggerService';
 import { useAuth } from '../contexts/AuthContext';
 import { ShareButton } from './ShareButton';
+import { ListPager, pageSlice, useListPage } from './PagedList.tsx';
+import { useDebouncedValue } from '../lib/useDebouncedValue.ts';
+
 import {
   voucherFontStyle, voucherInputClass, voucherLabelClass, voucherSectionClass,
   voucherSectionTitleClass, voucherBtnClass, voucherBtnPrimaryClass, voucherBtnNavyClass,
@@ -33,12 +36,19 @@ export const ActivityLogModule: React.FC = () => {
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
   const [printView, setPrintView] = useState(false);
+  const debouncedSearch = useDebouncedValue(searchTerm);
+  const { page: listPage, setPage: setListPage } = useListPage([debouncedSearch, filterUser, filterModule, fromDate, toDate]);
 
-  const loadLogs = () => setLogs(loggerService.getLogs());
+  const loadLogs = () => {
+    setLogs(loggerService.getLogs());
+    void loggerService.getServerLogs().then(serverLogs => {
+      if (serverLogs) setLogs(serverLogs);
+    });
+  };
   useEffect(loadLogs, []);
 
   const handleClearLogs = () => {
-    if (window.confirm('هل أنت متأكد من مسح جميع سجلات النشاط؟ لا يمكن التراجع عن هذا الإجراء.')) {
+    if (window.confirm('سيتم مسح نسخة العرض على هذا الجهاز فقط؛ سجل التدقيق الخادمي محفوظ ولا يُمسح. هل تريد المتابعة؟')) {
       loggerService.clearLogs();
       loadLogs();
     }
@@ -51,17 +61,17 @@ export const ActivityLogModule: React.FC = () => {
     .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime())
     .filter(log => {
       const day = (log.timestamp || '').slice(0, 10);
-      const matchesSearch = !searchTerm
-        || log.action.includes(searchTerm)
-        || log.details.includes(searchTerm)
-        || log.userName.includes(searchTerm)
-        || log.module.includes(searchTerm);
+      const matchesSearch = !debouncedSearch
+        || log.action.includes(debouncedSearch)
+        || log.details.includes(debouncedSearch)
+        || log.userName.includes(debouncedSearch)
+        || log.module.includes(debouncedSearch);
       return matchesSearch
         && (filterUser === 'all' || log.userName === filterUser)
         && (filterModule === 'all' || log.module === filterModule)
         && (!fromDate || day >= fromDate)
         && (!toDate || day <= toDate);
-    }), [logs, searchTerm, filterUser, filterModule, fromDate, toDate]);
+    }), [logs, debouncedSearch, filterUser, filterModule, fromDate, toDate]);
 
   const today = new Date().toISOString().slice(0, 10);
   const stats = [
@@ -93,7 +103,7 @@ export const ActivityLogModule: React.FC = () => {
             <tr key={log.id} className="hover:bg-[#f4f8f8]">
               <td className={`${voucherTdClass} print:whitespace-normal`}>
                 <div className="flex items-center gap-2">
-                  <span className="grid h-[30px] w-[30px] shrink-0 place-items-center rounded-full bg-[#087474] font-black text-white print:hidden">{(log.userName || '؟').charAt(0)}</span>
+                  <span className="grid h-[30px] w-[30px] shrink-0 place-items-center rounded-full bg-brand-teal font-black text-white print:hidden">{(log.userName || '؟').charAt(0)}</span>
                   <span className="min-w-0">
                     <b className="block break-words text-slate-900">{log.userName || '—'}</b>
                     <small className="font-bold text-slate-500">{ROLE_LABELS[log.userRole] || log.userRole || '—'}</small>
@@ -101,7 +111,7 @@ export const ActivityLogModule: React.FC = () => {
                 </div>
               </td>
               <td className={`${voucherTdClass} print:whitespace-normal`}>
-                <b className="block break-words text-[#1b2b5b]">{redactSecrets(log.action)}</b>
+                <b className="block break-words text-brand-navy">{redactSecrets(log.action)}</b>
                 <VoucherBadge tone="neutral">{log.module || '—'}</VoucherBadge>
               </td>
               <td className={`${voucherTdClass} min-w-[220px] whitespace-normal break-words font-bold text-slate-600`}>{redactSecrets(log.details) || '—'}</td>
@@ -121,24 +131,24 @@ export const ActivityLogModule: React.FC = () => {
 
   if (printView) {
     return (
-      <div dir="rtl" style={voucherFontStyle} className="flex-1 overflow-auto bg-[#eef1f3] text-[13px] text-[#14202e] print:overflow-visible print:bg-white">
+      <div dir="rtl" style={voucherFontStyle} className="flex-1 overflow-auto bg-brand-surface text-[13px] text-brand-ink print:overflow-visible print:bg-white">
         <header className="no-print sticky top-0 z-20 flex flex-wrap items-center gap-2 border-b border-slate-300 bg-white px-3 py-2">
-          <h1 className="m-0 text-[15px] font-black text-[#1b2b5b]">طباعة سجل النشاط</h1>
+          <h1 className="m-0 text-[15px] font-black text-brand-navy">طباعة سجل النشاط</h1>
           <span className="flex-1" />
           <button title="رجوع لسجل النشاط" onClick={() => setPrintView(false)} className={voucherBtnClass}><ArrowLeft size={15} /> رجوع</button>
           <button title="طباعة سجل النشاط" onClick={() => window.print()} disabled={filteredLogs.length === 0} className={voucherBtnClass}><Printer size={15} /> طباعة</button>
           <ShareButton disabled={filteredLogs.length === 0} disabledTitle="لا توجد سجلات للطباعة" elementId="printable-area" fileName="سجل_النشاط" documentTitle="سجل نشاط المستخدمين" className="[&>button]:min-h-10 sm:[&>button]:min-h-8 [&>button]:justify-center [&>button]:rounded" />
         </header>
         <div className="mx-auto grid max-w-[1100px] gap-3 p-3 print:block print:max-w-none print:p-0">
-          <div id="printable-area" lang="ar" dir="rtl" style={voucherFontStyle} className="jf-print-doc relative mx-auto w-full max-w-[980px] rounded-md border border-slate-400 bg-white p-3.5 text-[#14202e] print:max-w-none print:border-0 print:p-0">
-            <header className="flex items-center justify-between gap-4 rounded border-b-[3px] border-[#087474] bg-[#1b2b5b] px-3.5 py-2.5 text-white">
+          <div id="printable-area" lang="ar" dir="rtl" style={voucherFontStyle} className="jf-print-doc relative mx-auto w-full max-w-[980px] rounded-md border border-slate-400 bg-white p-3.5 text-brand-ink print:max-w-none print:border-0 print:p-0">
+            <header className="flex items-center justify-between gap-4 rounded border-b-[3px] border-brand-teal bg-brand-navy px-3.5 py-2.5 text-white">
               <div>
                 <b className="text-[17px] font-black">جيلكو للمصاعد</b>
-                <div className="text-[11px] font-bold text-[#b9c6e4]">JEELCO Elevators — جيلكو المالية | JEELCO Finance</div>
+                <div className="text-[11px] font-bold text-brand-navy-soft">JEELCO Elevators — جيلكو المالية | JEELCO Finance</div>
               </div>
-              <div className="text-left text-[11px] font-bold text-[#b9c6e4]">عدد السجلات<br /><b dir="ltr" className="text-[13px] text-white">{filteredLogs.length}</b></div>
+              <div className="text-left text-[11px] font-bold text-brand-navy-soft">عدد السجلات<br /><b dir="ltr" className="text-[13px] text-white">{filteredLogs.length}</b></div>
             </header>
-            <div className="mt-4 text-center"><h2 className="m-0 text-[22px] font-black text-[#1b2b5b]">سجل نشاط المستخدمين</h2></div>
+            <div className="mt-4 text-center"><h2 className="m-0 text-[22px] font-black text-brand-navy">سجل نشاط المستخدمين</h2></div>
             <p className="mb-3 text-center font-extrabold text-slate-600">
               {fromDate || toDate ? `الفترة: ${fromDate || '—'} إلى ${toDate || '—'}` : 'كل الفترات'}
               {filterUser !== 'all' && ` · المستخدم: ${filterUser}`}
@@ -155,15 +165,15 @@ export const ActivityLogModule: React.FC = () => {
   }
 
   return (
-    <div dir="rtl" style={voucherFontStyle} className="flex-1 overflow-auto bg-[#eef1f3] text-[13px] text-[#14202e] print:overflow-visible print:bg-white">
+    <div dir="rtl" style={voucherFontStyle} className="flex-1 overflow-auto bg-brand-surface text-[13px] text-brand-ink print:overflow-visible print:bg-white">
       <header className="no-print sticky top-0 z-20 flex items-center gap-2.5 border-b border-slate-300 bg-white px-3 py-2">
-        <h1 className="m-0 flex items-center gap-2 text-[15px] font-black text-[#1b2b5b]"><Activity size={17} className="text-[#087474]" /> سجل نشاط المستخدمين</h1>
+        <h1 className="m-0 flex items-center gap-2 text-[15px] font-black text-brand-navy"><Activity size={17} className="text-brand-teal" /> سجل نشاط المستخدمين</h1>
         <div className="hidden max-w-[420px] flex-1 sm:block">
           <input title="بحث في السجل" type="text" placeholder="بحث بالإجراء أو التفاصيل أو المستخدم…" value={searchTerm} onChange={e => setSearchTerm(e.target.value)} className={voucherInputClass} />
         </div>
         {currentUser?.name && (
           <div className="ms-auto flex items-center gap-2 font-extrabold text-slate-700">
-            <span className="grid h-[30px] w-[30px] place-items-center rounded-full bg-[#087474] font-black text-white">{currentUser.name.trim().charAt(0) || 'م'}</span>
+            <span className="grid h-[30px] w-[30px] place-items-center rounded-full bg-brand-teal font-black text-white">{currentUser.name.trim().charAt(0) || 'م'}</span>
             <span className="hidden sm:inline">{currentUser.name}</span>
           </div>
         )}
@@ -222,7 +232,8 @@ export const ActivityLogModule: React.FC = () => {
         </section>
 
         <section className="overflow-hidden rounded-md border border-slate-300 bg-white">
-          {logTable(filteredLogs)}
+          {logTable(pageSlice(filteredLogs, listPage))}
+          <ListPager total={filteredLogs.length} page={listPage} onPage={setListPage} />
         </section>
       </div>
     </div>

@@ -74,7 +74,7 @@ export function CustomerSites({ customer }: { customer: Customer }) {
     {!uniqueName && <p className="rounded-md border border-amber-200 bg-amber-50 p-3 text-[13px] font-bold text-amber-900">لتشابه أسماء العملاء، نعرض المستندات المرتبطة بمعرّف العميل فقط.</p>}
     {!sites.size && <p className="rounded-md border border-slate-300 bg-white p-6 text-center font-bold text-slate-500">لا توجد مستندات مواقع مرتبطة بهذا العميل ضمن صلاحياتك.</p>}
     {Array.from(sites, ([site, { label, records }]) => <article key={site} className="rounded-md border border-slate-300 bg-white p-3">
-      <h2 className="mb-2.5 inline-block border-b-2 border-[#087474] pb-2 text-sm font-black text-[#1b2b5b]">{label}</h2>
+      <h2 className="mb-2.5 inline-block border-b-2 border-brand-teal pb-2 text-sm font-black text-brand-navy">{label}</h2>
       {records.map(doc => <details key={doc.key} className="border-t border-slate-200 py-2">
         <summary className="cursor-pointer text-[13px] font-extrabold text-slate-800">{doc.title} <small className="font-normal">{doc.date}</small></summary>
         <dl className="mt-3 grid grid-cols-2 gap-3 rounded-md bg-slate-50 p-3 sm:grid-cols-3">

@@ -219,12 +219,12 @@ export const CompanyProfileModule: React.FC = () => {
     };
 
     return (
-        <div dir="rtl" style={voucherFontStyle} className="flex-1 overflow-auto bg-[#eef1f3] text-[13px] text-[#14202e] print:overflow-visible print:bg-white">
+        <div dir="rtl" style={voucherFontStyle} className="flex-1 overflow-auto bg-brand-surface text-[13px] text-brand-ink print:overflow-visible print:bg-white">
             {/* Print anchor: the profile sheet sits below the editor; without
                 this the editor's hidden flow emits blank pages before it. */}
             <style>{`@media print{body:has(.jf-company-profile) #root *:not(:has(.jf-company-profile)):not(.jf-company-profile):not(.jf-company-profile *){display:none!important}}`}</style>
             <header className="no-print sticky top-0 z-20 flex flex-wrap items-center gap-2 border-b border-slate-300 bg-white px-3 py-2">
-                <h1 className="m-0 flex items-center gap-2 text-[15px] font-black text-[#1b2b5b]"><Building size={17} className="text-[#087474]" /> الملف التعريفي للشركة</h1>
+                <h1 className="m-0 flex items-center gap-2 text-[15px] font-black text-brand-navy"><Building size={17} className="text-brand-teal" /> الملف التعريفي للشركة</h1>
                 <VoucherBadge tone={saveError ? 'out' : saving || uploadingImage ? 'draft' : dirty ? 'draft' : 'ok'}>
                     {saveError ? 'تعذر الحفظ' : saving ? 'جارٍ الحفظ…' : uploadingImage ? 'جارٍ رفع صورة…' : dirty ? 'تعديلات غير محفوظة بعد' : 'محفوظ'}
                 </VoucherBadge>
@@ -296,7 +296,7 @@ export const CompanyProfileModule: React.FC = () => {
                                 {config.bankAccounts.map((bank, idx) => (
                                     <div key={bank.id || idx} className="rounded border border-slate-300 bg-slate-50 p-3">
                                         <div className="mb-2 flex items-center gap-2">
-                                            <b className="text-[#1b2b5b]">{bank.bankName || 'حساب بنكي'}</b>
+                                            <b className="text-brand-navy">{bank.bankName || 'حساب بنكي'}</b>
                                             <VoucherBadge tone="neutral">آيبان {maskTail(bank.iban)}</VoucherBadge>
                                             <span className="flex-1" />
                                             <button title="حذف الحساب البنكي" onClick={() => removeBankAccount(idx)} className={`${voucherIconBtnClass} text-red-700`}><Trash2 size={15} /></button>
@@ -315,25 +315,25 @@ export const CompanyProfileModule: React.FC = () => {
                 </div>
 
                 <section className="grid gap-2">
-                    <h2 className="m-0 text-sm font-black text-[#1b2b5b]">معاينة الطباعة (بدون أرقام بنكية كاملة)</h2>
-                    <div id="printable-area" lang="ar" dir="rtl" style={voucherFontStyle} className="jf-print-doc jf-company-profile relative mx-auto w-full max-w-[860px] rounded-md border border-slate-400 bg-white p-3.5 text-[#14202e] print:max-w-none print:border-0 print:p-0">
+                    <h2 className="m-0 text-sm font-black text-brand-navy">معاينة الطباعة (بدون أرقام بنكية كاملة)</h2>
+                    <div id="printable-area" lang="ar" dir="rtl" style={voucherFontStyle} className="jf-print-doc jf-company-profile relative mx-auto w-full max-w-[860px] rounded-md border border-slate-400 bg-white p-3.5 text-brand-ink print:max-w-none print:border-0 print:p-0">
                         {printBlocked && <div className="jf-draft-banner mb-3 border border-amber-200 bg-amber-50 p-2 text-center text-sm font-bold text-amber-900">مسودة غير محفوظة — احفظ ملف الشركة أولًا</div>}
-                        <header className="flex items-center justify-between gap-4 rounded border-b-[3px] border-[#087474] bg-[#1b2b5b] px-3.5 py-2.5 text-white">
+                        <header className="flex items-center justify-between gap-4 rounded border-b-[3px] border-brand-teal bg-brand-navy px-3.5 py-2.5 text-white">
                             <div className="flex items-center gap-3">
                                 {config.logo && <img src={config.logo} alt="جيلكو للمصاعد" className="h-11 max-w-[40mm] rounded bg-white object-contain p-1" />}
                                 <div>
                                     <b className="text-[17px] font-black">{config.headerTitle || 'جيلكو للمصاعد'}</b>
-                                    <div className="text-[11px] font-bold text-[#b9c6e4]">{config.headerSubtitle || 'JEELCO Elevators'} — جيلكو المالية | JEELCO Finance</div>
+                                    <div className="text-[11px] font-bold text-brand-navy-soft">{config.headerSubtitle || 'JEELCO Elevators'} — جيلكو المالية | JEELCO Finance</div>
                                 </div>
                             </div>
                             {(config.commercialRegistration || config.taxNumber) && (
-                                <div className="text-left text-[11px] font-bold text-[#b9c6e4]">
+                                <div className="text-left text-[11px] font-bold text-brand-navy-soft">
                                     {config.commercialRegistration && <div>سجل تجاري<br /><b dir="ltr" className="text-[13px] text-white">{config.commercialRegistration}</b></div>}
                                     {config.taxNumber && <div>الرقم الضريبي<br /><b dir="ltr" className="text-[13px] text-white">{config.taxNumber}</b></div>}
                                 </div>
                             )}
                         </header>
-                        <div className="mt-4 text-center"><h2 className="m-0 text-[22px] font-black text-[#1b2b5b]">الملف التعريفي للشركة</h2></div>
+                        <div className="mt-4 text-center"><h2 className="m-0 text-[22px] font-black text-brand-navy">الملف التعريفي للشركة</h2></div>
                         <dl className="m-0 mt-3 overflow-hidden rounded border border-slate-300">
                             {[
                                 ['اسم الشركة', config.headerTitle],

@@ -13,8 +13,8 @@ test('dashboard, claims and reports use the JEELCO Finance Tajawal design', asyn
   for (const source of sources) {
     assert.match(source, /from '.\/VoucherPrint\.tsx'/);
     assert.match(source, /voucherFontStyle/);
-    assert.match(source, /bg-\[#eef1f3\]/);
-    assert.match(source, /#1b2b5b/);
+    assert.match(source, /bg-brand-surface/);
+    assert.match(source, /brand-navy|#1b2b5b/);
     assert.match(source, /overflow-x-auto/);
     assert.doesNotMatch(source, /gold-500|border-\[6px\]|rounded-2xl|p-8/);
   }
@@ -58,6 +58,8 @@ test('financial report prints complete details with a working distribution bar',
   assert.match(report, /detailSearch/);
   assert.doesNotMatch(report, /w-\[\$\{/);
   assert.doesNotMatch(report, /toLocaleString\('ar-SA'/);
-  // Gross profit is presented after purchases, not before them.
-  assert.ok(report.indexOf("sectionRow('purchases'") < report.indexOf('مجمل الربح (الإيرادات'));
+  // A-04: corrected operating profit (before VAT) is the headline;
+  // the old cash/VAT-inclusive figure is labelled as such, not profit.
+  assert.match(report, /صافي الربح التشغيلي \(قبل الضريبة\)/);
+  assert.match(report, /فائض نقدي تشغيلي تقريبي شامل الضريبة \(ليس صافي ربح\)/);
 });

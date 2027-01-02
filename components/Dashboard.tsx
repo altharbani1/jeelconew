@@ -9,7 +9,7 @@ import { useAuth } from '../contexts/AuthContext.tsx';
 import { useData } from '../contexts/DataContext.tsx';
 import { useProject } from '../contexts/ProjectContext.tsx';
 import { useSales } from '../contexts/SalesContext.tsx';
-import { cloudService } from '../services/cloudService.ts';
+import { cloudService, BACKUP_RESTORE_KEYS } from '../services/cloudService.ts';
 import { formatInvoiceMoney } from '../lib/invoiceCalculations.mjs';
 import { adjustedInvoiceAmounts, derivedInvoiceStatus, taxNotesPeriodEffect } from '../lib/taxNotes.mjs';
 import {
@@ -140,24 +140,44 @@ export const Dashboard: React.FC<{ setView?: (view: SystemView) => void }> = ({ 
     setView?.('projects');
   };
 
-  const handleRestoreFromCloud = async () => {
-    const backupSource = currentUser?.role === 'admin' ? currentUser.username : 'admin';
-    if (!window.confirm('هل أنت متأكد؟ سيتم استبدال أي بيانات موجودة حالياً على هذا الجهاز بالنسخة المحفوظة في السحابة.')) return;
+  const handleCreateBackup = async () => {
+    if (currentUser?.role !== 'admin') return;
+    const passphrase = window.prompt('عبارة مرور تشفير النسخة الاحتياطية (12 حرفًا على الأقل). احفظها خارج النظام؛ بدونها لا يمكن الاستعادة.');
+    if (!passphrase) return;
+    if (passphrase.length < 12) { alert('عبارة المرور قصيرة؛ استخدم 12 حرفًا على الأقل.'); return; }
     setIsRestoring(true);
     try {
-      const data = await cloudService.downloadData(backupSource);
+      await cloudService.uploadData(cloudService.getLocalData(), passphrase);
+      alert('تم إنشاء نسخة احتياطية مشفرة جديدة. تُحفظ آخر 10 نسخ للشركة.');
+    } catch (error) {
+      console.error(error);
+      alert('تعذر إنشاء النسخة الاحتياطية. تأكد أنك مدير الشركة وحاول مرة أخرى.');
+    } finally {
+      setIsRestoring(false);
+    }
+  };
+
+  const handleRestoreFromCloud = async () => {
+    if (currentUser?.role !== 'admin') return;
+    if (!window.confirm('هل أنت متأكد؟ سيتم استبدال أي بيانات موجودة حالياً على هذا الجهاز بالنسخة المحفوظة في السحابة.')) return;
+    const passphrase = window.prompt('عبارة مرور فك تشفير النسخة الاحتياطية:');
+    if (!passphrase) return;
+    setIsRestoring(true);
+    try {
+      const data = await cloudService.downloadData(passphrase);
       if (!data) {
-        alert('لم يتم العثور على بيانات سحابية. تأكد من أن المدير العام قام برفع نسخة احتياطية سابقًا.');
+        alert('لم يتم العثور على نسخة احتياطية للشركة. أنشئ نسخة أولًا من زر النسخ الاحتياطي.');
         return;
       }
+      const allowedKeys = BACKUP_RESTORE_KEYS;
       Object.entries(data).forEach(([key, val]) => {
-        if (val && key.startsWith('jilco_')) localStorage.setItem(key, val as string);
+        if (allowedKeys.has(key) && typeof val === 'string') localStorage.setItem(key, val);
       });
       alert('تمت استعادة البيانات بنجاح! سيتم تحديث الصفحة.');
       window.location.reload();
     } catch (error) {
       console.error(error);
-      alert('حدث خطأ أثناء الاتصال بالسحابة. يرجى المحاولة لاحقًا.');
+      alert('تعذرت الاستعادة. تحقق من عبارة المرور وحاول مرة أخرى؛ لم تُستبدل بيانات الجهاز.');
     } finally {
       setIsRestoring(false);
     }
@@ -190,10 +210,10 @@ export const Dashboard: React.FC<{ setView?: (view: SystemView) => void }> = ({ 
   );
 
   return (
-    <div dir="rtl" style={voucherFontStyle} className="min-h-0 flex-1 overflow-auto bg-[#eef1f3] text-[13px] text-[#14202e] print:overflow-visible print:bg-white">
+    <div dir="rtl" style={voucherFontStyle} className="min-h-0 flex-1 overflow-auto bg-brand-surface text-[13px] text-brand-ink print:overflow-visible print:bg-white">
       <header className="no-print sticky top-0 z-20 flex flex-wrap items-center gap-2.5 border-b border-slate-300 bg-white px-3 py-2">
         <div className="min-w-0">
-          <h1 className="m-0 text-[15px] font-black text-[#1b2b5b]">جيلكو المالية | JEELCO Finance</h1>
+          <h1 className="m-0 text-[15px] font-black text-brand-navy">جيلكو المالية | JEELCO Finance</h1>
           <p className="m-0 text-xs font-bold text-slate-500">
             مرحبًا {currentUser?.name || ''} — ملخص {periodLabels[period]}
             {period !== 'all' && <span dir="ltr" className="tabular-nums"> ({startKey} ← {endKey})</span>}
@@ -210,7 +230,7 @@ export const Dashboard: React.FC<{ setView?: (view: SystemView) => void }> = ({ 
 
       <div id="printable-area" className="jf-print-doc mx-auto max-w-[1400px] space-y-3 p-3 [&>*]:min-w-0 print:max-w-none print:p-0 print:[&_td]:py-1 print:[&_th]:py-1">
         <div className="hidden print:block">
-          <h2 className="m-0 text-lg font-black text-[#1b2b5b]">ملخص جيلكو المالية — {periodLabels[period]}</h2>
+          <h2 className="m-0 text-lg font-black text-brand-navy">ملخص جيلكو المالية — {periodLabels[period]}</h2>
           <p className="m-0 text-xs font-bold text-slate-500">
             {period !== 'all' && <>الفترة: <span dir="ltr" className="tabular-nums">{startKey} — {endKey}</span> · </>}
             طُبع: {new Date().toLocaleDateString('en-GB')}
@@ -243,7 +263,7 @@ export const Dashboard: React.FC<{ setView?: (view: SystemView) => void }> = ({ 
               <small className="flex items-center gap-1 text-xs font-extrabold text-slate-500">
                 {card.alert && <AlertTriangle size={13} className="text-red-700" />}{card.label}
               </small>
-              <b dir="ltr" className={`mt-0.5 block text-right text-base font-black tabular-nums ${card.alert ? 'text-red-700' : 'text-[#1b2b5b]'}`}>{card.value}</b>
+              <b dir="ltr" className={`mt-0.5 block text-right text-base font-black tabular-nums ${card.alert ? 'text-red-700' : 'text-brand-navy'}`}>{card.value}</b>
             </button>
           ))}
         </div>
@@ -267,7 +287,7 @@ export const Dashboard: React.FC<{ setView?: (view: SystemView) => void }> = ({ 
               { view: 'quotes' as SystemView, title: '٣ — أول عرض سعر', text: 'إنشاء عرض سعر احترافي للعميل.', icon: <FileCheck size={16} /> },
             ].filter(step => canOpen(step.view)).map(step => (
               <button key={step.title} type="button" onClick={() => go(step.view)} className="rounded border border-slate-200 bg-slate-50 px-3 py-2 text-right transition hover:bg-white">
-                <b className="flex items-center gap-1.5 text-[#1b2b5b]">{step.icon}{step.title}</b>
+                <b className="flex items-center gap-1.5 text-brand-navy">{step.icon}{step.title}</b>
                 <span className="mt-0.5 block text-xs font-bold text-slate-500">{step.text}</span>
               </button>
             ))}
@@ -310,11 +330,11 @@ export const Dashboard: React.FC<{ setView?: (view: SystemView) => void }> = ({ 
                     const status = derivedInvoiceStatus(inv, taxNotes || []);
                     return (
                       <tr key={inv.id || inv.number} className="hover:bg-slate-50">
-                        <td dir="ltr" className={`${voucherTdClass} text-right font-black text-[#1b2b5b]`}>{inv.number || '—'}</td>
+                        <td dir="ltr" className={`${voucherTdClass} text-right font-black text-brand-navy`}>{inv.number || '—'}</td>
                         <td className={`${voucherTdClass} max-w-[180px] truncate font-bold print:max-w-none print:overflow-visible print:whitespace-normal`}>{inv.customerName || '—'}</td>
                         <td dir="ltr" className={`${voucherTdClass} text-right tabular-nums`}>{dateKey(inv.date) || '—'}</td>
                         <td dir="ltr" className={`${voucherTdClass} text-right font-bold tabular-nums`}>{formatInvoiceMoney(amounts.grandTotal)}</td>
-                        <td dir="ltr" className={`${voucherTdClass} text-right font-bold tabular-nums ${amounts.amountDue > 0 ? 'text-red-700' : 'text-[#087474]'}`}>{formatInvoiceMoney(amounts.amountDue)}</td>
+                        <td dir="ltr" className={`${voucherTdClass} text-right font-bold tabular-nums ${amounts.amountDue > 0 ? 'text-red-700' : 'text-brand-teal'}`}>{formatInvoiceMoney(amounts.amountDue)}</td>
                         <td className={voucherTdClass}><VoucherBadge tone={badgeTone(status)}>{invoiceStatusLabels[status] || status}</VoucherBadge></td>
                       </tr>
                     );
@@ -342,7 +362,7 @@ export const Dashboard: React.FC<{ setView?: (view: SystemView) => void }> = ({ 
                     const status = claim.status || 'pending';
                     return (
                       <tr key={claim.id || claim.number} className="hover:bg-slate-50">
-                        <td dir="ltr" className={`${voucherTdClass} text-right font-black text-[#1b2b5b]`}>{claim.number || '—'}</td>
+                        <td dir="ltr" className={`${voucherTdClass} text-right font-black text-brand-navy`}>{claim.number || '—'}</td>
                         <td className={`${voucherTdClass} max-w-[160px] truncate font-bold print:max-w-none print:overflow-visible print:whitespace-normal`}>{claim.customerName || '—'}</td>
                         <td className={`${voucherTdClass} max-w-[160px] truncate print:max-w-none print:overflow-visible print:whitespace-normal`}>{claim.projectName || '—'}</td>
                         <td dir="ltr" className={`${voucherTdClass} text-right tabular-nums`}>{dateKey(claim.date) || '—'}</td>
@@ -373,7 +393,7 @@ export const Dashboard: React.FC<{ setView?: (view: SystemView) => void }> = ({ 
               <tbody>
                 {visibleProjects.length ? visibleProjects.map((project: any) => (
                   <tr key={project.id} className="hover:bg-slate-50">
-                    <td className={`${voucherTdClass} max-w-[260px] truncate font-black text-[#1b2b5b] print:max-w-none print:overflow-visible print:whitespace-normal`}>{project.name || '—'}</td>
+                    <td className={`${voucherTdClass} max-w-[260px] truncate font-black text-brand-navy print:max-w-none print:overflow-visible print:whitespace-normal`}>{project.name || '—'}</td>
                     <td className={`${voucherTdClass} max-w-[200px] truncate print:max-w-none print:overflow-visible print:whitespace-normal`}>{project.clientName || '—'}</td>
                     <td className={voucherTdClass}><VoucherBadge tone={badgeTone(project.status)}>{projectStatusLabels[project.status] || project.status || '—'}</VoucherBadge></td>
                     <td dir="ltr" className={`${voucherTdClass} text-right tabular-nums`}>{dateKey(project.startDate) || '—'}</td>
@@ -390,12 +410,19 @@ export const Dashboard: React.FC<{ setView?: (view: SystemView) => void }> = ({ 
         <section className={`${voucherSectionClass} no-print`}>
           <h2 className={voucherSectionTitleClass}>أدوات البيانات</h2>
           <p className="m-0 mb-2.5 text-xs font-bold leading-5 text-slate-500">
-            استعادة نسخة السحابة تستبدل بيانات هذا الجهاز المحلية. ترحيل المتصفح للمدير فقط ولا يشمل الصيانة.
+            النسخ الاحتياطي والاستعادة وترحيل المتصفح للمدير فقط. النسخ مشفرة بعبارة مرور ومُصدّرة (آخر 10)، والاستعادة تستبدل بيانات هذا الجهاز المحلية ولا تشمل الصيانة.
           </p>
           <div className="flex flex-wrap gap-1.5">
-            <button type="button" onClick={handleRestoreFromCloud} disabled={isRestoring || isMigrating} className={voucherBtnClass}>
-              <Download size={15} />{isRestoring ? 'جارٍ الاستعادة…' : 'استعادة بيانات السحابة لهذا الجهاز'}
-            </button>
+            {currentUser?.role === 'admin' && (
+              <>
+                <button type="button" onClick={handleCreateBackup} disabled={isRestoring || isMigrating} className={voucherBtnClass}>
+                  <Cloud size={15} />إنشاء نسخة احتياطية مشفرة
+                </button>
+                <button type="button" onClick={handleRestoreFromCloud} disabled={isRestoring || isMigrating} className={voucherBtnClass}>
+                  <Download size={15} />{isRestoring ? 'جارٍ التنفيذ…' : 'استعادة بيانات السحابة لهذا الجهاز'}
+                </button>
+              </>
+            )}
             {currentUser?.role === 'admin' && (
               <button type="button" onClick={handleMigrate} disabled={isMigrating || isRestoring} className={voucherBtnPrimaryClass}>
                 <Cloud size={15} />{isMigrating ? 'جارٍ الترحيل…' : 'ترحيل سجلات المتصفح للسحابة'}

@@ -1,48 +1,78 @@
-
 import { User, UserLog } from '../types';
+import { supabase } from './supabaseClient';
 
 const LOG_KEY = 'jilco_user_logs';
 
+/**
+ * B-03: activity is recorded in the server-side append-only audit log
+ * (activity_log via log_activity RPC, actor/company derived from the
+ * session). The local copy is only an immediate display cache and is
+ * cleared on logout; clearing it never erases server history.
+ */
 export const loggerService = {
-  // Add a new log entry
   addLog: (user: User | null, action: string, details: string, module: string) => {
-    if (!user) return; // Don't log if no user context (unless system)
-
+    if (!user) return;
     const newLog: UserLog = {
       id: `LOG-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`,
       userId: user.id,
       userName: user.name,
       userRole: user.role,
-      action: action,
-      details: details,
-      module: module,
-      timestamp: new Date().toISOString()
+      action,
+      details,
+      module,
+      timestamp: new Date().toISOString(),
     };
-
     try {
       const storedLogs = localStorage.getItem(LOG_KEY);
       const logs: UserLog[] = storedLogs ? JSON.parse(storedLogs) : [];
-      // Keep last 1000 logs to prevent overflow
-      const updatedLogs = [newLog, ...logs].slice(0, 1000);
-      localStorage.setItem(LOG_KEY, JSON.stringify(updatedLogs));
+      localStorage.setItem(LOG_KEY, JSON.stringify([newLog, ...logs].slice(0, 200)));
     } catch (error) {
-      console.error("Failed to save activity log", error);
+      console.error('Failed to cache activity log', error);
     }
+    void supabase.rpc('log_activity', {
+      p_action: action,
+      p_module: module,
+      p_details: details,
+      p_entity_ref: null,
+    }).then(({ error }) => {
+      if (error) console.error('Server activity log failed:', error.message);
+    });
   },
 
-  // Get all logs
   getLogs: (): UserLog[] => {
     try {
       const storedLogs = localStorage.getItem(LOG_KEY);
       return storedLogs ? JSON.parse(storedLogs) : [];
     } catch (error) {
-      console.error("Failed to retrieve activity logs", error);
+      console.error('Failed to retrieve activity logs', error);
       return [];
     }
   },
 
-  // Clear logs (Admin only)
+  /** Server audit history (admin/manager with view_activity_log). */
+  getServerLogs: async (limit = 500): Promise<UserLog[] | null> => {
+    const { data, error } = await supabase
+      .from('activity_log')
+      .select('id, user_id, actor_role, action, module, entity_kind, entity_ref, details, created_at')
+      .order('created_at', { ascending: false })
+      .limit(limit);
+    if (error || !data) return null;
+    return data.map((row: any) => ({
+      id: row.id,
+      userId: row.user_id || '',
+      userName: row.details?.actor_name || (row.user_id ? 'مستخدم' : 'النظام'),
+      userRole: (row.actor_role || 'manager') as UserLog['userRole'],
+      action: row.action || '',
+      details: typeof row.details?.text === 'string'
+        ? row.details.text
+        : [row.entity_kind, row.entity_ref].filter(Boolean).join(' · '),
+      module: row.module || row.entity_kind || '',
+      timestamp: row.created_at,
+    }));
+  },
+
+  /** Clears only this device's display cache; server history is append-only. */
   clearLogs: () => {
     localStorage.removeItem(LOG_KEY);
-  }
+  },
 };

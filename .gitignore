@@ -26,3 +26,8 @@ dist-ssr
 
 # Local Netlify folder
 .netlify
+
+# Governance hygiene (B-21)
+*.zip
+ts_errors*.txt
+backups/

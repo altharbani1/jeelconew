@@ -1,3 +1,4 @@
+import { roundMoney } from './money.mjs';
 export type CostCategory = 'material' | 'labor' | 'overhead' | 'other';
 export type CostScope = 'per_elevator' | 'project';
 
@@ -85,7 +86,7 @@ export interface SupplierComparisonResult {
   fastestId: string | null;
 }
 
-const money = (value: number): number => Math.round((value + Number.EPSILON) * 100) / 100;
+const money = (value: number): number => roundMoney(value);
 
 function finiteNonnegative(value: number, field: string): void {
   if (!Number.isFinite(value) || value < 0) throw new Error(`${field} must be a finite non-negative number`);

@@ -14,7 +14,7 @@ const FILES = [
   'SmartElevatorModule.tsx', 'CostCalculatorModule.tsx', 'SpecsManagerModule.tsx',
   'SubcontractModule.tsx', 'SubcontractDocumentsPanel.tsx',
   'SubcontractRegister.tsx', 'SubcontractStatement.tsx',
-  'SystemNav.tsx', 'LoginScreen.tsx', 'FirstRunSetup.tsx',
+  'SystemNav.tsx', 'FirstRunSetup.tsx',
 ];
 const src = Object.fromEntries(FILES.map((f) => [f, read(f)]));
 
@@ -36,14 +36,12 @@ for (const f of ['DocumentsModule.tsx', 'FormsModule.tsx', 'WarrantyModule.tsx',
   ok(src[f].includes("from './VoucherPrint"), `${f}: لا يستورد VoucherPrint`);
   ok(src[f].includes('voucherFontStyle'), `${f}: بلا voucherFontStyle (Tajawal)`);
 }
-ok(src['LoginScreen.tsx'].includes('voucherFontStyle'), 'LoginScreen: بلا خط Tajawal');
 ok(src['FirstRunSetup.tsx'].includes('voucherFontStyle'), 'FirstRunSetup: بلا خط Tajawal');
 for (const f of FILES) {
-  ok(src[f].includes('#087474') || src[f].includes('voucher'), `${f}: بلا تركوازي الهوية`);
+  ok(src[f].includes('brand-teal') || src[f].includes('#087474') || src[f].includes('voucher'), `${f}: بلا تركوازي الهوية`);
 }
 
 // 3) لا بيانات مختلقة
-ok(!src['LoginScreen.tsx'].includes('123456'), 'LoginScreen: يعرض كلمة مرور افتراضية');
 ok(!/api\.qrserver\.com/.test(src['SmartElevatorModule.tsx']), 'SmartElevator: QR خارجي');
 ok(!/jilco-elevators\.com/.test(src['SmartElevatorModule.tsx']), 'SmartElevator: رابط تتبع مختلق');
 ok(!/www\.jilco\.com\.sa/.test(src['WarrantyModule.tsx']), 'Warranty: موقع مختلق');

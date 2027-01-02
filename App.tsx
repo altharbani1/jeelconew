@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { contextsForViews, viewFromSearch } from './lib/viewData.mjs';
 import { AuthProvider, useAuth } from './contexts/AuthContext.tsx';
 import { DataProvider, useData } from './contexts/DataContext.tsx';
 import { useSales } from './contexts/SalesContext.tsx';
@@ -42,7 +43,9 @@ const FinancialReportModule = React.lazy(() => import('./components/FinancialRep
 const MaintenanceModule = React.lazy(() => import('./components/MaintenanceModule.tsx').then(module => ({ default: module.MaintenanceModule })));
 const SubcontractModule = React.lazy(() => import('./components/SubcontractModule.tsx').then(module => ({ default: module.SubcontractModule })));
 
-const MainApp: React.FC = () => {
+const viewPermissions = {"dashboard":"view_dashboard","manager_dashboard":"view_manager_dashboard","customers":"view_customers","quotes":"view_quotes","contracts":"view_contracts","projects":"view_projects","invoices":"view_invoices","receipts":"view_receipts","expenses":"view_expenses","purchases":"view_purchases","inventory":"view_inventory","claims":"view_claims","hr":"view_hr","documents":"view_documents","forms":"view_forms","users":"view_users","warranties":"view_warranties","smart_elevator":"view_smart_elevator","calculator":"view_calculator","financial_report":"view_reports","maintenance":"view_maintenance","company_profile":"view_company_profile","specs_manager":"view_specs_manager","activity_log":"view_activity_log","subcontracts":"view_subcontracts"} as const;
+
+const MainApp: React.FC<{ currentView: SystemView; setCurrentView: (view: SystemView) => void }> = ({ currentView, setCurrentView }) => {
   const { currentUser, authError, hasPermission } = useAuth();
   const { syncStatus: dataSync } = useData();
   const { syncStatus: salesSync } = useSales();
@@ -53,9 +56,6 @@ const MainApp: React.FC = () => {
   const { syncStatus: maintSync } = useMaintenance();
   const { syncStatus: subcSync } = useSubcontract();
   const { syncStatus: managerSync } = useManager();
-
-  const [currentView, setCurrentView] = useState<SystemView>(() =>
-    new URLSearchParams(window.location.search).has('maintenanceAsset') ? 'maintenance' : 'dashboard');
 
   const activeSyncStatus = (() => {
     if (currentView === 'specs_manager' || currentView === 'company_profile') return dataSync;
@@ -72,7 +72,6 @@ const MainApp: React.FC = () => {
     return statuses.includes('syncing') ? 'syncing' : statuses.every(status => status === 'error') ? 'error' : 'synced';
   })();
 
-  const viewPermissions = {"dashboard":"view_dashboard","manager_dashboard":"view_manager_dashboard","customers":"view_customers","quotes":"view_quotes","contracts":"view_contracts","projects":"view_projects","invoices":"view_invoices","receipts":"view_receipts","expenses":"view_expenses","purchases":"view_purchases","inventory":"view_inventory","claims":"view_claims","hr":"view_hr","documents":"view_documents","forms":"view_forms","users":"view_users","warranties":"view_warranties","smart_elevator":"view_smart_elevator","calculator":"view_calculator","financial_report":"view_reports","maintenance":"view_maintenance","company_profile":"view_company_profile","specs_manager":"view_specs_manager","activity_log":"view_activity_log","subcontracts":"view_subcontracts"} as const;
   const canOpenView = hasPermission(viewPermissions[currentView as keyof typeof viewPermissions]);
   if (!currentUser) {
     // SupabaseAuthProvider already authenticated the user. The legacy local
@@ -127,6 +126,72 @@ import { MaintenanceProvider } from './contexts/MaintenanceContext.tsx';
 import { SubcontractProvider } from './contexts/SubcontractContext.tsx';
 import { ManagerProvider } from './contexts/ManagerContext.tsx';
 
+/**
+ * Owns the current section and activates data contexts on demand (C-02):
+ * a context loads its collections and realtime channels only after a
+ * section that reads it is opened by a user allowed to open it. Visited
+ * sections stay active. The section is mirrored to ?view= (C-15) so
+ * refresh keeps the place, back works, and a section link can be shared.
+ */
+const AppShell: React.FC = () => {
+  const { currentUser, hasPermission } = useAuth();
+  const [currentView, setCurrentViewState] = useState<SystemView>(() =>
+    viewFromSearch(window.location.search) as SystemView);
+  const [visitedViews, setVisitedViews] = useState<SystemView[]>([]);
+
+  const canOpenCurrent = Boolean(currentUser) &&
+    hasPermission(viewPermissions[currentView as keyof typeof viewPermissions]);
+
+  useEffect(() => {
+    if (!canOpenCurrent) return;
+    setVisitedViews(prev => prev.includes(currentView) ? prev : [...prev, currentView]);
+  }, [canOpenCurrent, currentView]);
+
+  const setCurrentView = useCallback((view: SystemView) => {
+    setCurrentViewState(view);
+    const params = new URLSearchParams(window.location.search);
+    if (view === 'dashboard') params.delete('view'); else params.set('view', view);
+    if (view !== 'maintenance') params.delete('maintenanceAsset');
+    const query = params.toString();
+    history.pushState(null, '', query ? `/?${query}` : '/');
+  }, []);
+
+  useEffect(() => {
+    const onPopState = () =>
+      setCurrentViewState(viewFromSearch(window.location.search) as SystemView);
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
+  const needed = useMemo(
+    () => contextsForViews(canOpenCurrent ? [...visitedViews, currentView] : visitedViews),
+    [canOpenCurrent, visitedViews, currentView]);
+
+  return (
+    <DataProvider specsEnabled={needed.has('specs')}>
+      <ProjectProvider enabled={needed.has('project')}>
+        <SalesProvider enabled={needed.has('sales')}>
+          <InventoryProvider enabled={needed.has('inventory')}>
+            <HRProvider enabled={needed.has('hr')}>
+              <PurchaseProvider enabled={needed.has('purchase')}>
+                <ElevatorProvider enabled={needed.has('elevator')}>
+                  <MaintenanceProvider enabled={needed.has('maintenance')}>
+                    <SubcontractProvider enabled={needed.has('subcontract')}>
+                      <ManagerProvider enabled={needed.has('manager')}>
+                        <MainApp currentView={currentView} setCurrentView={setCurrentView} />
+                      </ManagerProvider>
+                    </SubcontractProvider>
+                  </MaintenanceProvider>
+                </ElevatorProvider>
+              </PurchaseProvider>
+            </HRProvider>
+          </InventoryProvider>
+        </SalesProvider>
+      </ProjectProvider>
+    </DataProvider>
+  );
+};
+
 const Technician = React.lazy(() => import('./components/Technician'));
 
 const App: React.FC = () => {
@@ -153,27 +218,7 @@ const App: React.FC = () => {
 
   return (
     <AuthProvider cloudUser={cloudUser}>
-      <DataProvider>
-        <ProjectProvider>
-          <SalesProvider>
-            <InventoryProvider>
-              <HRProvider>
-                <PurchaseProvider>
-                  <ElevatorProvider>
-                    <MaintenanceProvider>
-                      <SubcontractProvider>
-                        <ManagerProvider>
-                          <MainApp />
-                        </ManagerProvider>
-                      </SubcontractProvider>
-                    </MaintenanceProvider>
-                  </ElevatorProvider>
-                </PurchaseProvider>
-              </HRProvider>
-            </InventoryProvider>
-          </SalesProvider>
-        </ProjectProvider>
-      </DataProvider>
+      <AppShell />
     </AuthProvider>
   );
 };

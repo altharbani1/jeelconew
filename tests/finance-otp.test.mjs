@@ -16,10 +16,10 @@ test('phone normalization and finance hash domain', () => {
   assert.equal(normalizeOtpPhone('0564359821'), '966564359821');
   assert.equal(normalizeOtpPhone('+966 56 435 9821'), '966564359821');
   assert.equal(normalizeOtpPhone('123'), null);
-  assert.notEqual(otpCodeHash('s','966564359821','123456'), otpCodeHash('s','966564359821','654321'));
+  assert.notEqual(otpCodeHash('s','123456'), otpCodeHash('s','654321'));
 });
 test('same maintenance template payload with copy-code button', () => {
-  const p = buildOtpTemplatePayload('966564359821','123456');
+  const p = buildOtpTemplatePayload('966500000000','123456');
   assert.equal(p.template.name,'jeelco_login_otp');
   assert.equal(p.template.language.code,'ar');
   assert.equal(p.template.components[0].parameters[0].text,'123456');
@@ -72,9 +72,10 @@ test('admin can set phone; non-admin cannot', async () => {
 });
 test('migration and UI guardrails', () => {
   const mig=fs.readFileSync(new URL('../supabase/migrations/20261231070000_finance_phone_otp_login.sql',import.meta.url),'utf8');
-  for (const needle of ['login_phone_identities','finance_login_otp_challenges','finance_login_otp_events','begin_finance_login_otp','verify_finance_login_otp','966564359821',"'admin','manager','sales','accountant','technician'"])
+  for (const needle of ['login_phone_identities','finance_login_otp_challenges','finance_login_otp_events','begin_finance_login_otp','verify_finance_login_otp',"'admin','manager','sales','accountant','technician'"])
     assert.ok(mig.includes(needle), needle);
   assert.match(mig,/revoke all on public\.login_phone_identities from public, anon, authenticated/);
+  assert.ok(!/'9665[0-9]{8}'/.test(mig), 'B-08: no personal phone number in migration');
   const app=fs.readFileSync(new URL('../App.tsx',import.meta.url),'utf8');
   assert.ok(app.includes('<FirstRunSetup />'), 'App renders FirstRunSetup as the actual sign-in screen');
   const login=fs.readFileSync(new URL('../components/FirstRunSetup.tsx',import.meta.url),'utf8');

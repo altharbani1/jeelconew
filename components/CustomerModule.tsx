@@ -463,9 +463,9 @@ export const CustomerModule: React.FC<{ statementOnly?: boolean }> = ({ statemen
 
   /* ---- shared shell ---- */
   const shell = (children: React.ReactNode) => (
-    <div dir="rtl" style={voucherFontStyle} className="flex-1 overflow-auto bg-[#eef1f3] text-[13px] text-[#14202e] print:overflow-visible print:bg-white">
+    <div dir="rtl" style={voucherFontStyle} className="flex-1 overflow-auto bg-brand-surface text-[13px] text-brand-ink print:overflow-visible print:bg-white">
       <header className="no-print sticky top-0 z-20 flex items-center gap-2.5 border-b border-slate-300 bg-white px-3 py-2">
-        <h1 className="m-0 text-[15px] font-black text-[#1b2b5b]">العملاء</h1>
+        <h1 className="m-0 text-[15px] font-black text-brand-navy">العملاء</h1>
         <div className="hidden max-w-[420px] flex-1 sm:block">
           <input title="بحث العملاء" type="text" placeholder="بحث بالاسم أو الجوال أو الرقم الضريبي أو السجل…"
             value={searchTerm} onChange={e => { setSearchTerm(e.target.value); if (viewMode !== 'list') setViewMode('list'); }}
@@ -473,27 +473,27 @@ export const CustomerModule: React.FC<{ statementOnly?: boolean }> = ({ statemen
         </div>
         {currentUser?.name && (
           <div className="ms-auto flex items-center gap-2 font-extrabold text-slate-700">
-            <span className="grid h-[30px] w-[30px] place-items-center rounded-full bg-[#087474] font-black text-white">{currentUser.name.trim().charAt(0) || 'م'}</span>
+            <span className="grid h-[30px] w-[30px] place-items-center rounded-full bg-brand-teal font-black text-white">{currentUser.name.trim().charAt(0) || 'م'}</span>
             <span className="hidden sm:inline">{currentUser.name}</span>
           </div>
         )}
       </header>
       <div className="mx-auto grid max-w-[1400px] gap-3 p-3 pb-20 sm:pb-3 [&>*]:min-w-0 print:max-w-none print:gap-0 print:p-0">{children}</div>
-      <nav aria-label="تنقل العملاء" className="no-print fixed inset-x-0 bottom-0 z-30 flex bg-[#1b2b5b] sm:hidden">
+      <nav aria-label="تنقل العملاء" className="no-print fixed inset-x-0 bottom-0 z-30 flex bg-brand-navy sm:hidden">
         {([
           ['العملاء', () => { setListTab('all'); setViewMode('list'); }, viewMode === 'list' && listTab === 'all'],
           ['عليهم مستحقات', () => { setListTab('due'); setViewMode('list'); }, viewMode === 'list' && listTab === 'due'],
           ['متابعات', () => { setListTab('followup'); setViewMode('list'); }, viewMode === 'list' && listTab === 'followup'],
           ['عميل جديد', () => openForm(null), viewMode === 'form' && !selectedCustomer],
         ] as Array<[string, () => void, boolean]>).map(([label, action, active]) => (
-          <button key={label} onClick={action} className={`flex-1 px-1 py-3 text-xs font-extrabold ${active ? 'bg-[#087474]/40 text-white' : 'text-[#d7e0f2]'}`}>{label}</button>
+          <button key={label} onClick={action} className={`flex-1 px-1 py-3 text-xs font-extrabold ${active ? 'bg-brand-teal/40 text-white' : 'text-brand-navy-pale'}`}>{label}</button>
         ))}
       </nav>
     </div>
   );
 
   const balanceCell = (balance: number) => (
-    <b dir="ltr" className={`tabular-nums ${balance > 0.005 ? 'text-red-700' : balance < -0.005 ? 'text-[#1b2b5b]' : 'text-green-700'}`}>
+    <b dir="ltr" className={`tabular-nums ${balance > 0.005 ? 'text-red-700' : balance < -0.005 ? 'text-brand-navy' : 'text-green-700'}`}>
       {moneyShort(Math.abs(balance))} ر.س{balance < -0.005 ? ' دائن' : ''}
     </b>
   );
@@ -517,27 +517,27 @@ export const CustomerModule: React.FC<{ statementOnly?: boolean }> = ({ statemen
       : 'كل الحركات المسجلة';
     return (
       <div id="printable-area" lang="ar" dir="rtl" style={voucherFontStyle}
-        className="print-document jf-print-doc jf-customer-statement relative mx-auto w-full max-w-[860px] rounded-md border border-slate-400 bg-white p-3.5 text-[#14202e] print:max-w-none print:border-0 print:p-0 print:[&_td]:py-1 print:[&_th]:py-1 print:[&_dt]:py-1 print:[&_dd]:py-1">
-        <header className="flex flex-wrap items-center justify-between gap-4 rounded border-b-[3px] border-[#087474] bg-[#1b2b5b] px-3.5 py-2.5 text-white print:py-1.5">
+        className="print-document jf-print-doc jf-customer-statement relative mx-auto w-full max-w-[860px] rounded-md border border-slate-400 bg-white p-3.5 text-brand-ink print:max-w-none print:border-0 print:p-0 print:[&_td]:py-1 print:[&_th]:py-1 print:[&_dt]:py-1 print:[&_dd]:py-1">
+        <header className="flex flex-wrap items-center justify-between gap-4 rounded border-b-[3px] border-brand-teal bg-brand-navy px-3.5 py-2.5 text-white print:py-1.5">
           <div className="flex min-w-0 items-center gap-3">
             {config?.logo && <img src={config.logo} alt="جيلكو للمصاعد" className="h-11 max-w-[40mm] rounded bg-white object-contain p-1 print:h-8" />}
             <div>
               <b className="break-words text-[17px] font-black">{config?.headerTitle || 'جيلكو للمصاعد'}</b>
-              <div className="text-[11px] font-bold text-[#b9c6e4]">JEELCO Elevators — جيلكو المالية | JEELCO Finance</div>
+              <div className="text-[11px] font-bold text-brand-navy-soft">JEELCO Elevators — جيلكو المالية | JEELCO Finance</div>
             </div>
           </div>
           {(config?.commercialRegistration || config?.taxNumber) && (
-            <div className="shrink-0 text-left text-[11px] font-bold text-[#b9c6e4]">
+            <div className="shrink-0 text-left text-[11px] font-bold text-brand-navy-soft">
               {config.commercialRegistration && <div>سجل تجاري<br /><b dir="ltr" className="text-[13px] text-white">{config.commercialRegistration}</b></div>}
               {config.taxNumber && <div>الرقم الضريبي<br /><b dir="ltr" className="text-[13px] text-white">{config.taxNumber}</b></div>}
             </div>
           )}
         </header>
 
-        <div className="mt-4 text-center print:mt-3"><h2 className="m-0 text-[22px] font-black text-[#1b2b5b] print:text-[19px]">كشف حساب عميل</h2></div>
+        <div className="mt-4 text-center print:mt-3"><h2 className="m-0 text-[22px] font-black text-brand-navy print:text-[19px]">كشف حساب عميل</h2></div>
         <div className="mb-3.5 flex flex-wrap justify-center gap-x-6 gap-y-1 font-extrabold text-slate-600">
           <span>{periodLabel}</span>
-          <span>تاريخ الإصدار: <b dir="ltr" className="text-[#1b2b5b]">{today}</b></span>
+          <span>تاريخ الإصدار: <b dir="ltr" className="text-brand-navy">{today}</b></span>
         </div>
 
         {statement.ambiguousRecords > 0 && (
@@ -561,11 +561,11 @@ export const CustomerModule: React.FC<{ statementOnly?: boolean }> = ({ statemen
               </div>
             ))}
           </dl>
-          <div className={`flex flex-col items-center justify-center rounded border px-3.5 py-3 text-center ${closing > 0.005 ? 'border-red-300 bg-red-50' : 'border-[#087474] bg-[#eef6f6]'}`}>
+          <div className={`flex flex-col items-center justify-center rounded border px-3.5 py-3 text-center ${closing > 0.005 ? 'border-red-300 bg-red-50' : 'border-brand-teal bg-brand-teal-soft'}`}>
             <span className="text-xs font-black text-slate-600">
               {closing > 0.005 ? 'الرصيد الختامي المستحق على العميل' : closing < -0.005 ? 'الرصيد الختامي الدائن للعميل' : 'الحساب مسدد'}
             </span>
-            <b dir="ltr" className={`text-2xl font-black tabular-nums ${closing > 0.005 ? 'text-red-800' : 'text-[#065f5b]'}`}>{money(Math.abs(closing))} ر.س</b>
+            <b dir="ltr" className={`text-2xl font-black tabular-nums ${closing > 0.005 ? 'text-red-800' : 'text-brand-teal-dark'}`}>{money(Math.abs(closing))} ر.س</b>
             <span className="text-[11px] font-bold text-slate-500">
               إجمالي الفواتير {money(periodDebit)} · إجمالي المقبوضات {money(periodCredit)}
               {Math.abs(opening) > 0.005 ? ` · رصيد افتتاحي ${money(Math.abs(opening))} ${balanceLabel(opening)}` : ''}
@@ -610,7 +610,7 @@ export const CustomerModule: React.FC<{ statementOnly?: boolean }> = ({ statemen
                       {t.type === 'invoice' ? 'فاتورة' : t.type === 'opening' ? 'رصيد افتتاحي' : t.type === 'tax-note' ? 'إشعار ضريبي' : 'سند قبض'}
                     </VoucherBadge>
                   </td>
-                  <td className={`${voucherTdClass} font-extrabold text-[#1b2b5b]`} dir="ltr">{t.number}</td>
+                  <td className={`${voucherTdClass} font-extrabold text-brand-navy`} dir="ltr">{t.number}</td>
                   <td className={`${voucherTdClass} whitespace-normal break-words`}>{t.description}</td>
                   <td className={voucherTdClass} dir="ltr">{t.debit > 0 ? money(t.debit) : '—'}</td>
                   <td className={voucherTdClass} dir="ltr">{t.credit > 0 ? money(t.credit) : '—'}</td>
@@ -641,8 +641,8 @@ export const CustomerModule: React.FC<{ statementOnly?: boolean }> = ({ statemen
             <small className="block text-[11px] font-extrabold text-slate-500">إجمالي الدائن (مقبوضات وإشعارات دائنة)</small>
             <b dir="ltr" className="tabular-nums">{money(periodCredit)} ر.س</b>
           </div>
-          <div className="rounded border border-[#1b2b5b] bg-[#1b2b5b] px-3 py-2 text-center text-white">
-            <small className="block text-[11px] font-extrabold text-[#b9c6e4]">الرصيد الختامي</small>
+          <div className="rounded border border-brand-navy bg-brand-navy px-3 py-2 text-center text-white">
+            <small className="block text-[11px] font-extrabold text-brand-navy-soft">الرصيد الختامي</small>
             <b dir="ltr" className="tabular-nums">{money(Math.abs(closing))} ر.س {balanceLabel(closing)}</b>
           </div>
         </div>
@@ -712,7 +712,7 @@ export const CustomerModule: React.FC<{ statementOnly?: boolean }> = ({ statemen
             <tbody>
               {reportCustomers.map(customer => (
                 <tr key={customer.id} className="hover:bg-slate-50">
-                  <td className={`${voucherTdClass} font-extrabold text-[#1b2b5b]`}>{customer.fullName}</td>
+                  <td className={`${voucherTdClass} font-extrabold text-brand-navy`}>{customer.fullName}</td>
                   <td className={voucherTdClass} dir="ltr">{customer.phone}</td>
                   <td className={voucherTdClass} dir="ltr">{customer.vatNumber || '—'}</td>
                   <td className={voucherTdClass}>{balanceCell(balances.get(customer.id) || 0)}</td>
@@ -748,7 +748,7 @@ export const CustomerModule: React.FC<{ statementOnly?: boolean }> = ({ statemen
   if (viewMode === 'list') {
     const tabButton = (tab: ListTab, label: string) => (
       <button key={tab} onClick={() => setListTab(tab)} aria-pressed={listTab === tab}
-        className={`min-h-10 rounded border px-3.5 py-1.5 font-extrabold transition sm:min-h-8 ${listTab === tab ? 'border-[#1b2b5b] bg-[#1b2b5b] text-white' : 'border-slate-300 bg-white text-slate-600 hover:bg-slate-50'}`}>
+        className={`min-h-10 rounded border px-3.5 py-1.5 font-extrabold transition sm:min-h-8 ${listTab === tab ? 'border-brand-navy bg-brand-navy text-white' : 'border-slate-300 bg-white text-slate-600 hover:bg-slate-50'}`}>
         {label}
       </button>
     );
@@ -773,10 +773,10 @@ export const CustomerModule: React.FC<{ statementOnly?: boolean }> = ({ statemen
 
         <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
           {([
-            ['إجمالي العملاء', String(customers.length), 'text-[#1b2b5b]'],
+            ['إجمالي العملاء', String(customers.length), 'text-brand-navy'],
             ['أرصدة مدينة مستحقة', `${moneyShort(totalDue)} ر.س`, 'text-red-700'],
             ['عملاء عليهم مستحقات', String(dueCustomers.length), 'text-amber-700'],
-            ['متابعات مستحقة اليوم', String(dueFollowUps.length), 'text-[#087474]'],
+            ['متابعات مستحقة اليوم', String(dueFollowUps.length), 'text-brand-teal'],
           ] as Array<[string, string, string]>).map(([label, value, tone]) => (
             <div key={label} className="rounded-md border border-slate-300 bg-white px-3 py-2.5">
               <small className="text-xs font-extrabold text-slate-500">{label}</small>
@@ -826,9 +826,9 @@ export const CustomerModule: React.FC<{ statementOnly?: boolean }> = ({ statemen
                 <tr key={customer.id} className="hover:bg-slate-50">
                   <td className={voucherTdClass}>
                     <div className="flex items-center gap-2.5">
-                      <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[#e0f2f1] text-xs font-black text-[#065f5b]">{initials(customer.fullName)}</span>
+                      <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[#e0f2f1] text-xs font-black text-brand-teal-dark">{initials(customer.fullName)}</span>
                       <span>
-                        <button onClick={() => openProfile(customer)} className="block text-right font-extrabold text-[#1b2b5b] hover:underline">{customer.fullName}</button>
+                        <button onClick={() => openProfile(customer)} className="block text-right font-extrabold text-brand-navy hover:underline">{customer.fullName}</button>
                         <small className="font-bold text-slate-500">{typeLabel(customer.type)}{customer.companyName ? ` · ${customer.companyName}` : ''}</small>
                       </span>
                     </div>
@@ -857,7 +857,7 @@ export const CustomerModule: React.FC<{ statementOnly?: boolean }> = ({ statemen
           </table>
           <ListPager total={filteredCustomers.length} page={listPage} onPage={setListPage} />
         </div>
-        <p className="rounded-md border border-[#087474]/40 bg-[#eef6f6] px-3 py-2 text-xs font-bold text-[#065f5b]">
+        <p className="rounded-md border border-brand-teal/40 bg-brand-teal-soft px-3 py-2 text-xs font-bold text-brand-teal-dark">
           الرصيد محسوب من الفواتير غير الملغاة ناقص سندات القبض والمدفوعات التاريخية، كما في كشف الحساب. المستندات القديمة باسم مطابق لأكثر من عميل لا تُحتسب حتى تُربط بمعرّف العميل.
         </p>
       </>,
@@ -987,8 +987,8 @@ export const CustomerModule: React.FC<{ statementOnly?: boolean }> = ({ statemen
     const stats = (
       <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
         {([
-          ['إجمالي الفواتير', `${moneyShort(statement.totalDebit)} ر.س`, 'text-[#1b2b5b]'],
-          ['إجمالي المحصل', `${moneyShort(statement.totalCredit)} ر.س`, 'text-[#087474]'],
+          ['إجمالي الفواتير', `${moneyShort(statement.totalDebit)} ر.س`, 'text-brand-navy'],
+          ['إجمالي المحصل', `${moneyShort(statement.totalCredit)} ر.س`, 'text-brand-teal'],
           ['المتبقي المستحق', `${moneyShort(Math.abs(statement.balance))} ر.س${statement.balance < -0.005 ? ' دائن' : ''}`, statement.balance > 0.005 ? 'text-red-700' : 'text-green-700'],
           ['عروض بانتظار الرد', String(waitingQuotes), 'text-amber-700'],
         ] as Array<[string, string, string]>).map(([label, value, tone]) => (
@@ -1018,7 +1018,7 @@ export const CustomerModule: React.FC<{ statementOnly?: boolean }> = ({ statemen
                 { ...invoice, openingPaidAmount: 0 }, allTaxNotes, today)] || INVOICE_STATUS.pending;
               return (
                 <tr key={invoice.number} className="hover:bg-slate-50">
-                  <td className={`${voucherTdClass} font-extrabold text-[#1b2b5b]`} dir="ltr">{invoice.number}</td>
+                  <td className={`${voucherTdClass} font-extrabold text-brand-navy`} dir="ltr">{invoice.number}</td>
                   <td className={voucherTdClass} dir="ltr">{invoice.date}</td>
                   <td className={voucherTdClass} dir="ltr">{money(total)} ر.س</td>
                   <td className={voucherTdClass} dir="ltr">{money(paid)}</td>
@@ -1045,7 +1045,7 @@ export const CustomerModule: React.FC<{ statementOnly?: boolean }> = ({ statemen
               const status = QUOTE_STATUS[quote.details?.status] || { label: 'محفوظ', tone: 'neutral' as const };
               return (
                 <tr key={quote.id} className="hover:bg-slate-50">
-                  <td className={`${voucherTdClass} font-extrabold text-[#1b2b5b]`} dir="ltr">{quote.details?.number || '—'}</td>
+                  <td className={`${voucherTdClass} font-extrabold text-brand-navy`} dir="ltr">{quote.details?.number || '—'}</td>
                   <td className={voucherTdClass} dir="ltr">{quote.details?.date || '—'}</td>
                   <td className={`${voucherTdClass} whitespace-normal`}>{quote.details?.projectName || '—'}</td>
                   <td className={voucherTdClass} dir="ltr">{money(quoteTotal(quote))} ر.س</td>
@@ -1070,11 +1070,11 @@ export const CustomerModule: React.FC<{ statementOnly?: boolean }> = ({ statemen
           <tbody>
             {rows.map(receipt => (
               <tr key={receipt.number} className="hover:bg-slate-50">
-                <td className={`${voucherTdClass} font-extrabold text-[#1b2b5b]`} dir="ltr">{receipt.number}</td>
+                <td className={`${voucherTdClass} font-extrabold text-brand-navy`} dir="ltr">{receipt.number}</td>
                 <td className={voucherTdClass} dir="ltr">{receipt.date}</td>
                 <td className={`${voucherTdClass} whitespace-normal`}>{receipt.invoiceId ? `سداد الفاتورة ${receipt.invoiceId}` : receipt.forReason || 'دفعة غير مخصصة'}</td>
                 <td className={voucherTdClass}>{receipt.paymentMethod === 'cash' ? 'نقدًا' : receipt.paymentMethod === 'check' ? 'شيك' : 'تحويل بنكي'}</td>
-                <td className={voucherTdClass}><b dir="ltr" className="text-[#065f5b]">{money(Number(receipt.amount) || 0)} ر.س</b></td>
+                <td className={voucherTdClass}><b dir="ltr" className="text-brand-teal-dark">{money(Number(receipt.amount) || 0)} ر.س</b></td>
               </tr>
             ))}
             {rows.length === 0 && <tr><td colSpan={5} className="px-2 py-8 text-center font-bold text-slate-400">لا سندات قبض مرتبطة بهذا العميل</td></tr>}
@@ -1094,7 +1094,7 @@ export const CustomerModule: React.FC<{ statementOnly?: boolean }> = ({ statemen
           <tbody>
             {rows.map(note => (
               <tr key={note.id} className="hover:bg-slate-50">
-                <td className={`${voucherTdClass} font-extrabold text-[#1b2b5b]`} dir="ltr">{note.number || 'مسودة'}</td>
+                <td className={`${voucherTdClass} font-extrabold text-brand-navy`} dir="ltr">{note.number || 'مسودة'}</td>
                 <td className={voucherTdClass}><VoucherBadge tone={note.kind === 'credit' ? 'out' : 'in'}>{note.kind === 'credit' ? 'دائن' : 'مدين'}</VoucherBadge></td>
                 <td className={voucherTdClass} dir="ltr">{note.originalInvoiceNumber}</td>
                 <td className={voucherTdClass} dir="ltr">{note.date}</td>
@@ -1115,9 +1115,9 @@ export const CustomerModule: React.FC<{ statementOnly?: boolean }> = ({ statemen
         <div className="space-y-2">
           {contacts.map(contact => (
             <div key={contact.id} className="flex items-start gap-2.5 rounded-md border border-slate-200 bg-slate-50 p-2.5">
-              <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[#e0f2f1] text-xs font-black text-[#065f5b]">{initials(contact.name || '؟')}</span>
+              <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[#e0f2f1] text-xs font-black text-brand-teal-dark">{initials(contact.name || '؟')}</span>
               <div className="min-w-0 flex-1">
-                <b className="block text-[#1b2b5b]">{contact.name}</b>
+                <b className="block text-brand-navy">{contact.name}</b>
                 <small className="font-bold text-slate-500">{contact.role || 'جهة اتصال'}{contact.isPrimary ? ' · رئيسية' : ''}</small>
                 {contact.phone && <div dir="ltr" className="text-right font-bold text-slate-600">{contact.phone}</div>}
                 {contact.email && <div dir="ltr" className="break-all text-right text-xs font-bold text-slate-500">{contact.email}</div>}
@@ -1164,9 +1164,9 @@ export const CustomerModule: React.FC<{ statementOnly?: boolean }> = ({ statemen
         </div>
 
         <section className={`${voucherSectionClass} flex flex-wrap items-center gap-3`}>
-          <span className="grid h-12 w-12 place-items-center rounded-full bg-[#e0f2f1] font-black text-[#065f5b]">{initials(customer.fullName)}</span>
+          <span className="grid h-12 w-12 place-items-center rounded-full bg-[#e0f2f1] font-black text-brand-teal-dark">{initials(customer.fullName)}</span>
           <div className="min-w-0 flex-1">
-            <h2 className="m-0 text-lg font-black text-[#1b2b5b]">{customer.fullName}</h2>
+            <h2 className="m-0 text-lg font-black text-brand-navy">{customer.fullName}</h2>
             <p className="m-0 flex min-w-0 flex-wrap gap-x-2 break-words text-xs font-bold text-slate-500">
               <span>{typeLabel(customer.type)}</span>
               <span dir="ltr">{customer.phone}</span>
@@ -1181,7 +1181,7 @@ export const CustomerModule: React.FC<{ statementOnly?: boolean }> = ({ statemen
         <nav aria-label="أقسام ملف العميل" className="flex flex-wrap gap-1.5">
           {tabs.map(([tab, label]) => (
             <button key={tab} onClick={() => setProfileTab(tab)} aria-pressed={profileTab === tab}
-              className={`min-h-10 rounded border px-3.5 py-1.5 font-extrabold transition sm:min-h-8 ${profileTab === tab ? 'border-[#1b2b5b] bg-[#1b2b5b] text-white' : 'border-slate-300 bg-white text-slate-600 hover:bg-slate-50'}`}>
+              className={`min-h-10 rounded border px-3.5 py-1.5 font-extrabold transition sm:min-h-8 ${profileTab === tab ? 'border-brand-navy bg-brand-navy text-white' : 'border-slate-300 bg-white text-slate-600 hover:bg-slate-50'}`}>
               {label}
             </button>
           ))}
@@ -1260,7 +1260,7 @@ export const CustomerModule: React.FC<{ statementOnly?: boolean }> = ({ statemen
                 <div className="flex flex-wrap gap-1.5">
                   {Object.entries(STATUS_LABELS).map(([key, val]) => (
                     <button key={key} onClick={() => handleUpdateStatus(key as CustomerStatus)} aria-pressed={customer.status === key}
-                      className={`min-h-10 rounded-full border px-3 py-1 text-xs font-extrabold transition sm:min-h-8 ${customer.status === key ? 'border-[#1b2b5b] bg-[#1b2b5b] text-white' : 'border-slate-300 bg-white text-slate-600 hover:bg-slate-50'}`}>
+                      className={`min-h-10 rounded-full border px-3 py-1 text-xs font-extrabold transition sm:min-h-8 ${customer.status === key ? 'border-brand-navy bg-brand-navy text-white' : 'border-slate-300 bg-white text-slate-600 hover:bg-slate-50'}`}>
                       {val.label}
                     </button>
                   ))}

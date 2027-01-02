@@ -50,17 +50,17 @@ export function ProjectMaterials({ project }: { project: Project }) {
     };
 
     return <details className="relative">
-        <summary className="flex cursor-pointer list-none items-center gap-2 rounded-md border border-slate-300 bg-white px-3 py-2 text-sm font-bold text-[#1b2b5b]"><PackageMinus size={16} aria-hidden="true" /> صرف مواد</summary>
+        <summary className="flex cursor-pointer list-none items-center gap-2 rounded-md border border-slate-300 bg-white px-3 py-2 text-sm font-bold text-brand-navy"><PackageMinus size={16} aria-hidden="true" /> صرف مواد</summary>
         <form onSubmit={issue} className="relative z-20 mt-2 w-full max-w-sm sm:absolute sm:start-0 sm:w-72 space-y-3 rounded-md border border-slate-200 bg-white p-4 shadow-lg">
             <label className="block text-sm font-bold">الصنف
                 <select required disabled={pending} value={productId} onChange={event => setProductId(event.target.value)} className="mt-1 w-full rounded border border-slate-300 p-2">
                     <option value="">اختر صنفًا</option>
-                    {supplierProducts.filter(item => item.currentQuantity > 0).map(item => <option key={item.id} value={item.id}>{item.name} · المتاح {item.currentQuantity}</option>)}
+                    {supplierProducts.filter(item => (item.currentQuantity || 0) > 0).map(item => <option key={item.id} value={item.id}>{item.name} · المتاح {item.currentQuantity}</option>)}
                 </select>
             </label>
             <label className="block text-sm font-bold">الكمية <input className="mt-1 w-full rounded border border-slate-300 p-2" required type="number" min="0.001" step="any" max={product?.currentQuantity} disabled={pending} value={quantity} onChange={event => setQuantity(event.target.value)} /></label>
             <label className="block text-sm font-bold">ملاحظة <input className="mt-1 w-full rounded border border-slate-300 p-2" maxLength={250} disabled={pending} value={note} onChange={event => setNote(event.target.value)} /></label>
-            <button disabled={pending || !product} className="rounded-md bg-[#087474] px-3 py-2 text-sm font-bold text-white disabled:opacity-60">{pending ? 'جارٍ الصرف…' : 'تأكيد الصرف'}</button>
+            <button disabled={pending || !product} className="rounded-md bg-brand-teal px-3 py-2 text-sm font-bold text-white disabled:opacity-60">{pending ? 'جارٍ الصرف…' : 'تأكيد الصرف'}</button>
             {feedback && <p role={feedback.error ? 'alert' : 'status'} className={feedback.error ? 'text-sm text-red-800' : 'text-sm text-emerald-800'}>{feedback.text}</p>}
         </form>
     </details>;

@@ -1,23 +1,34 @@
 import path from 'path';
-import { defineConfig, loadEnv } from 'vite';
+import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 
-export default defineConfig(({ mode }) => {
-    const env = loadEnv(mode, '.', '');
+export default defineConfig(() => {
     return {
       server: {
         port: 3000,
         host: '0.0.0.0',
       },
       plugins: [react()],
-      define: {
-        'process.env.API_KEY': JSON.stringify(env.GEMINI_API_KEY),
-        'process.env.GEMINI_API_KEY': JSON.stringify(env.GEMINI_API_KEY)
-      },
+      // B-06: no server secret is ever defined into the browser bundle.
+      // Gemini is called only through netlify/functions/gemini-spec.mjs.
       resolve: {
         alias: {
           '@': path.resolve(__dirname, '.'),
         }
-      }
+      },
+      build: {
+        // Warn early; scripts/check-bundle.mjs enforces the hard budget in CI.
+        chunkSizeWarningLimit: 700,
+        rollupOptions: {
+          output: {
+            // Stable vendor chunks cache across deploys; feature sections
+            // stay lazy via React.lazy in App.tsx (C-05).
+            manualChunks: {
+              'react-vendor': ['react', 'react-dom'],
+              'supabase-vendor': ['@supabase/supabase-js'],
+            },
+          },
+        },
+      },
     };
 });

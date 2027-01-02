@@ -13,8 +13,8 @@ test('receipt and payment vouchers share the JEELCO Finance print design', async
   assert.match(receipt, /kind="receipt"/);
   assert.match(expense, /kind="payment"/);
   assert.match(print, /جيلكو المالية \| JEELCO Finance/);
-  assert.match(print, /#087474/);
-  assert.match(print, /#1b2b5b/);
+  assert.match(print, /brand-teal|#087474/);
+  assert.match(print, /brand-navy|#1b2b5b/);
   assert.doesNotMatch(receipt + expense, /border-\[6px\]|gold-500/);
 });
 
@@ -47,6 +47,6 @@ test('voucher pages use the approved Al Amana-style layout', async () => {
     assert.match(source, /رجوع للسندات/);
   }
   assert.match(print, /Cairo Variable/);
-  assert.match(print, /#eef1f3/);
+  assert.match(print, /bg-brand-surface|#eef1f3/);
   assert.doesNotMatch(index, /fonts\.googleapis/); // bundled Cairo, no external font request
 });

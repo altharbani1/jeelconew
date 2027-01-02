@@ -7,6 +7,8 @@ import { useSales } from '../contexts/SalesContext.tsx';
 import { useLanguage } from '../contexts/LanguageContext';
 import { cloudService } from '../services/cloudService';
 import { useProject } from '../contexts/ProjectContext.tsx';
+import { ListPager, pageSlice, useListPage } from './PagedList.tsx';
+import { useDebouncedValue } from '../lib/useDebouncedValue.ts';
 import { VoucherStats, voucherFontStyle, voucherInputClass, voucherLabelClass, voucherBtnClass, voucherBtnPrimaryClass, voucherBtnNavyClass, voucherThClass, voucherTdClass } from './VoucherPrint.tsx';
 
 const INITIAL_CONFIG: CompanyConfig = {
@@ -40,6 +42,8 @@ export const WarrantyModule: React.FC = () => {
     const [viewMode, setViewMode] = useState<'list' | 'editor'>('list');
     const [searchTerm, setSearchTerm] = useState('');
     const [statusFilter, setStatusFilter] = useState('all');
+    const debouncedSearch = useDebouncedValue(searchTerm);
+    const { page: listPage, setPage: setListPage } = useListPage([debouncedSearch, statusFilter]);
     const [deletingId, setDeletingId] = useState<string | null>(null);
     const [creating, setCreating] = useState(false);
     const [readOnly, setReadOnly] = useState(false);
@@ -215,12 +219,12 @@ export const WarrantyModule: React.FC = () => {
         const statuses = [
             { value: 'all', label: ui('الكل', 'All'), style: 'bg-slate-100 text-slate-700' },
             { value: 'active', label: ui('ساري', 'Active'), style: 'bg-green-100 text-green-800' },
-            { value: 'upcoming', label: ui('لم يبدأ', 'Upcoming'), style: 'bg-[#e0f2f1] text-[#065f5b]' },
+            { value: 'upcoming', label: ui('لم يبدأ', 'Upcoming'), style: 'bg-[#e0f2f1] text-brand-teal-dark' },
             { value: 'expired', label: ui('منتهي', 'Expired'), style: 'bg-red-100 text-red-800' },
             { value: 'unknown', label: ui('تواريخ غير مكتملة', 'Incomplete dates'), style: 'bg-amber-100 text-amber-800' }
         ];
         const normalize = (value: string) => value.toLocaleLowerCase().trim().replace(/[٠-٩]/g, digit => String('٠١٢٣٤٥٦٧٨٩'.indexOf(digit)));
-        const query = normalize(searchTerm);
+        const query = normalize(debouncedSearch);
         const filteredWarranties = warranties.filter((warranty: WarrantyData) =>
             (statusFilter === 'all' || statusOf(warranty) === statusFilter) &&
             [warranty.certificateNumber, warranty.customerName, warranty.projectName, warranty.location, warranty.machineNumber]
@@ -243,9 +247,9 @@ export const WarrantyModule: React.FC = () => {
         );
 
         return (
-            <div dir={language === 'en' ? 'ltr' : 'rtl'} style={voucherFontStyle} className="min-h-0 flex-1 overflow-auto bg-[#eef1f3] text-[13px] text-[#14202e]">
+            <div dir={language === 'en' ? 'ltr' : 'rtl'} style={voucherFontStyle} className="min-h-0 flex-1 overflow-auto bg-brand-surface text-[13px] text-brand-ink">
                     <header className="sticky top-0 z-20 flex flex-wrap items-center gap-2.5 border-b border-slate-300 bg-white px-3 py-2">
-                        <h1 className="m-0 flex items-center gap-2 text-[15px] font-black text-[#1b2b5b]"><ShieldCheck size={17} className="text-[#087474]" /> {ui('أرشيف الضمانات', 'Warranty archive')}</h1>
+                        <h1 className="m-0 flex items-center gap-2 text-[15px] font-black text-brand-navy"><ShieldCheck size={17} className="text-brand-teal" /> {ui('أرشيف الضمانات', 'Warranty archive')}</h1>
                         <div className="relative order-first w-full sm:order-none sm:max-w-[420px] sm:flex-1">
                             <Search size={15} className="pointer-events-none absolute end-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
                             <input type="search" aria-label={ui('البحث في الضمانات', 'Search warranties')} value={searchTerm} onChange={event => setSearchTerm(event.target.value)}
@@ -268,7 +272,7 @@ export const WarrantyModule: React.FC = () => {
                             <p aria-live="polite" className="text-xs font-extrabold text-slate-500">{filteredWarranties.length} {ui('من', 'of')} {warranties.length} {ui('شهادة', 'certificates')}</p>
                             <div role="group" aria-label={ui('تصفية حسب الحالة', 'Filter by status')} className="flex flex-wrap gap-2">
                                 {statuses.filter(status => status.value !== 'unknown' || warranties.some(warranty => statusOf(warranty) === 'unknown')).map(status => (
-                                    <button key={status.value} aria-pressed={statusFilter === status.value} onClick={() => setStatusFilter(status.value)} className={'min-h-10 rounded border px-3 py-1.5 text-[13px] font-extrabold transition sm:min-h-8 ' + (statusFilter === status.value ? 'border-[#1b2b5b] bg-[#1b2b5b] text-white' : 'border-slate-300 bg-white text-slate-600 hover:bg-slate-50')}>
+                                    <button key={status.value} aria-pressed={statusFilter === status.value} onClick={() => setStatusFilter(status.value)} className={'min-h-10 rounded border px-3 py-1.5 text-[13px] font-extrabold transition sm:min-h-8 ' + (statusFilter === status.value ? 'border-brand-navy bg-brand-navy text-white' : 'border-slate-300 bg-white text-slate-600 hover:bg-slate-50')}>
                                         {status.label} <span className="ms-1 opacity-70">{status.value === 'all' ? warranties.length : warranties.filter(warranty => statusOf(warranty) === status.value).length}</span>
                                     </button>
                                 ))}
@@ -279,7 +283,7 @@ export const WarrantyModule: React.FC = () => {
                                 <ShieldCheck size={32} className="mx-auto mb-3 text-gray-300" />
                                 <p className="font-bold text-gray-700">{warranties.length === 0 ? ui('أصدر أول شهادة ضمان', 'Issue your first warranty certificate') : ui('لا توجد نتائج مطابقة', 'No matching certificates')}</p>
                                 <p className="mt-1 text-sm text-slate-500">{warranties.length === 0 ? ui('ستجد هنا شهادات العملاء بعد حفظها.', 'Saved customer certificates will appear here.') : ui('غيّر كلمات البحث أو تصفية الحالة.', 'Try another search or status filter.')}</p>
-                                {warranties.length > 0 && <button onClick={() => { setSearchTerm(''); setStatusFilter('all'); }} className="mt-3 font-extrabold text-[#087474] underline">{ui('مسح التصفية', 'Clear filters')}</button>}
+                                {warranties.length > 0 && <button onClick={() => { setSearchTerm(''); setStatusFilter('all'); }} className="mt-3 font-extrabold text-brand-teal underline">{ui('مسح التصفية', 'Clear filters')}</button>}
                             </div>
                         ) : <>
                             <div className="hidden overflow-x-auto md:block">
@@ -294,9 +298,9 @@ export const WarrantyModule: React.FC = () => {
                                         </tr>
                                     </thead>
                                     <tbody>
-                                        {filteredWarranties.map((warranty: WarrantyData) => (
+                                        {pageSlice(filteredWarranties, listPage).map((warranty: WarrantyData) => (
                                             <tr key={warranty.id} className="hover:bg-slate-50">
-                                                <td className={voucherTdClass + ' whitespace-normal'}><p dir="ltr" className="inline-block break-all text-xs font-black text-[#1b2b5b]">{warranty.certificateNumber}</p><p className="mt-1 text-xs text-slate-400">{warranty.date || '—'}</p></td>
+                                                <td className={voucherTdClass + ' whitespace-normal'}><p dir="ltr" className="inline-block break-all text-xs font-black text-brand-navy">{warranty.certificateNumber}</p><p className="mt-1 text-xs text-slate-400">{warranty.date || '—'}</p></td>
                                                 <td className={voucherTdClass + ' whitespace-normal'}><p className="font-bold text-slate-800">{warranty.customerName || '—'}</p><p className="mt-1 text-xs text-slate-500">{[warranty.projectName, warranty.location].filter(Boolean).join(' · ') || '—'}</p></td>
                                                 <td className={voucherTdClass + ' whitespace-normal'}><span dir="ltr" className="whitespace-nowrap text-xs font-bold text-slate-600">{warranty.warrantyStartDate || '—'} → {warranty.warrantyEndDate || '—'}</span></td>
                                                 <td className={voucherTdClass + ' whitespace-normal'}>{badge(warranty)}</td>
@@ -307,21 +311,22 @@ export const WarrantyModule: React.FC = () => {
                                 </table>
                             </div>
                             <div className="divide-y divide-slate-200 md:hidden">
-                                {filteredWarranties.map((warranty: WarrantyData) => (
+                                {pageSlice(filteredWarranties, listPage).map((warranty: WarrantyData) => (
                                     <article key={warranty.id} className="space-y-2 p-3">
-                                        <div className="flex items-start justify-between gap-3"><p dir="ltr" className="break-all text-xs font-black text-[#1b2b5b]">{warranty.certificateNumber}</p>{badge(warranty)}</div>
+                                        <div className="flex items-start justify-between gap-3"><p dir="ltr" className="break-all text-xs font-black text-brand-navy">{warranty.certificateNumber}</p>{badge(warranty)}</div>
                                         <div><h2 className="font-bold text-slate-800">{warranty.customerName || '—'}</h2><p className="mt-1 text-xs text-slate-500">{[warranty.projectName, warranty.location].filter(Boolean).join(' · ') || '—'}</p></div>
                                         <dl className="flex flex-wrap justify-between gap-2 text-xs"><dt className="text-slate-500">{ui('فترة المتابعة', 'Tracking period')}</dt><dd dir="ltr" className="tabular-nums text-gray-700">{warranty.warrantyStartDate || '—'} → {warranty.warrantyEndDate || '—'}</dd></dl>
                                         {actions(warranty)}
                                     </article>
                                 ))}
                             </div>
+                            <ListPager total={filteredWarranties.length} page={listPage} onPage={setListPage} />
                         </>}
                     </div>
                     </div>
-                    <nav aria-label={ui('تنقل الضمانات', 'Warranty navigation')} className="fixed inset-x-0 bottom-0 z-30 flex bg-[#1b2b5b] sm:hidden">
-                        <span className="flex-1 bg-[#087474]/40 px-1 py-3 text-center text-xs font-extrabold text-white">{ui('الضمانات', 'Warranties')}</span>
-                        <button type="button" disabled={creating} onClick={handleCreateNew} className="flex-1 px-1 py-3 text-xs font-extrabold text-[#d7e0f2] disabled:opacity-50">{ui('شهادة جديدة', 'New certificate')}</button>
+                    <nav aria-label={ui('تنقل الضمانات', 'Warranty navigation')} className="fixed inset-x-0 bottom-0 z-30 flex bg-brand-navy sm:hidden">
+                        <span className="flex-1 bg-brand-teal/40 px-1 py-3 text-center text-xs font-extrabold text-white">{ui('الضمانات', 'Warranties')}</span>
+                        <button type="button" disabled={creating} onClick={handleCreateNew} className="flex-1 px-1 py-3 text-xs font-extrabold text-brand-navy-pale disabled:opacity-50">{ui('شهادة جديدة', 'New certificate')}</button>
                     </nav>
             </div>
         );
@@ -329,7 +334,7 @@ export const WarrantyModule: React.FC = () => {
 
     // --- EDITOR VIEW (Form & Preview) ---
     return (
-        <div dir={language === 'en' ? 'ltr' : 'rtl'} style={voucherFontStyle} className="flex h-full min-h-0 w-full flex-col overflow-hidden bg-[#eef1f3] text-[13px] text-[#14202e] print:h-auto print:overflow-visible print:bg-white print:block">
+        <div dir={language === 'en' ? 'ltr' : 'rtl'} style={voucherFontStyle} className="flex h-full min-h-0 w-full flex-col overflow-hidden bg-brand-surface text-[13px] text-brand-ink print:h-auto print:overflow-visible print:bg-white print:block">
             {/* Page Border comes from the central @page jf-finance in index.html;
                 the certificate only opts into it via .jf-print-doc. */}
             <style>{`@media print {
@@ -344,8 +349,8 @@ export const WarrantyModule: React.FC = () => {
                     <ArrowLeft size={16} /> {ui('رجوع', 'Back')}
                 </button>
                 <div className="flex gap-1.5 lg:hidden">
-                    <button onClick={() => setMobilePanel('edit')} aria-pressed={mobilePanel === 'edit'} className={`min-h-10 rounded border px-3 py-1.5 text-[13px] font-extrabold ${mobilePanel === 'edit' ? 'border-[#1b2b5b] bg-[#1b2b5b] text-white' : 'border-slate-300 bg-white text-slate-600'}`}>{ui('تحرير', 'Edit')}</button>
-                    <button onClick={() => setMobilePanel('preview')} aria-pressed={mobilePanel === 'preview'} className={`min-h-10 rounded border px-3 py-1.5 text-[13px] font-extrabold ${mobilePanel === 'preview' ? 'border-[#1b2b5b] bg-[#1b2b5b] text-white' : 'border-slate-300 bg-white text-slate-600'}`}>{ui('معاينة', 'Preview')}</button>
+                    <button onClick={() => setMobilePanel('edit')} aria-pressed={mobilePanel === 'edit'} className={`min-h-10 rounded border px-3 py-1.5 text-[13px] font-extrabold ${mobilePanel === 'edit' ? 'border-brand-navy bg-brand-navy text-white' : 'border-slate-300 bg-white text-slate-600'}`}>{ui('تحرير', 'Edit')}</button>
+                    <button onClick={() => setMobilePanel('preview')} aria-pressed={mobilePanel === 'preview'} className={`min-h-10 rounded border px-3 py-1.5 text-[13px] font-extrabold ${mobilePanel === 'preview' ? 'border-brand-navy bg-brand-navy text-white' : 'border-slate-300 bg-white text-slate-600'}`}>{ui('معاينة', 'Preview')}</button>
                 </div>
                 <button disabled={readOnly || saving} onClick={handleSave} className={`${voucherBtnPrimaryClass} ms-auto`}>
                     <Save size={15} /> {saving ? ui('جارٍ الحفظ…', 'Saving…') : ui('حفظ', 'Save')}
@@ -363,15 +368,15 @@ export const WarrantyModule: React.FC = () => {
             {/* Editor Sidebar */}
             <div className={`${mobilePanel === 'edit' ? 'block' : 'hidden'} no-print z-10 min-h-0 w-full flex-1 shrink-0 overflow-y-auto border-l border-slate-300 bg-white p-3 pb-20 sm:pb-3 lg:block lg:h-full lg:w-80 lg:flex-none`}>
                 <div className="mb-3 flex items-center justify-between border-b border-slate-300 pb-2">
-                    <h2 className="flex items-center gap-2 border-b-2 border-[#087474] pb-1 text-sm font-black text-[#1b2b5b]">
-                        <ShieldCheck size={16} className="text-[#087474]" /> {ui('محرر الشهادة', 'Certificate editor')}
+                    <h2 className="flex items-center gap-2 border-b-2 border-brand-teal pb-1 text-sm font-black text-brand-navy">
+                        <ShieldCheck size={16} className="text-brand-teal" /> {ui('محرر الشهادة', 'Certificate editor')}
                     </h2>
                 </div>
 
                 <fieldset disabled={saving} className="space-y-4">
 
                     <div className="space-y-2">
-                        <h3 className="flex items-center gap-1.5 text-xs font-black text-[#1b2b5b]"><User size={12} /> {ui('بيانات العميل', 'Customer details')}</h3>
+                        <h3 className="flex items-center gap-1.5 text-xs font-black text-brand-navy"><User size={12} /> {ui('بيانات العميل', 'Customer details')}</h3>
                         <select disabled={readOnly} title="Select Customer" onChange={handleCustomerSelect} className={voucherInputClass} defaultValue="">
                             <option value="" disabled>{ui('-- اختر عميل مسجل --', 'Select a customer')}</option>
                             {customers.map(c => <option key={c.id} value={c.id}>{c.fullName}</option>)}
@@ -382,7 +387,7 @@ export const WarrantyModule: React.FC = () => {
                     </div>
 
                     <div className="space-y-2">
-                        <h3 className="flex items-center gap-1.5 text-xs font-black text-[#1b2b5b]"><Award size={12} /> {ui('تفاصيل المصعد', 'Elevator details')}</h3>
+                        <h3 className="flex items-center gap-1.5 text-xs font-black text-brand-navy"><Award size={12} /> {ui('تفاصيل المصعد', 'Elevator details')}</h3>
                         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2">
                             <label htmlFor="warranty-select-elevatorType" className={voucherLabelClass}>{ui('نوع المصعد', 'Elevator type')}
                                 <select id="warranty-select-elevatorType" disabled={readOnly} value={currentWarranty.elevatorType}
@@ -428,7 +433,7 @@ export const WarrantyModule: React.FC = () => {
                     </div>
 
                     <div className="space-y-2">
-                        <h3 className="flex items-center gap-1.5 text-xs font-black text-[#1b2b5b]"><Calendar size={12} /> {ui('فترة متابعة الشهادة', 'Certificate tracking period')}</h3>
+                        <h3 className="flex items-center gap-1.5 text-xs font-black text-brand-navy"><Calendar size={12} /> {ui('فترة متابعة الشهادة', 'Certificate tracking period')}</h3>
                         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2">
                             <div>
                                 <label className="text-[10px] text-slate-500 block mb-0.5">{ui('المدة (سنوات)', 'Duration (years)')}</label>
@@ -471,7 +476,7 @@ export const WarrantyModule: React.FC = () => {
             </div>
 
             {/* Certificate Preview - screen wrapper (hidden during print) */}
-            <div ref={previewRef} className={`${mobilePanel === 'preview' ? 'block' : 'hidden'} no-print min-h-0 min-w-0 flex-1 overflow-auto bg-[#eef1f3] p-2 pb-20 sm:pb-2 lg:block lg:p-4`}>
+            <div ref={previewRef} className={`${mobilePanel === 'preview' ? 'block' : 'hidden'} no-print min-h-0 min-w-0 flex-1 overflow-auto bg-brand-surface p-2 pb-20 sm:pb-2 lg:block lg:p-4`}>
                 {/* On-screen preview: scaled-down A4 visual */}
                 <div style={{ zoom: actualSize ? 1 : previewScale, width: '210mm', margin: '0 auto' }}>
                 <CertificateContent
@@ -483,11 +488,11 @@ export const WarrantyModule: React.FC = () => {
             </div>
             </div>
 
-            <nav aria-label={ui('تنقل محرر الشهادة', 'Certificate editor navigation')} className="no-print fixed inset-x-0 bottom-0 z-30 flex bg-[#1b2b5b] sm:hidden">
-                <button type="button" onClick={() => setMobilePanel('edit')} className={`flex-1 px-1 py-3 text-xs font-extrabold ${mobilePanel === 'edit' ? 'bg-[#087474]/40 text-white' : 'text-[#d7e0f2]'}`}>{ui('تحرير', 'Edit')}</button>
-                <button type="button" onClick={() => setMobilePanel('preview')} className={`flex-1 px-1 py-3 text-xs font-extrabold ${mobilePanel === 'preview' ? 'bg-[#087474]/40 text-white' : 'text-[#d7e0f2]'}`}>{ui('معاينة', 'Preview')}</button>
-                {!readOnly && <button type="button" disabled={saving} onClick={handleSave} className="flex-1 px-1 py-3 text-xs font-extrabold text-[#d7e0f2] disabled:opacity-50">{saving ? ui('جارٍ الحفظ…', 'Saving…') : ui('حفظ', 'Save')}</button>}
-                <button type="button" disabled={isDirty || saving} onClick={() => window.print()} className="flex-1 px-1 py-3 text-xs font-extrabold text-[#d7e0f2] disabled:opacity-40">{ui('طباعة', 'Print')}</button>
+            <nav aria-label={ui('تنقل محرر الشهادة', 'Certificate editor navigation')} className="no-print fixed inset-x-0 bottom-0 z-30 flex bg-brand-navy sm:hidden">
+                <button type="button" onClick={() => setMobilePanel('edit')} className={`flex-1 px-1 py-3 text-xs font-extrabold ${mobilePanel === 'edit' ? 'bg-brand-teal/40 text-white' : 'text-brand-navy-pale'}`}>{ui('تحرير', 'Edit')}</button>
+                <button type="button" onClick={() => setMobilePanel('preview')} className={`flex-1 px-1 py-3 text-xs font-extrabold ${mobilePanel === 'preview' ? 'bg-brand-teal/40 text-white' : 'text-brand-navy-pale'}`}>{ui('معاينة', 'Preview')}</button>
+                {!readOnly && <button type="button" disabled={saving} onClick={handleSave} className="flex-1 px-1 py-3 text-xs font-extrabold text-brand-navy-pale disabled:opacity-50">{saving ? ui('جارٍ الحفظ…', 'Saving…') : ui('حفظ', 'Save')}</button>}
+                <button type="button" disabled={isDirty || saving} onClick={() => window.print()} className="flex-1 px-1 py-3 text-xs font-extrabold text-brand-navy-pale disabled:opacity-40">{ui('طباعة', 'Print')}</button>
             </nav>
             {/* Hidden actual print target - shown ONLY during print via CSS */}
             <CertificateContent

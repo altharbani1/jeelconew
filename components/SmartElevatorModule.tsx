@@ -91,20 +91,20 @@ export const SmartElevatorModule: React.FC = () => {
 
     if (viewMode === 'simulation' && currentElevator) {
         return (
-            <div dir="rtl" style={voucherFontStyle} className="flex min-h-0 flex-1 items-start justify-center overflow-auto bg-[#eef1f3] p-3 text-[13px] text-[#14202e] sm:items-center">
+            <div dir="rtl" style={voucherFontStyle} className="flex min-h-0 flex-1 items-start justify-center overflow-auto bg-brand-surface p-3 text-[13px] text-brand-ink sm:items-center">
                 <div className="w-full max-w-sm">
                     <button type="button" onClick={() => setViewMode('list')} className={`${voucherBtnClass} mb-3`}><ArrowLeft size={15} /> رجوع للمصاعد</button>
                     <div className="overflow-hidden rounded-md border border-slate-300 bg-white">
-                        <div className="border-b-[3px] border-[#087474] bg-[#1b2b5b] px-4 py-3 text-center text-white">
+                        <div className="border-b-[3px] border-brand-teal bg-brand-navy px-4 py-3 text-center text-white">
                             <h3 className="text-[15px] font-black">جيلكو للمصاعد</h3>
-                            <p className="text-[11px] font-bold text-[#b9c6e4]">المصعد الذكي — محاكاة عرض العميل</p>
+                            <p className="text-[11px] font-bold text-brand-navy-soft">المصعد الذكي — محاكاة عرض العميل</p>
                         </div>
                         <div className="space-y-3 p-3">
                             <div className="rounded-md border border-slate-300 p-3 text-center">
                                 <div className={`mb-2 inline-block rounded-full p-2 ${currentElevator.status === 'active' ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800'}`}>
                                     {currentElevator.status === 'active' ? <CheckCircle2 size={26} /> : <AlertTriangle size={26} />}
                                 </div>
-                                <h2 className="break-words text-base font-black text-[#1b2b5b]">{currentElevator.projectName}</h2>
+                                <h2 className="break-words text-base font-black text-brand-navy">{currentElevator.projectName}</h2>
                                 <p className="text-xs font-bold text-slate-500">{currentElevator.location || '—'}</p>
                                 <div className="mt-2 flex flex-wrap items-center justify-center gap-2">
                                     <span dir="ltr" className="rounded bg-slate-100 px-2 py-0.5 text-[11px] font-black text-slate-700">{currentElevator.id}</span>
@@ -136,16 +136,16 @@ export const SmartElevatorModule: React.FC = () => {
         const encoded = currentElevator.qrCodeId || currentElevator.id;
         const image = qrDataUrl(encoded);
         return (
-            <div dir="rtl" style={voucherFontStyle} className="min-h-0 flex-1 overflow-auto bg-[#eef1f3] p-3 text-[13px] text-[#14202e] print:overflow-visible print:bg-white print:p-0">
+            <div dir="rtl" style={voucherFontStyle} className="min-h-0 flex-1 overflow-auto bg-brand-surface p-3 text-[13px] text-brand-ink print:overflow-visible print:bg-white print:p-0">
                 <div className="no-print mx-auto mb-3 flex max-w-[520px] flex-wrap items-center justify-between gap-2">
                     <button type="button" onClick={() => setViewMode('list')} className={voucherBtnClass}><ArrowLeft size={15} /> رجوع للمصاعد</button>
                     <button type="button" disabled={!image} onClick={() => window.print()} className={voucherBtnNavyClass}><Printer size={15} /> طباعة الملصق</button>
                 </div>
-                <div id="printable-area" dir="rtl" style={voucherFontStyle} className="jf-print-doc relative mx-auto w-full max-w-[520px] rounded-md border border-slate-400 bg-white p-4 text-center text-[#14202e] print:max-w-none print:border-0 print:p-0">
+                <div id="printable-area" dir="rtl" style={voucherFontStyle} className="jf-print-doc relative mx-auto w-full max-w-[520px] rounded-md border border-slate-400 bg-white p-4 text-center text-brand-ink print:max-w-none print:border-0 print:p-0">
                   <div className="jf-keep mx-auto w-full max-w-[150mm]">
-                    <header className="rounded border-b-[3px] border-[#087474] bg-[#1b2b5b] px-3.5 py-2.5 text-white">
+                    <header className="rounded border-b-[3px] border-brand-teal bg-brand-navy px-3.5 py-2.5 text-white">
                         <b className="text-[17px] font-black">جيلكو للمصاعد</b>
-                        <div className="text-[11px] font-bold text-[#b9c6e4]">JEELCO Elevators — ملصق المصعد الذكي</div>
+                        <div className="text-[11px] font-bold text-brand-navy-soft">JEELCO Elevators — ملصق المصعد الذكي</div>
                     </header>
                     <p className="mt-4 font-extrabold text-slate-600">امسح الرمز لقراءة معرّف المصعد</p>
                     {image
@@ -168,9 +168,9 @@ export const SmartElevatorModule: React.FC = () => {
     }
 
     return (
-        <div dir="rtl" style={voucherFontStyle} className="min-h-0 flex-1 overflow-auto bg-[#eef1f3] text-[13px] text-[#14202e]">
+        <div dir="rtl" style={voucherFontStyle} className="min-h-0 flex-1 overflow-auto bg-brand-surface text-[13px] text-brand-ink">
             <header className="sticky top-0 z-20 flex flex-wrap items-center gap-2.5 border-b border-slate-300 bg-white px-3 py-2">
-                <h1 className="m-0 flex items-center gap-2 text-[15px] font-black text-[#1b2b5b]"><QrCode size={17} className="text-[#087474]" /> المصعد الذكي (QR)</h1>
+                <h1 className="m-0 flex items-center gap-2 text-[15px] font-black text-brand-navy"><QrCode size={17} className="text-brand-teal" /> المصعد الذكي (QR)</h1>
                 <div className="relative order-first w-full sm:order-none sm:max-w-[420px] sm:flex-1">
                     <Search size={15} className="pointer-events-none absolute end-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
                     <input type="search" aria-label="بحث في المصاعد الذكية" placeholder="بحث بالمشروع أو الموقع أو المعرّف…" value={searchTerm} onChange={e => setSearchTerm(e.target.value)} className={`${voucherInputClass} pe-8`} />
@@ -205,7 +205,7 @@ export const SmartElevatorModule: React.FC = () => {
                             <tbody>
                                 {filtered.map(elev => (
                                     <tr key={elev.id} className="hover:bg-slate-50">
-                                        <td dir="ltr" className={`${voucherTdClass} text-right font-black text-[#1b2b5b]`}>{elev.id}</td>
+                                        <td dir="ltr" className={`${voucherTdClass} text-right font-black text-brand-navy`}>{elev.id}</td>
                                         <td className={`${voucherTdClass} whitespace-normal font-bold`}>{elev.projectName}</td>
                                         <td className={`${voucherTdClass} whitespace-normal`}>{elev.location || '—'}</td>
                                         <td className={`${voucherTdClass} whitespace-normal`}>{elev.type || '—'}</td>
@@ -221,7 +221,7 @@ export const SmartElevatorModule: React.FC = () => {
                         {filtered.map(elev => (
                             <article key={elev.id} className="space-y-2 p-3">
                                 <div className="flex flex-wrap items-start justify-between gap-2">
-                                    <b className="min-w-0 break-words text-[#1b2b5b]">{elev.projectName}</b>{statusBadge(elev)}
+                                    <b className="min-w-0 break-words text-brand-navy">{elev.projectName}</b>{statusBadge(elev)}
                                 </div>
                                 <p className="text-xs font-bold text-slate-500"><span dir="ltr">{elev.id}</span>{elev.location ? ` · ${elev.location}` : ''} · آخر صيانة: {elev.lastMaintenance || 'غير مسجل'}</p>
                                 {rowActions(elev)}
@@ -236,15 +236,15 @@ export const SmartElevatorModule: React.FC = () => {
                     )}
                 </section>
             </div>
-            <nav aria-label="تنقل المصعد الذكي" className="fixed inset-x-0 bottom-0 z-30 flex bg-[#1b2b5b] sm:hidden">
-                <button type="button" className="flex-1 bg-[#087474]/40 px-1 py-3 text-xs font-extrabold text-white">المصاعد</button>
-                <button type="button" onClick={() => { setNewElevator(blank()); setFormError(''); setShowAddModal(true); }} className="flex-1 px-1 py-3 text-xs font-extrabold text-[#d7e0f2]">إضافة مصعد</button>
+            <nav aria-label="تنقل المصعد الذكي" className="fixed inset-x-0 bottom-0 z-30 flex bg-brand-navy sm:hidden">
+                <button type="button" className="flex-1 bg-brand-teal/40 px-1 py-3 text-xs font-extrabold text-white">المصاعد</button>
+                <button type="button" onClick={() => { setNewElevator(blank()); setFormError(''); setShowAddModal(true); }} className="flex-1 px-1 py-3 text-xs font-extrabold text-brand-navy-pale">إضافة مصعد</button>
             </nav>
             {showAddModal && (
                 <div role="dialog" aria-modal="true" aria-label="إضافة مصعد ذكي جديد" className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-2 sm:p-4">
                     <div className="flex max-h-[calc(100dvh-1rem)] w-full max-w-lg flex-col rounded-md border border-slate-300 bg-white">
                         <div className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-2 border-b border-slate-300 bg-white px-3 py-2">
-                            <h3 className="text-[15px] font-black text-[#1b2b5b]">إضافة مصعد ذكي جديد</h3>
+                            <h3 className="text-[15px] font-black text-brand-navy">إضافة مصعد ذكي جديد</h3>
                             <div className="flex gap-1.5">
                                 <button type="button" disabled={saving} onClick={handleAddElevator} className={voucherBtnPrimaryClass}>{saving ? 'جارٍ الحفظ…' : 'حفظ المصعد'}</button>
                                 <button type="button" title="إغلاق" aria-label="إغلاق" disabled={saving} onClick={() => setShowAddModal(false)} className={voucherBtnClass}><X size={16} /></button>

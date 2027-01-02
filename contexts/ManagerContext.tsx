@@ -1,17 +1,21 @@
 import React, { createContext, useContext, useState, ReactNode } from 'react';
 import { useCloudSync } from '../lib/useCloudSync';
+import { cacheScope } from '../lib/cachePolicy.mjs';
 import { useSupabaseAuth } from './SupabaseAuthContext';
 import {
   BANK_ACCOUNTS_COLLECTION, APPROVALS_COLLECTION, APPROVAL_SETTINGS_COLLECTION,
 } from '../lib/managerDashboard.mjs';
+import { ACCOUNTING_PERIODS_COLLECTION } from '../lib/governance.mjs';
 
 interface ManagerContextType {
   bankAccounts: any[];
   approvals: any[];
   approvalSettings: any[];
+  accountingPeriods: any[];
   setBankAccounts: React.Dispatch<React.SetStateAction<any[]>>;
   setApprovals: React.Dispatch<React.SetStateAction<any[]>>;
   setApprovalSettings: React.Dispatch<React.SetStateAction<any[]>>;
+  setAccountingPeriods: React.Dispatch<React.SetStateAction<any[]>>;
   saveManagerRecord: (collection: string, id: string, data: any) => Promise<boolean>;
   deleteManagerRecord: (collection: string, id: string) => Promise<boolean>;
   syncStatus: 'idle' | 'syncing' | 'synced' | 'error';
@@ -19,11 +23,12 @@ interface ManagerContextType {
 
 const ManagerContext = createContext<ManagerContextType | undefined>(undefined);
 
-export const ManagerProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
+export const ManagerProvider: React.FC<{ children: ReactNode; enabled?: boolean }> = ({ children, enabled }) => {
   const { user: cloudUser } = useSupabaseAuth();
   const [bankAccounts, setBankAccounts] = useState<any[]>([]);
   const [approvals, setApprovals] = useState<any[]>([]);
   const [approvalSettings, setApprovalSettings] = useState<any[]>([]);
+  const [accountingPeriods, setAccountingPeriods] = useState<any[]>([]);
 
   // Only load (and cache) collections this user may view. Mirrors the
   // RLS rule in migration 20270102123000: admin everything; an explicit
@@ -45,9 +50,10 @@ export const ManagerProvider: React.FC<{ children: ReactNode }> = ({ children })
       ? [
           { collection: APPROVALS_COLLECTION, stateSetter: setApprovals },
           { collection: APPROVAL_SETTINGS_COLLECTION, stateSetter: setApprovalSettings },
+          { collection: ACCOUNTING_PERIODS_COLLECTION, stateSetter: setAccountingPeriods },
         ] : []),
   ];
-  const { syncStatus, saveRecord, deleteRecord } = useCloudSync(modules, cloudUser?.id);
+  const { syncStatus, saveRecord, deleteRecord } = useCloudSync(modules, cacheScope(cloudUser?.company_id, cloudUser?.id), { enabled });
 
   // Approval limits are admin-only: a manager/accountant must not raise
   // their own limit. Enforced here, in the dashboard UI, and in SQL
@@ -59,8 +65,8 @@ export const ManagerProvider: React.FC<{ children: ReactNode }> = ({ children })
 
   return (
     <ManagerContext.Provider value={{
-      bankAccounts, approvals, approvalSettings,
-      setBankAccounts, setApprovals, setApprovalSettings,
+      bankAccounts, approvals, approvalSettings, accountingPeriods,
+      setBankAccounts, setApprovals, setApprovalSettings, setAccountingPeriods,
       saveManagerRecord, deleteManagerRecord: deleteRecord, syncStatus,
     }}>
       {children}

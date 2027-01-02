@@ -7,11 +7,17 @@ import { usePurchase } from '../contexts/PurchaseContext.tsx';
 import { useHR } from '../contexts/HRContext.tsx';
 import { useData } from '../contexts/DataContext.tsx';
 import { amountInArabicWords } from '../lib/invoiceCalculations.mjs';
+import { ListPager, pageSlice, useListPage } from './PagedList.tsx';
+import { useDebouncedValue } from '../lib/useDebouncedValue.ts';
 import { VoucherPrint, VoucherSaveNotice, VoucherPage, VoucherTabs, VoucherStats, VoucherBadge, paymentMethodLabels, voucherFontStyle, voucherInputClass, voucherLabelClass, voucherSectionClass, voucherSectionTitleClass, voucherBtnClass, voucherBtnPrimaryClass, voucherBtnNavyClass, voucherIconBtnClass, voucherThClass, voucherTdClass } from './VoucherPrint.tsx';
 import { useAuth } from '../contexts/AuthContext.tsx';
 import { riyadhDateString } from '../lib/projectFinance.mjs';
 import { useManager } from '../contexts/ManagerContext.tsx';
+import { cloudService } from '../services/cloudService.ts';
 import { ShareButton } from './ShareButton.tsx';
+import {
+    expenseVatSplit, isDerivedExpenseCategory, nextDocumentNumber, validateDocumentDate,
+} from '../lib/governance.mjs';
 
 const INITIAL_CONFIG: CompanyConfig = {
   taxNumber: '',
@@ -60,7 +66,7 @@ export const ExpenseModule: React.FC<{ initialView?: 'list' | 'editor' | 'report
         saveProjectRecord, deleteProjectRecord
     } = useProject();
     const { hrEmployeePayments } = useHR();
-    const { bankAccounts: ledgerAccounts } = useManager();
+    const { bankAccounts: ledgerAccounts, accountingPeriods } = useManager();
     const { config: companyConfig } = useData();
 
     const [viewMode, setViewMode] = useState<'list' | 'editor' | 'report'>(initialView);
@@ -72,6 +78,8 @@ export const ExpenseModule: React.FC<{ initialView?: 'list' | 'editor' | 'report
 
     // Search & Filter State
     const [searchTerm, setSearchTerm] = useState('');
+    const debouncedSearch = useDebouncedValue(searchTerm);
+    const { page: listPage, setPage: setListPage } = useListPage([debouncedSearch]);
     const [startDate, setStartDate] = useState(riyadhDateString().slice(0, 8) + '01');
     const [endDate, setEndDate] = useState(riyadhDateString());
     const [categoryFilter, setCategoryFilter] = useState('all');
@@ -148,10 +156,13 @@ export const ExpenseModule: React.FC<{ initialView?: 'list' | 'editor' | 'report
     }, [rawExpenses, supplierPayments, suppliers, hrEmployeePayments, companyConfig]);
 
     // Actions
-    const handleCreateNew = () => {
+    const handleCreateNew = async () => {
+        const draftId = Date.now().toString();
+        const reserved = await cloudService.reserveDocumentNumber(
+            'expense_voucher', Number(riyadhDateString().slice(0, 4)), draftId).catch(() => null);
         setCurrentExpense({
-            id: Date.now().toString(),
-            number: `PV-${riyadhDateString().slice(0, 4)}-${String(expenses.filter(e => !e.id.startsWith('SP-')).length + 1).padStart(3, '0')}`,
+            id: draftId,
+            number: reserved || nextDocumentNumber(rawExpenses, 'PV', riyadhDateString().slice(0, 4)),
             date: riyadhDateString(),
             categoryId: '',
             categoryName: '',
@@ -196,16 +207,30 @@ export const ExpenseModule: React.FC<{ initialView?: 'list' | 'editor' | 'report
 
     const handleSave = async () => {
         if (currentExpense.id.startsWith('SUB-')) return alert('سند مقاول الباطن المصروف محفوظ للقراءة فقط.');
-        if (!currentExpense.amount || !currentExpense.paidTo) return alert('الرجاء إدخال المبلغ واسم المستفيد');
+        if (!(currentExpense.amount > 0) || !currentExpense.paidTo) return alert('الرجاء إدخال مبلغ موجب واسم المستفيد');
+        const periodError = validateDocumentDate(accountingPeriods, currentExpense.date);
+        if (periodError) return alert(periodError);
+        if (isDerivedExpenseCategory(currentExpense.categoryId)
+            && !window.confirm('هذا التصنيف مشتق آليًا من الرواتب/الموردين/المواد؛ الإدخال اليدوي قد يكرر التكلفة في التقارير. متابعة؟')) return;
 
         // Auto-set category name
         const cat = categories.find(c => c.id === currentExpense.categoryId);
         const proj = projects.find(p => p.id === currentExpense.projectId);
+        const vat = expenseVatSplit(currentExpense.amount, {
+            hasTaxInvoice: Boolean((currentExpense as any).hasTaxInvoice),
+        });
 
         const expenseToSave: Expense = {
             ...currentExpense,
             categoryName: cat ? cat.name : 'أخرى',
-            projectName: proj ? proj.name : undefined
+            projectName: proj ? proj.name : undefined,
+            baseAmount: vat.baseAmount,
+            taxAmount: vat.taxAmount,
+            recoverableTaxAmount: vat.recoverableTax,
+            status: (currentExpense as any).status || 'paid',
+            chequeStatus: currentExpense.paymentMethod === 'check'
+                ? ((currentExpense as any).chequeStatus || 'issued') : undefined,
+            createdBy: (currentExpense as any).createdBy || currentUser?.id || '',
         };
 
         setSaving(true);
@@ -285,15 +310,15 @@ export const ExpenseModule: React.FC<{ initialView?: 'list' | 'editor' | 'report
     // --- Filtered Data for Report ---
     const filteredExpenses = useMemo(() => {
         return expenses.filter(e => {
-            const matchesSearch = (e.number || '').includes(searchTerm) ||
-                (e.paidTo || '').includes(searchTerm) ||
-                (e.description || '').includes(searchTerm);
+            const matchesSearch = (e.number || '').includes(debouncedSearch) ||
+                (e.paidTo || '').includes(debouncedSearch) ||
+                (e.description || '').includes(debouncedSearch);
             const matchesDate = (e.date || '') >= startDate && (e.date || '') <= endDate;
             const matchesCategory = categoryFilter === 'all' || e.categoryId === categoryFilter;
             const matchesMethod = methodFilter === 'all' || e.paymentMethod === methodFilter;
             return matchesSearch && matchesDate && matchesCategory && matchesMethod;
         });
-    }, [expenses, searchTerm, startDate, endDate, categoryFilter, methodFilter]);
+    }, [expenses, debouncedSearch, startDate, endDate, categoryFilter, methodFilter]);
 
     const stats = useMemo(() => {
         const total = filteredExpenses.reduce((sum, e) => sum + e.amount, 0);
@@ -309,28 +334,28 @@ export const ExpenseModule: React.FC<{ initialView?: 'list' | 'editor' | 'report
         const categoryLabel = categoryFilter === 'all' ? 'كل التصنيفات' : categories.find(c => c.id === categoryFilter)?.name || categoryFilter;
         const methodLabel = methodFilter === 'all' ? 'الكل' : paymentMethodLabels[methodFilter] || methodFilter;
         return (
-        <div dir="rtl" style={voucherFontStyle} className="flex-1 overflow-auto bg-[#eef1f3] p-3 text-[13px] text-[#14202e] print:overflow-visible print:bg-white print:p-0">
+        <div dir="rtl" style={voucherFontStyle} className="flex-1 overflow-auto bg-brand-surface p-3 text-[13px] text-brand-ink print:overflow-visible print:bg-white print:p-0">
             <div className="no-print mx-auto mb-3 flex max-w-[900px] flex-wrap gap-2">
                 <button onClick={() => window.print()} className={voucherBtnNavyClass}><Printer size={15} /> طباعة التقرير</button>
                 <button onClick={() => setViewMode('list')} className={voucherBtnClass}><ArrowLeft size={15} /> رجوع</button>
             </div>
             <div className="print-document jf-print-doc mx-auto w-full max-w-[900px] overflow-hidden rounded-md border border-slate-300 bg-white print:max-w-none print:border-0 print:[&_td]:py-1 print:[&_th]:py-1 print:[&_dt]:py-1 print:[&_dd]:py-1">
-                <header className="flex flex-wrap items-center justify-between gap-3 border-b-[3px] border-[#087474] bg-[#1b2b5b] px-3.5 py-2.5 text-white print:py-1.5">
+                <header className="flex flex-wrap items-center justify-between gap-3 border-b-[3px] border-brand-teal bg-brand-navy px-3.5 py-2.5 text-white print:py-1.5">
                     <div className="flex min-w-0 items-center gap-3">
                         {config.logo && <img src={config.logo} alt="جيلكو للمصاعد" className="h-11 max-w-[40mm] rounded bg-white object-contain p-1 print:h-8" />}
                         <div className="min-w-0"><b className="break-words text-[17px] font-black">{config.headerTitle || 'جيلكو للمصاعد'}</b>
-                        <div className="text-[11px] font-bold text-[#b9c6e4]">JEELCO Elevators — جيلكو المالية | JEELCO Finance</div></div>
+                        <div className="text-[11px] font-bold text-brand-navy-soft">JEELCO Elevators — جيلكو المالية | JEELCO Finance</div></div>
                     </div>
-                    <div className="shrink-0 text-left text-[11px] font-bold text-[#b9c6e4]">تاريخ الطباعة<br /><b dir="ltr" className="text-[13px] tabular-nums text-white">{new Date().toLocaleDateString('en-GB', { timeZone: 'Asia/Riyadh' })}</b></div>
+                    <div className="shrink-0 text-left text-[11px] font-bold text-brand-navy-soft">تاريخ الطباعة<br /><b dir="ltr" className="text-[13px] tabular-nums text-white">{new Date().toLocaleDateString('en-GB', { timeZone: 'Asia/Riyadh' })}</b></div>
                 </header>
                 <div className="p-3.5 print:p-0 print:pt-3">
-                    <h2 className="m-0 text-center text-[22px] font-black text-[#1b2b5b] print:text-[19px]">كشف مصاريف</h2>
+                    <h2 className="m-0 text-center text-[22px] font-black text-brand-navy print:text-[19px]">كشف مصاريف</h2>
                     <div className="mb-3.5 flex flex-wrap justify-center gap-x-6 gap-y-1 font-extrabold text-slate-600">
-                        <span>الفترة: <b dir="ltr" className="tabular-nums text-[#1b2b5b]">{startDate} — {endDate}</b></span>
-                        <span>التصنيف: <b className="text-[#1b2b5b]">{categoryLabel}</b></span>
-                        <span>طريقة الدفع: <b className="text-[#1b2b5b]">{methodLabel}</b></span>
-                        {searchTerm && <span>بحث: <b className="break-words text-[#1b2b5b]">{searchTerm}</b></span>}
-                        <span>عدد السندات: <b dir="ltr" className="tabular-nums text-[#1b2b5b]">{filteredExpenses.length}</b></span>
+                        <span>الفترة: <b dir="ltr" className="tabular-nums text-brand-navy">{startDate} — {endDate}</b></span>
+                        <span>التصنيف: <b className="text-brand-navy">{categoryLabel}</b></span>
+                        <span>طريقة الدفع: <b className="text-brand-navy">{methodLabel}</b></span>
+                        {searchTerm && <span>بحث: <b className="break-words text-brand-navy">{searchTerm}</b></span>}
+                        <span>عدد السندات: <b dir="ltr" className="tabular-nums text-brand-navy">{filteredExpenses.length}</b></span>
                     </div>
                     <p className="mb-3 text-center text-xs font-bold text-slate-500">يشمل سندات الصرف التشغيلية ودفعات الموردين والرواتب المولّدة تلقائيًا الظاهرة في قائمة السندات.</p>
                     <div className="overflow-x-auto print:overflow-visible">
@@ -436,7 +461,7 @@ export const ExpenseModule: React.FC<{ initialView?: 'list' | 'editor' | 'report
                                 <th className={voucherThClass}>رقم السند</th><th className={voucherThClass}>النوع</th><th className={voucherThClass}>التاريخ</th><th className={voucherThClass}>الطرف</th><th className={voucherThClass}>البيان</th><th className={voucherThClass}>طريقة الدفع</th><th className={voucherThClass}>المبلغ</th><th className={voucherThClass}>الحالة</th><th className={voucherThClass}>إجراءات</th>
                             </tr></thead>
                             <tbody>
-                                {filteredExpenses.map(exp => {
+                                {pageSlice(filteredExpenses, listPage).map(exp => {
                                     const generated = /^(SP|HR|SUB)-/.test(exp.id);
                                     return (
                                     <tr key={exp.id} className="hover:bg-[#f4f8f8]">
@@ -463,6 +488,7 @@ export const ExpenseModule: React.FC<{ initialView?: 'list' | 'editor' | 'report
                             </tbody>
                         </table>
                     </div>
+                    <ListPager total={filteredExpenses.length} page={listPage} onPage={setListPage} />
                 </div>
                 {renderAttachmentModal()}
             </VoucherPage>
@@ -493,7 +519,7 @@ export const ExpenseModule: React.FC<{ initialView?: 'list' | 'editor' | 'report
                         <div className="mt-3"><label className={voucherLabelClass}>يصرف إلى السيد / السادة</label><input type="text" placeholder="اسم المستفيد" value={currentExpense.paidTo} onChange={e => setCurrentExpense({ ...currentExpense, paidTo: e.target.value })} className={voucherInputClass} /></div>
                         <div className="mt-3"><label className={voucherLabelClass}>تصنيف المصروف</label><select title="تصنيف المصروف" value={currentExpense.categoryId} onChange={e => setCurrentExpense({ ...currentExpense, categoryId: e.target.value })} className={voucherInputClass}><option value="">-- اختر تصنيفًا --</option>{categories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></div>
                         <div className="mt-3">
-                            <label className={`${voucherLabelClass} flex items-center gap-1`}><Briefcase size={13} className="text-[#087474]" /> ربط بمشروع (اختياري)</label>
+                            <label className={`${voucherLabelClass} flex items-center gap-1`}><Briefcase size={13} className="text-brand-teal" /> ربط بمشروع (اختياري)</label>
                             <select title="المشروع" value={currentExpense.projectId || ''} onChange={e => setCurrentExpense({ ...currentExpense, projectId: e.target.value })} className={voucherInputClass}>
                                 <option value="">-- عام (بدون مشروع) --</option>
                                 {projects.map(project => <option key={project.id} value={project.id}>{project.name} - {project.clientName}</option>)}
@@ -503,7 +529,7 @@ export const ExpenseModule: React.FC<{ initialView?: 'list' | 'editor' | 'report
 
                     <section className={voucherSectionClass}>
                         <h3 className={voucherSectionTitleClass}>المبلغ والدفع</h3>
-                        <div><label className={voucherLabelClass}>المبلغ (ر.س)</label><input title="المبلغ" placeholder="0.00" type="number" min="0" step="0.01" value={Number.isFinite(currentExpense.amount) ? currentExpense.amount : ''} onChange={e => setCurrentExpense({ ...currentExpense, amount: parseFloat(e.target.value) })} className={`${voucherInputClass} !min-h-11 bg-[#eef6f6] text-center text-[22px] font-black text-[#1b2b5b] print:text-[19px]`} dir="ltr" />
+                        <div><label className={voucherLabelClass}>المبلغ (ر.س)</label><input title="المبلغ" placeholder="0.00" type="number" min="0" step="0.01" value={Number.isFinite(currentExpense.amount) ? currentExpense.amount : ''} onChange={e => setCurrentExpense({ ...currentExpense, amount: parseFloat(e.target.value) })} className={`${voucherInputClass} !min-h-11 bg-brand-teal-soft text-center text-[22px] font-black text-brand-navy print:text-[19px]`} dir="ltr" />
                         <p className="mt-2 rounded border border-dashed border-slate-400 bg-slate-50 px-2.5 py-2 text-[13px] font-extrabold leading-6 text-slate-700">{amountInArabicWords(Number.isFinite(currentExpense.amount) ? currentExpense.amount : 0)}</p></div>
                         <div className="mt-3"><label className={voucherLabelClass}>وذلك مقابل (البيان)</label><textarea placeholder="شرح المصروف" value={currentExpense.description} onChange={e => setCurrentExpense({ ...currentExpense, description: e.target.value })} className={`${voucherInputClass} h-24 resize-y leading-7`} /></div>
                         <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2">
@@ -512,12 +538,20 @@ export const ExpenseModule: React.FC<{ initialView?: 'list' | 'editor' | 'report
                         </div>
                         <div className="mt-3"><label className={voucherLabelClass}>حساب الصرف (دفتر البنك والصندوق)</label><select title="حساب الصرف" value={currentExpense.bankAccountId || ''} onChange={e => { const account = ledgerAccounts.find((a: any) => a.id === e.target.value); setCurrentExpense({ ...currentExpense, bankAccountId: e.target.value || undefined, bankName: account?.bankName || currentExpense.bankName }); }} className={voucherInputClass}><option value="">غير مرتبط بحساب</option>{ledgerAccounts.filter((a: any) => a.status !== 'archived').map((a: any) => <option key={a.id} value={a.id}>{a.name}</option>)}</select>{ledgerAccounts.length === 0 && <p className="mt-1 text-[11px] font-bold text-amber-700">لا حسابات بعد؛ أضفها من لوحة المدير قسم البنك والصندوق.</p>}</div>
                         {currentExpense.paymentMethod !== 'cash' && <div className="mt-3"><label className={voucherLabelClass}>{currentExpense.paymentMethod === 'check' ? 'رقم الشيك' : 'رقم مرجع التحويل'}</label><input title="رقم المرجع" placeholder="رقم المرجع" type="text" value={currentExpense.referenceNumber || ''} onChange={e => setCurrentExpense({ ...currentExpense, referenceNumber: e.target.value })} className={voucherInputClass} dir="ltr" /></div>}
+                        {currentExpense.paymentMethod === 'check' && <div className="mt-3 grid grid-cols-2 gap-3">
+                            <div><label className={voucherLabelClass}>حالة الشيك</label><select title="حالة الشيك" value={(currentExpense as any).chequeStatus || 'issued'} onChange={e => setCurrentExpense({ ...currentExpense, chequeStatus: e.target.value } as any)} className={voucherInputClass}><option value="issued">صادر (لم يُصرف)</option><option value="cleared">مصروف من البنك</option><option value="returned">مرتجع</option></select></div>
+                            <div><label className={voucherLabelClass}>تاريخ استحقاق الشيك</label><input title="تاريخ استحقاق الشيك" type="date" value={(currentExpense as any).chequeDueDate || ''} onChange={e => setCurrentExpense({ ...currentExpense, chequeDueDate: e.target.value } as any)} className={voucherInputClass} /></div>
+                        </div>}
+                        <div className="mt-3 grid grid-cols-2 gap-3">
+                            <label className="flex items-center gap-2 font-bold"><input type="checkbox" checked={Boolean((currentExpense as any).hasTaxInvoice)} onChange={e => setCurrentExpense({ ...currentExpense, hasTaxInvoice: e.target.checked } as any)} /> فاتورة ضريبية (ضريبة مدخلات قابلة للخصم)</label>
+                            <div><label className={voucherLabelClass}>حالة المصروف</label><select title="حالة المصروف" value={(currentExpense as any).status || 'paid'} onChange={e => setCurrentExpense({ ...currentExpense, status: e.target.value } as any)} className={voucherInputClass}><option value="paid">مدفوع</option><option value="accrued">مستحق غير مدفوع</option></select></div>
+                        </div>
                     </section>
 
                     <section className={voucherSectionClass}>
                         <h3 className={voucherSectionTitleClass}>المرفقات</h3>
-                        <label className="flex min-h-11 w-full cursor-pointer items-center justify-center rounded-md border-2 border-dashed border-[#087474]/40 bg-[#087474]/5 p-4 transition hover:bg-[#087474]/10">
-                            <span className="flex items-center gap-2 text-xs font-black text-[#087474]"><Upload size={20} /> إرفاق فاتورة / مستند</span>
+                        <label className="flex min-h-11 w-full cursor-pointer items-center justify-center rounded-md border-2 border-dashed border-brand-teal/40 bg-brand-teal/5 p-4 transition hover:bg-brand-teal/10">
+                            <span className="flex items-center gap-2 text-xs font-black text-brand-teal"><Upload size={20} /> إرفاق فاتورة / مستند</span>
                             <input type="file" className="hidden" accept="image/*,.pdf" onChange={handleFileUpload} />
                         </label>
                         {currentExpense.attachments.length > 0 && (
@@ -525,10 +559,10 @@ export const ExpenseModule: React.FC<{ initialView?: 'list' | 'editor' | 'report
                                 {currentExpense.attachments.map(att => (
                                     <div key={att.id} className="flex items-center justify-between rounded-md border border-slate-200 bg-slate-50 p-2 text-xs font-bold text-slate-800">
                                         <div className="flex min-w-0 flex-1 items-center gap-2">
-                                            {att.type === 'image' ? <ImageIcon size={14} className="shrink-0 text-[#087474]" /> : <FileText size={14} className="shrink-0 text-[#087474]" />}
+                                            {att.type === 'image' ? <ImageIcon size={14} className="shrink-0 text-brand-teal" /> : <FileText size={14} className="shrink-0 text-brand-teal" />}
                                             <span className="truncate">{att.name}</span>
                                         </div>
-                                        <button title="إزالة المرفق" onClick={() => removeAttachment(att.id)} className="min-h-11 min-w-11 p-2 text-[#087474] hover:text-red-700"><X size={14} /></button>
+                                        <button title="إزالة المرفق" onClick={() => removeAttachment(att.id)} className="min-h-11 min-w-11 p-2 text-brand-teal hover:text-red-700"><X size={14} /></button>
                                     </div>
                                 ))}
                             </div>

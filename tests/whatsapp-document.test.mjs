@@ -5,10 +5,21 @@ import { handleDocumentSend, buildDocumentTemplatePayload, normalizeRecipientPho
 
 const env = { SUPABASE_URL: 'https://finance.example', SUPABASE_SERVICE_ROLE_KEY: 'sb_secret_test', WHATSAPP_ACCESS_TOKEN: 'wa-test', WHATSAPP_PHONE_NUMBER_ID: '123456' };
 const res = (status, data) => ({ ok: status < 300, status, text: async () => JSON.stringify(data) });
-const pdfBase64 = Buffer.from('%PDF-1.4 test').toString('base64');
-const input = { phone: '0564359821', customerName: 'شركة الأنظمة', documentLabel: 'عرض السعر', documentNumber: 'QT-2027-001', fileName: 'عرض-سعر.pdf', pdfBase64 };
-const headers = { authorization: 'Bearer user-token' };
+const pdfBase64 = Buffer.from('%PDF-1.4 test\n%%EOF').toString('base64');
+const input = { phone: '0564359821', customerName: 'شركة الأنظمة', documentLabel: 'عرض السعر', documentNumber: 'QT-2027-001', fileName: 'عرض-سعر.pdf', pdfBase64, documentKind: 'saved', idempotencyKey: 'test-key-00000001' };
+const headers = { authorization: 'Bearer user-token', origin: 'https://jeelconew.netlify.app', host: 'jeelconew.netlify.app' };
 const uid = '11111111-1111-4111-8111-111111111111';
+const companyId = '33333333-3333-4333-8333-333333333333';
+// B-07: saved-document verification + atomic reservation mocks.
+const govMocks = (u, role = 'admin') => {
+  if (u.endsWith('/auth/v1/user')) return res(200, { id: uid });
+  if (u.includes('app_users')) return res(200, [{ id: uid, company_id: companyId, role, status: 'active', custom_permissions: null }]);
+  if (u.includes('/invoices?')) return res(200, []);
+  if (u.includes('/quotes?')) return res(200, [{ legacy_id: 'q1' }]);
+  if (u.includes('reserve_whatsapp_document_send')) return res(200, { result_status: 'reserved', send_id: 's1' });
+  if (u.includes('finish_whatsapp_document_send')) return res(200, true);
+  return null;
+};
 
 test('phone normalization Saudi and international', () => {
   assert.equal(normalizeRecipientPhone('0564359821'), '966564359821');
@@ -31,8 +42,7 @@ test('template name overridable via WHATSAPP_DOCUMENT_TEMPLATE env', async () =>
   const calls = [];
   const fetchFn = async (url, opt = {}) => {
     const u = String(url); calls.push([u, opt]);
-    if (u.endsWith('/auth/v1/user')) return res(200, { id: uid });
-    if (u.includes('app_users')) return res(200, [{ id: uid, company_id: 'c', role: 'admin', status: 'active' }]);
+    const gov = govMocks(u); if (gov) return gov;
     if (u.endsWith('/media')) return res(200, { id: 'media42' });
     if (u.endsWith('/messages')) return res(200, { messages: [{ id: 'wamid.10' }] });
     return res(500, {});
@@ -75,8 +85,7 @@ test('active user: uploads media then sends template', async () => {
   const calls = [];
   const fetchFn = async (url, opt = {}) => {
     const u = String(url); calls.push([u, opt]);
-    if (u.endsWith('/auth/v1/user')) return res(200, { id: uid });
-    if (u.includes('app_users')) return res(200, [{ id: uid, company_id: 'c', role: 'manager', status: 'active' }]);
+    const gov = govMocks(u, 'manager'); if (gov) return gov;
     if (u.endsWith('/media')) return res(200, { id: 'media42' });
     if (u.endsWith('/messages')) return res(200, { messages: [{ id: 'wamid.9' }] });
     return res(500, {});
@@ -93,8 +102,7 @@ test('active user: uploads media then sends template', async () => {
 test('Meta template-not-approved failure maps to clear Arabic error', async () => {
   const fetchFn = async url => {
     const u = String(url);
-    if (u.endsWith('/auth/v1/user')) return res(200, { id: uid });
-    if (u.includes('app_users')) return res(200, [{ id: uid, company_id: 'c', role: 'admin', status: 'active' }]);
+    const gov = govMocks(u); if (gov) return gov;
     if (u.endsWith('/media')) return res(200, { id: 'media42' });
     if (u.endsWith('/messages')) return res(400, { error: { code: 132001, message: 'template does not exist' } });
     return res(500, {});

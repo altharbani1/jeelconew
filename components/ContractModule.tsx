@@ -3,7 +3,7 @@ import {
   ArrowRight, CheckCircle2, Download, Eye, FileSignature, Import, Pencil,
   Plus, Printer, Save, Search, Trash2, X,
 } from 'lucide-react';
-import { CompanyConfig, ContractData, ContractStatus, FinancialClaim, SpecsDatabase, TechnicalSpecs } from '../types';
+import { CompanyConfig, ContractAmendment, ContractData, ContractStatus, FinancialClaim, SpecsDatabase, TechnicalSpecs } from '../types';
 import { useData } from '../contexts/DataContext.tsx';
 import { useSales } from '../contexts/SalesContext.tsx';
 import { useProject } from '../contexts/ProjectContext.tsx';
@@ -19,6 +19,7 @@ import {
   nextContractNumber, normalizeContractData, paymentTermAmounts,
   paymentTermsPercentageTotal, validatePaymentTerms,
 } from '../lib/contracts.mjs';
+import { useApprovalGate } from '../lib/useApprovalGate.ts';
 
 const DEFAULT_OPTIONS: SpecsDatabase = {
   elevatorType: ['مصعد ركاب (Passenger)', 'مصعد بضائع (Freight)', 'مصعد طعام (Dumbwaiter)', 'مصعد بانوراما (Panoramic)', 'مصعد منزلي (Home Lift)'],
@@ -149,7 +150,7 @@ const ContractPrintDocument: React.FC<{
     ...(contract.accessControl ? [['نظام التحكم بالوصول', contract.accessControl] as [string, string]] : []),
   ];
   const header = (
-    <div className="flex items-start justify-between gap-4 bg-[#1b2b5b] px-6 py-4 text-white print:py-2.5" style={{ borderBottom: '4px solid #087474' }}>
+    <div className="flex items-start justify-between gap-4 bg-brand-navy px-6 py-4 text-white print:py-2.5" style={{ borderBottom: '4px solid #087474' }}>
       <div>
         <div className="text-xl font-black">{config.headerTitle || 'جيلكو للمصاعد'}</div>
         <div className="mt-0.5 text-xs font-bold opacity-90">{LEGAL_NAME}</div>
@@ -172,24 +173,24 @@ const ContractPrintDocument: React.FC<{
   const signatures = (
     <div className="jf-keep relative mt-6 grid grid-cols-2 gap-16 px-2 text-center print:mt-3">
       <div className="relative">
-        <p className="mb-2 text-sm font-black text-[#1b2b5b]">توقيع الطرف الأول</p>
+        <p className="mb-2 text-sm font-black text-brand-navy">توقيع الطرف الأول</p>
         <div className="flex h-24 items-center justify-center print:h-10">
           {config.stamp && contract.status !== 'draft' && (
             <img src={config.stamp} alt="ختم الشركة" className="max-h-24 w-24 object-contain print:max-h-10 print:w-14 opacity-90 mix-blend-multiply" />
           )}
         </div>
-        <div className="mx-auto w-44 border-b-2 border-[#1b2b5b]" />
+        <div className="mx-auto w-44 border-b-2 border-brand-navy" />
         <p className="mt-2 text-[11px] font-bold text-slate-500">{LEGAL_NAME}</p>
       </div>
       <div>
-        <p className="mb-2 text-sm font-black text-[#1b2b5b]">توقيع الطرف الثاني (العميل)</p>
+        <p className="mb-2 text-sm font-black text-brand-navy">توقيع الطرف الثاني (العميل)</p>
         <div className="h-24 print:h-10" />
         <div className="mx-auto w-44 border-b-2 border-slate-400" />
         <p className="mt-2 text-[11px] font-bold text-slate-500">{contract.secondPartyName || '—'}</p>
       </div>
     </div>
   );
-  const pageClass = 'jf-contract-page relative mx-auto flex w-full max-w-[900px] flex-col overflow-hidden rounded-md border border-slate-300 bg-white text-[#14202e] print:max-w-none print:rounded-none print:border-0';
+  const pageClass = 'jf-contract-page relative mx-auto flex w-full max-w-[900px] flex-col overflow-hidden rounded-md border border-slate-300 bg-white text-brand-ink print:max-w-none print:rounded-none print:border-0';
 
   return (
     <div className="print-document jf-print-doc jf-contract-document flex flex-col items-center gap-8 print:gap-0" style={voucherFontStyle}>
@@ -207,7 +208,7 @@ const ContractPrintDocument: React.FC<{
           </div>
         )}
         <div className="px-6 py-4 text-[13px] leading-6 print:py-2.5">
-          <h2 className="mb-3 text-center text-2xl font-black text-[#1b2b5b]">عقد توريد وتركيب مصعد</h2>
+          <h2 className="mb-3 text-center text-2xl font-black text-brand-navy">عقد توريد وتركيب مصعد</h2>
           <div className="mb-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
             <dl className="overflow-hidden rounded border border-slate-300">
               {[
@@ -246,11 +247,11 @@ const ContractPrintDocument: React.FC<{
             ({specs.elevatorType || 'محدد بالمواصفات المرفقة'}) للطرف الثاني بقيمة قبل ضريبة القيمة المضافة
             قدرها <b>{money(contract.valueBeforeTax || 0)}</b>، تضاف إليها ضريبة قيمة مضافة 15%
             قدرها <b>{money(contract.taxAmount || 0)}</b>، ليصبح الإجمالي شامل الضريبة
-            <b className="text-[#1b2b5b]"> {money(contract.totalValue)}</b>،
+            <b className="text-brand-navy"> {money(contract.totalValue)}</b>،
             وذلك وفق المواصفات الفنية وجدول الدفعات والملحق القانوني المرفقة بهذا العقد.
             {contract.expectedDeliveryDate ? ` التسليم المتوقع بتاريخ ${contract.expectedDeliveryDate}.` : ''}
           </p>
-          <h3 className="mb-2 inline-block border-b-2 border-[#087474] pb-1 text-sm font-black text-[#1b2b5b]">جدول الدفعات</h3>
+          <h3 className="mb-2 inline-block border-b-2 border-brand-teal pb-1 text-sm font-black text-brand-navy">جدول الدفعات</h3>
           <div className="overflow-x-auto">
             <table className="w-full border-collapse text-[13px]">
               <thead><tr>
@@ -278,7 +279,7 @@ const ContractPrintDocument: React.FC<{
       <section className={pageClass}>
         {header}
         <div className="px-6 py-4 text-[13px] leading-6 print:py-2.5">
-          <h2 className="mb-3 text-center text-xl font-black text-[#1b2b5b]">جدول المواصفات الفنية المعتمدة</h2>
+          <h2 className="mb-3 text-center text-xl font-black text-brand-navy">جدول المواصفات الفنية المعتمدة</h2>
           <table className="w-full border-collapse text-[13px]">
             <tbody>
               {specRows.map(([label, value], index) => (
@@ -298,20 +299,20 @@ const ContractPrintDocument: React.FC<{
       <section className={pageClass}>
         {header}
         <div className="px-6 py-4 text-[13px] leading-6 print:py-2.5">
-          <h2 className="mb-3 text-center text-xl font-black text-[#1b2b5b]">الملحق القانوني (الشروط والضمان)</h2>
+          <h2 className="mb-3 text-center text-xl font-black text-brand-navy">الملحق القانوني (الشروط والضمان)</h2>
           {[
             ['التزامات الطرف الأول (المقاول)', contract.firstPartyObligations],
             ['التزامات الطرف الثاني (العميل)', contract.secondPartyObligations],
             ['شروط التسليم والضمان والصيانة', contract.handoverAndWarranty],
           ].map(([title, body]) => (
             <div key={title as string} className="mb-5">
-              <h3 className="mb-2 inline-block border-b-2 border-[#087474] pb-1 text-sm font-black text-[#1b2b5b]">{title}</h3>
+              <h3 className="mb-2 inline-block border-b-2 border-brand-teal pb-1 text-sm font-black text-brand-navy">{title}</h3>
               <div className="whitespace-pre-line">{body || '—'}</div>
             </div>
           ))}
           {approvedAmendments.length > 0 && (
             <div className="mb-5">
-              <h3 className="mb-2 inline-block border-b-2 border-[#087474] pb-1 text-sm font-black text-[#1b2b5b]">ملاحق التعديل المعتمدة</h3>
+              <h3 className="mb-2 inline-block border-b-2 border-brand-teal pb-1 text-sm font-black text-brand-navy">ملاحق التعديل المعتمدة</h3>
               <table className="w-full border-collapse text-[13px]">
                 <thead><tr>
                   <th className={voucherThClass}>رقم الملحق</th><th className={voucherThClass}>التاريخ</th>
@@ -344,6 +345,7 @@ export const ContractModule: React.FC = () => {
   const { config: globalConfig, specsDb: globalSpecsDb } = useData();
   const { contracts, claims, saveProjectRecord, deleteProjectRecord } = useProject();
   const { customers, quotes: savedQuotes } = useSales();
+  const { checkApproval, recordApproval } = useApprovalGate();
 
   const config: CompanyConfig = { ...DEFAULT_CONFIG, ...(globalConfig || {}) };
   if (!config.commercialRegistration) config.commercialRegistration = DEFAULT_CONFIG.commercialRegistration;
@@ -500,9 +502,19 @@ export const ContractModule: React.FC = () => {
   };
 
   const approveContract = async () => {
+    // A-05: same limit/SoD/register as the manager inbox.
+    const gateError = checkApproval(contract.totalValue || 0, (contract as any).createdBy || '');
+    if (gateError) return alert(gateError);
     if (!window.confirm('اعتماد العقد نهائيًا؟ بعد الاعتماد لا يُعدّل إلا بملحق تعديل معتمد.')) return;
     const saved = await save({ status: 'approved', approvedAt: new Date().toISOString() }, 'تم اعتماد العقد.');
-    if (saved) setViewMode('details');
+    if (saved) {
+      await recordApproval({
+        documentType: 'contract', documentId: saved.id || recordId,
+        title: `عقد ${saved.number || ''}`, amount: saved.totalValue || 0, record: saved,
+        requestedById: (saved as any).createdBy || '',
+      });
+      setViewMode('details');
+    }
   };
 
   const transition = async (status: ContractStatus) => {
@@ -521,8 +533,9 @@ export const ContractModule: React.FC = () => {
     const reason = window.prompt('سبب ملحق التعديل (إلزامي):');
     if (!reason?.trim()) return;
     const base = createAmendment(contract, reason, today(), crypto.randomUUID());
-    const amendment = {
+    const amendment: ContractAmendment = {
       ...base,
+      status: 'draft',
       // The shared snapshot omits identity/link fields; carry them here so
       // approving records the change and cancelling restores them.
       snapshot: {
@@ -542,6 +555,8 @@ export const ContractModule: React.FC = () => {
 
   const approveAmendment = async () => {
     if (!openAmendment) return;
+    const gateError = checkApproval(contract.totalValue || 0, (contract as any).createdBy || '');
+    if (gateError) return alert(gateError);
     if (!window.confirm(`اعتماد ${openAmendment.number} نهائيًا؟`)) return;
     const changes = amendmentChangeSummary(openAmendment.snapshot || {}, contract);
     const snapshot: any = openAmendment.snapshot || {};
@@ -689,7 +704,7 @@ export const ContractModule: React.FC = () => {
       const totals = totalsFor(record.data);
       rows.push([record.data.number, record.data.secondPartyName, record.data.location,
         String(record.data.totalValue), String(totals.claimedAmount), String(totals.remainingAmount),
-        record.data.date, record.data.expectedDeliveryDate || '', CONTRACT_STATUS_LABELS[record.data.status || 'approved'] || record.data.status]);
+        record.data.date, record.data.expectedDeliveryDate || '', CONTRACT_STATUS_LABELS[record.data.status || 'approved'] || record.data.status || '']);
     }
     const csv = '﻿' + rows.map(row => row.map(cell => `"${String(cell ?? '').replace(/"/g, '""')}"`).join(',')).join('\n');
     const link = document.createElement('a');
@@ -709,9 +724,9 @@ export const ContractModule: React.FC = () => {
   };
 
   const shell = (children: React.ReactNode) => (
-    <div className="flex-1 overflow-auto bg-[#eef1f4] text-[13px] text-[#14202e]" style={voucherFontStyle}>
+    <div className="flex-1 overflow-auto bg-[#eef1f4] text-[13px] text-brand-ink" style={voucherFontStyle}>
       <header className="no-print sticky top-0 z-20 flex items-center gap-3 border-b border-slate-300 bg-white px-4 py-2.5 sm:px-6">
-        <h1 className="whitespace-nowrap text-lg font-black text-[#1b2b5b]">عقود التوريد والتركيب</h1>
+        <h1 className="whitespace-nowrap text-lg font-black text-brand-navy">عقود التوريد والتركيب</h1>
         <div className="relative ms-auto w-full max-w-md">
           <Search size={15} className="absolute right-2.5 top-2.5 text-slate-400" />
           <input title="بحث العقود" placeholder="بحث برقم العقد أو العميل أو الموقع…"
@@ -720,7 +735,7 @@ export const ContractModule: React.FC = () => {
         </div>
       </header>
       <main className="mx-auto max-w-[1320px] px-3 pb-24 pt-4 sm:px-5">{children}</main>
-      <nav className="no-print fixed inset-x-0 bottom-0 z-20 grid grid-cols-4 bg-[#1b2b5b] text-white sm:hidden">
+      <nav className="no-print fixed inset-x-0 bottom-0 z-20 grid grid-cols-4 bg-brand-navy text-white sm:hidden">
         {[
           ['كل العقود', () => { setStatusTab('all'); setViewMode('list'); }],
           ['سارية', () => { setStatusTab('active'); setViewMode('list'); }],
@@ -750,8 +765,8 @@ export const ContractModule: React.FC = () => {
 
         <div className="mb-3 grid grid-cols-2 gap-3 lg:grid-cols-4">
           {[
-            ['عقود معتمدة وسارية', String(stats.activeCount), 'text-[#1b2b5b]'],
-            ['قيمة العقود النشطة شاملة الضريبة', money(stats.activeValue), 'text-[#087474]'],
+            ['عقود معتمدة وسارية', String(stats.activeCount), 'text-brand-navy'],
+            ['قيمة العقود النشطة شاملة الضريبة', money(stats.activeValue), 'text-brand-teal'],
             ['مطالبات مستحقة على العقود', money(stats.pendingClaims), 'text-red-700'],
             ['المتبقي للمطالبة', money(stats.remaining), 'text-amber-700'],
           ].map(([label, value, color]) => (
@@ -807,7 +822,7 @@ export const ContractModule: React.FC = () => {
                 const totals = totalsFor(record.data);
                 return (
                   <tr key={record.id} className="hover:bg-slate-50">
-                    <td className={voucherTdClass + ' font-black text-[#1b2b5b]'}>{record.data.number}</td>
+                    <td className={voucherTdClass + ' font-black text-brand-navy'}>{record.data.number}</td>
                     <td className={voucherTdClass}>
                       <b>{record.data.secondPartyName}</b>
                       <span className="block text-[11px] font-bold text-slate-500">{record.data.location}</span>
@@ -815,7 +830,7 @@ export const ContractModule: React.FC = () => {
                     <td className={voucherTdClass}>{record.data.elevatorCount || 1} {record.specs.elevatorType?.split('(')[0] || ''}</td>
                     <td className={voucherTdClass + ' font-black'}>{money(record.data.totalValue)}</td>
                     <td className={voucherTdClass}>{money(totals.claimedAmount)}</td>
-                    <td className={voucherTdClass + ' font-black text-[#087474]'}>{money(totals.remainingAmount)}</td>
+                    <td className={voucherTdClass + ' font-black text-brand-teal'}>{money(totals.remainingAmount)}</td>
                     <td className={voucherTdClass}>{record.data.date}</td>
                     <td className={voucherTdClass}>{record.data.expectedDeliveryDate || '—'}</td>
                     <td className={voucherTdClass}><StatusBadge status={record.data.status || 'approved'} /></td>
@@ -849,7 +864,7 @@ export const ContractModule: React.FC = () => {
         <ArrowRight size={14} /> {recordId ? 'تفاصيل العقد' : 'رجوع للعقود'}
       </button>
       <StatusBadge status={contract.status || 'approved'} />
-      <span className="rounded border border-slate-300 bg-slate-50 px-2 py-1 font-black text-[#1b2b5b]">
+      <span className="rounded border border-slate-300 bg-slate-50 px-2 py-1 font-black text-brand-navy">
         {contract.number || 'رقم العقد يُحجز عند الحفظ'}
       </span>
       {openAmendment && <span className="rounded bg-amber-100 px-2 py-1 text-[11px] font-black text-amber-800">ملحق مسودة {openAmendment.number}</span>}
@@ -931,7 +946,7 @@ export const ContractModule: React.FC = () => {
                   <div>
                     <label className={voucherLabelClass}>رقم العقد</label>
                     <input title="رقم العقد" value={contract.number || 'يُحجز عند الحفظ'} readOnly
-                      className={voucherInputClass + ' bg-slate-100 font-black text-[#1b2b5b]'} />
+                      className={voucherInputClass + ' bg-slate-100 font-black text-brand-navy'} />
                   </div>
                   <div>
                     <label className={voucherLabelClass}>مرجع عرض السعر</label>
@@ -959,7 +974,7 @@ export const ContractModule: React.FC = () => {
                     ['الرقم الضريبي', config.taxNumber || '—']].map(([label, value]) => (
                     <div key={label} className="rounded border border-slate-200 bg-slate-50 px-3 py-2">
                       <dt className="text-[11px] font-black text-slate-500">{label}</dt>
-                      <dd className="font-black text-[#1b2b5b]">{value}</dd>
+                      <dd className="font-black text-brand-navy">{value}</dd>
                     </div>
                   ))}
                 </dl>
@@ -1002,7 +1017,7 @@ export const ContractModule: React.FC = () => {
                     <input title="قيمة العقد قبل الضريبة" type="number" min="0" step="0.01"
                       value={contract.valueBeforeTax || ''} placeholder="0.00"
                       onChange={e => updateBeforeTax(Number(e.target.value) || 0)}
-                      className={voucherInputClass + ' font-black text-[#087474]'} />
+                      className={voucherInputClass + ' font-black text-brand-teal'} />
                   </div>
                   <div>
                     <label className={voucherLabelClass}>ضريبة القيمة المضافة 15%</label>
@@ -1012,7 +1027,7 @@ export const ContractModule: React.FC = () => {
                   <div className="col-span-2">
                     <label className={voucherLabelClass}>الإجمالي شامل الضريبة</label>
                     <input title="إجمالي العقد شامل الضريبة" value={money(contract.totalValue)} readOnly
-                      className={voucherInputClass + ' bg-[#1b2b5b] text-base font-black text-white'} />
+                      className={voucherInputClass + ' bg-brand-navy text-base font-black text-white'} />
                   </div>
                   <div>
                     <label className={voucherLabelClass}>عدد المصاعد</label>
@@ -1124,10 +1139,10 @@ export const ContractModule: React.FC = () => {
                   onClick={() => update({ paymentTerms: [...(contract.paymentTerms || []), { name: 'دفعة جديدة', percentage: 0, status: 'upcoming' }] })}>
                   <Plus size={14} /> إضافة دفعة
                 </button>
-                <span className={`font-black ${Math.abs(termsTotal - 100) <= 0.01 ? 'text-[#087474]' : 'text-red-700'}`}>
+                <span className={`font-black ${Math.abs(termsTotal - 100) <= 0.01 ? 'text-brand-teal' : 'text-red-700'}`}>
                   مجموع النسب: {termsTotal}% {Math.abs(termsTotal - 100) <= 0.01 ? '✓' : '— يجب أن يساوي 100% قبل الحفظ'}
                 </span>
-                <span className="font-black text-[#1b2b5b]">إجمالي العقد: {money(contract.totalValue)}</span>
+                <span className="font-black text-brand-navy">إجمالي العقد: {money(contract.totalValue)}</span>
               </div>
             </section>
           )}
@@ -1173,7 +1188,7 @@ export const ContractModule: React.FC = () => {
     <>
       <div className="no-print mb-3 flex flex-wrap items-center gap-2 rounded-md border border-slate-300 bg-white p-3">
         <button onClick={() => setViewMode('list')} className={voucherBtnClass}><ArrowRight size={14} /> رجوع للعقود</button>
-        <b className="text-[#1b2b5b]">تفاصيل العقد {contract.number}</b>
+        <b className="text-brand-navy">تفاصيل العقد {contract.number}</b>
         <StatusBadge status={contract.status || 'approved'} />
         <span className="flex-1" />
         {contract.status === 'approved' && (
@@ -1198,10 +1213,10 @@ export const ContractModule: React.FC = () => {
 
       <div className="no-print mb-3 grid grid-cols-2 gap-3 lg:grid-cols-4">
         {[
-          ['قيمة العقد شاملة الضريبة', money(contract.totalValue), 'text-[#1b2b5b]'],
-          ['المطالب به حتى الآن', money(totals.claimedAmount), 'text-[#087474]'],
+          ['قيمة العقد شاملة الضريبة', money(contract.totalValue), 'text-brand-navy'],
+          ['المطالب به حتى الآن', money(totals.claimedAmount), 'text-brand-teal'],
           ['المتبقي للمطالبة', money(totals.remainingAmount), 'text-red-700'],
-          ['التسليم المتوقع', contract.expectedDeliveryDate || '—', 'text-[#1b2b5b]'],
+          ['التسليم المتوقع', contract.expectedDeliveryDate || '—', 'text-brand-navy'],
         ].map(([label, value, color]) => (
           <div key={label} className="rounded-md border border-slate-300 bg-white p-3.5">
             <small className="mb-1 block text-xs font-extrabold text-slate-500">{label}</small>
@@ -1214,7 +1229,7 @@ export const ContractModule: React.FC = () => {
           <span>نسبة المطالب به من قيمة العقد</span><span>{totals.claimedPercentage.toFixed(1)}%</span>
         </div>
         <div className="h-2.5 overflow-hidden rounded-full bg-slate-200">
-          <div className="h-full bg-[#087474]" style={{ width: `${totals.claimedPercentage}%` }} />
+          <div className="h-full bg-brand-teal" style={{ width: `${totals.claimedPercentage}%` }} />
         </div>
         <p className="mt-2 text-[11px] font-bold text-slate-500">
           قبل الضريبة {money(contract.valueBeforeTax || 0)} + ضريبة 15% {money(contract.taxAmount || 0)}
@@ -1258,7 +1273,7 @@ export const ContractModule: React.FC = () => {
             <tbody>
               {totals.claims.map((claim: any) => (
                 <tr key={claim.id}>
-                  <td className={voucherTdClass + ' font-black text-[#1b2b5b]'}>{claim.number}</td>
+                  <td className={voucherTdClass + ' font-black text-brand-navy'}>{claim.number}</td>
                   <td className={voucherTdClass}>{claim.date}</td>
                   <td className={voucherTdClass + ' whitespace-normal'}>{claim.description}</td>
                   <td className={voucherTdClass + ' font-black'}>{money(claim.claimAmount)}</td>
@@ -1290,7 +1305,7 @@ export const ContractModule: React.FC = () => {
               <tbody>
                 {(contract.amendments || []).map(amendment => (
                   <tr key={amendment.id}>
-                    <td className={voucherTdClass + ' font-black text-[#1b2b5b]'}>{amendment.number}</td>
+                    <td className={voucherTdClass + ' font-black text-brand-navy'}>{amendment.number}</td>
                     <td className={voucherTdClass + ' whitespace-nowrap'}>{amendment.date}</td>
                     <td className={voucherTdClass + ' whitespace-normal'}>{amendment.reason}</td>
                     <td className={voucherTdClass + ' whitespace-normal'}>{(amendment.changes || []).join('، ') || '—'}</td>
