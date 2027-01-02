@@ -12,6 +12,7 @@ import {
     voucherIconBtnClass, voucherThClass, voucherTdClass, VoucherStats, VoucherBadge,
 } from './VoucherPrint.tsx';
 import { ListPager, pageSlice } from './PagedList.tsx';
+import { inventoryUnitCost, validateSerialNumbers } from '../lib/governance.mjs';
 
 // One reorder rule with the manager dashboard: only an explicit
 // reorderLevel alerts (no hidden default), negative stock is separate.
@@ -52,7 +53,7 @@ export const InventoryModule: React.FC = () => {
     const negativeStockItems = supplierProducts.filter(p => inventoryStockState(p) === 'negative');
     const noReorderLimitItems = supplierProducts.filter(p => reorderLevelOf(p) == null);
     const outOfStockItems = supplierProducts.filter(p => qty(p) === 0);
-    const stockValue = supplierProducts.reduce((sum, p) => sum + qty(p) * (p.purchasePrice || 0), 0);
+    const stockValue = supplierProducts.reduce((sum, p) => sum + qty(p) * inventoryUnitCost(p), 0);
     const monthPrefix = riyadhDateString().slice(0, 7);
     const monthMoves = inventoryTransactions.filter(t => (t.date || '').startsWith(monthPrefix)).length;
 
@@ -62,6 +63,7 @@ export const InventoryModule: React.FC = () => {
     const [adjustType, setAdjustType] = useState<'in' | 'out'>('in');
     const [adjustQuantity, setAdjustQuantity] = useState<number>(0);
     const [adjustNotes, setAdjustNotes] = useState('');
+    const [adjustSerials, setAdjustSerials] = useState('');
     const [adjustSaving, setAdjustSaving] = useState(false);
     const [adjustError, setAdjustError] = useState('');
     const [reorderLevel, setReorderLevel] = useState<number>(0);
@@ -79,6 +81,11 @@ export const InventoryModule: React.FC = () => {
     const handleAdjustStock = async () => {
         if (!canAdjustStock || !adjustProduct || adjustSaving) return;
         if (adjustQuantity < 0) return setAdjustError('أدخل كمية صحيحة.');
+        if (adjustQuantity > 0 && !adjustNotes.trim()) return setAdjustError('سبب التسوية مصنّف وإلزامي (جرد/تلف/تصحيح…).');
+        const serialList = adjustSerials.split(/[\n,،]/).map(s => s.trim()).filter(Boolean);
+        const serialError = validateSerialNumbers(serialList,
+            supplierProducts.flatMap((pr: any) => pr.serialNumbers || []));
+        if (serialError) return setAdjustError(serialError);
         if (adjustType === 'out' && adjustQuantity > qty(adjustProduct)) {
             return setAdjustError(`لا يمكن صرف ${adjustQuantity} والرصيد الحالي ${qty(adjustProduct)} فقط.`);
         }
@@ -89,7 +96,11 @@ export const InventoryModule: React.FC = () => {
             date: riyadhDateString(),
             type: adjustType,
             quantity: adjustQuantity,
+            unitCost: inventoryUnitCost(adjustProduct),
             referenceSource: 'manual',
+            adjustmentReason: adjustNotes.trim(),
+            approvedBy: currentUser?.id || '',
+            serialNumbers: serialList,
             notes: adjustNotes || 'تعديل يدوي للمخزون',
         };
         const newQuantity = adjustType === 'in' ? qty(adjustProduct) + adjustQuantity : qty(adjustProduct) - adjustQuantity;
@@ -97,7 +108,10 @@ export const InventoryModule: React.FC = () => {
         setAdjustError('');
         try {
             const savedTrx = adjustQuantity === 0 ? true : await saveInventoryRecord('jilco_inventory_transactions', transaction.id, transaction);
-            const savedProduct = savedTrx && await saveInventoryRecord('jilco_supplier_products', adjustProduct.id, { ...adjustProduct, currentQuantity: newQuantity, reorderLevel: Math.max(0, reorderLevel || 0), reorderQuantity: Math.max(0, reorderQuantity || 0) });
+            const savedProduct = savedTrx && await saveInventoryRecord('jilco_supplier_products', adjustProduct.id, { ...adjustProduct, currentQuantity: newQuantity, reorderLevel: Math.max(0, reorderLevel || 0), reorderQuantity: Math.max(0, reorderQuantity || 0),
+                serialNumbers: adjustType === 'in'
+                    ? [...((adjustProduct as any).serialNumbers || []), ...serialList]
+                    : ((adjustProduct as any).serialNumbers || []).filter((s: string) => !serialList.includes(s)) });
             if (!savedTrx || !savedProduct) {
                 setAdjustError('تعذر حفظ التسوية. تحقق من الاتصال ثم أعد المحاولة.');
                 return;
@@ -125,7 +139,7 @@ export const InventoryModule: React.FC = () => {
                         <th className={voucherThClass}>الصنف</th>
                         <th className={voucherThClass}>رقم القطعة (P/N)</th>
                         <th className={voucherThClass}>الوحدة</th>
-                        <th className={voucherThClass}>سعر الشراء</th>
+                        <th className={voucherThClass}>متوسط التكلفة</th>
                         <th className={voucherThClass}>الرصيد الحالي</th>
                         <th className={voucherThClass}>قيمة الرصيد</th>
                         <th className={voucherThClass}>الحالة</th>
@@ -138,14 +152,14 @@ export const InventoryModule: React.FC = () => {
                             <td className={`${voucherTdClass} whitespace-normal break-words font-black text-slate-900`}>{product.name}</td>
                             <td className={`${voucherTdClass} tabular-nums text-slate-500 print:whitespace-normal print:break-all`} dir="ltr">{product.partNumber || '—'}</td>
                             <td className={`${voucherTdClass} print:whitespace-normal`}>{product.unit || 'حبة'}</td>
-                            <td className={`${voucherTdClass} tabular-nums print:whitespace-normal`} dir="ltr">{money(product.purchasePrice || 0)}</td>
-                            <td className={`${voucherTdClass} font-black tabular-nums ${inventoryStockState(product) !== 'ok' ? 'text-red-700' : 'text-[#065f5b]'}`} dir="ltr">{qty(product)}</td>
-                            <td className={`${voucherTdClass} font-black tabular-nums text-[#1b2b5b] print:whitespace-normal`} dir="ltr">{money(qty(product) * (product.purchasePrice || 0))}</td>
+                            <td className={`${voucherTdClass} tabular-nums print:whitespace-normal`} dir="ltr">{money(inventoryUnitCost(product))}</td>
+                            <td className={`${voucherTdClass} font-black tabular-nums ${inventoryStockState(product) !== 'ok' ? 'text-red-700' : 'text-brand-teal-dark'}`} dir="ltr">{qty(product)}</td>
+                            <td className={`${voucherTdClass} font-black tabular-nums text-brand-navy print:whitespace-normal`} dir="ltr">{money(qty(product) * inventoryUnitCost(product))}</td>
                             <td className={`${voucherTdClass} print:whitespace-normal`}>{stockBadge(product)}</td>
                             {withActions && (
                                 <td className={voucherTdClass}>
                                     <div className="flex gap-1">
-                                        <button title="إضافة رصيد (تسوية)" disabled={!canAdjustStock} onClick={() => openAdjust(product, 'in')} className={`${voucherIconBtnClass} text-[#065f5b] disabled:opacity-40`}><Plus size={15} /></button>
+                                        <button title="إضافة رصيد (تسوية)" disabled={!canAdjustStock} onClick={() => openAdjust(product, 'in')} className={`${voucherIconBtnClass} text-brand-teal-dark disabled:opacity-40`}><Plus size={15} /></button>
                                         <button title="سحب رصيد (تسوية)" onClick={() => openAdjust(product, 'out')} disabled={!canAdjustStock || qty(product) <= 0} className={`${voucherIconBtnClass} text-red-700 disabled:cursor-not-allowed disabled:opacity-45`}><Minus size={15} /></button>
                                     </div>
                                 </td>
@@ -159,8 +173,8 @@ export const InventoryModule: React.FC = () => {
                 {rows.length > 0 && (
                     <tfoot>
                         <tr className="bg-slate-50">
-                            <td colSpan={5} className={`${voucherTdClass} text-left font-black text-[#1b2b5b]`}>إجمالي قيمة الأصناف المعروضة</td>
-                            <td className={`${voucherTdClass} font-black tabular-nums text-[#1b2b5b] print:whitespace-normal`} dir="ltr">{money(rows.reduce((s, p) => s + qty(p) * (p.purchasePrice || 0), 0))}</td>
+                            <td colSpan={5} className={`${voucherTdClass} text-left font-black text-brand-navy`}>إجمالي قيمة الأصناف المعروضة</td>
+                            <td className={`${voucherTdClass} font-black tabular-nums text-brand-navy print:whitespace-normal`} dir="ltr">{money(rows.reduce((s, p) => s + qty(p) * inventoryUnitCost(p), 0))}</td>
                             <td colSpan={withActions ? 2 : 1} className={voucherTdClass} />
                         </tr>
                     </tfoot>
@@ -170,23 +184,23 @@ export const InventoryModule: React.FC = () => {
     );
 
     const shell = (title: string, children: React.ReactNode) => (
-        <div dir="rtl" style={voucherFontStyle} className="flex-1 overflow-auto bg-[#eef1f3] text-[13px] text-[#14202e] print:overflow-visible print:bg-white">
+        <div dir="rtl" style={voucherFontStyle} className="flex-1 overflow-auto bg-brand-surface text-[13px] text-brand-ink print:overflow-visible print:bg-white">
             <header className="no-print sticky top-0 z-20 flex items-center gap-2.5 border-b border-slate-300 bg-white px-3 py-2">
-                <h1 className="m-0 flex items-center gap-2 text-[15px] font-black text-[#1b2b5b]"><Package size={17} className="text-[#087474]" /> {title}</h1>
+                <h1 className="m-0 flex items-center gap-2 text-[15px] font-black text-brand-navy"><Package size={17} className="text-brand-teal" /> {title}</h1>
                 <div className="hidden max-w-[420px] flex-1 sm:block">
                     <input title="بحث المخزون" type="text" placeholder="بحث بالصنف أو رقم القطعة…" value={searchTerm} onChange={e => setSearchTerm(e.target.value)} className={voucherInputClass} />
                 </div>
                 {currentUser?.name && (
                     <div className="ms-auto flex items-center gap-2 font-extrabold text-slate-700">
-                        <span className="grid h-[30px] w-[30px] place-items-center rounded-full bg-[#087474] font-black text-white">{currentUser.name.trim().charAt(0) || 'م'}</span>
+                        <span className="grid h-[30px] w-[30px] place-items-center rounded-full bg-brand-teal font-black text-white">{currentUser.name.trim().charAt(0) || 'م'}</span>
                         <span className="hidden sm:inline">{currentUser.name}</span>
                     </div>
                 )}
             </header>
             <div className="mx-auto grid max-w-[1400px] gap-3 p-3 pb-20 sm:pb-3 print:block print:max-w-none print:p-0">{children}</div>
-            <nav aria-label="تنقل المخزون" className="no-print fixed inset-x-0 bottom-0 z-30 flex bg-[#1b2b5b] sm:hidden">
-                <button onClick={() => { setActiveTab('stock'); setPrintView(false); }} className={`min-h-12 flex-1 px-1 py-3 text-xs font-extrabold ${activeTab === 'stock' && !printView ? 'bg-[#087474]/40 text-white' : 'text-[#d7e0f2]'}`}>المستودع (الأرصدة)</button>
-                <button onClick={() => { setActiveTab('transactions'); setPrintView(false); }} className={`min-h-12 flex-1 px-1 py-3 text-xs font-extrabold ${activeTab === 'transactions' && !printView ? 'bg-[#087474]/40 text-white' : 'text-[#d7e0f2]'}`}>سجل الحركات</button>
+            <nav aria-label="تنقل المخزون" className="no-print fixed inset-x-0 bottom-0 z-30 flex bg-brand-navy sm:hidden">
+                <button onClick={() => { setActiveTab('stock'); setPrintView(false); }} className={`min-h-12 flex-1 px-1 py-3 text-xs font-extrabold ${activeTab === 'stock' && !printView ? 'bg-brand-teal/40 text-white' : 'text-brand-navy-pale'}`}>المستودع (الأرصدة)</button>
+                <button onClick={() => { setActiveTab('transactions'); setPrintView(false); }} className={`min-h-12 flex-1 px-1 py-3 text-xs font-extrabold ${activeTab === 'transactions' && !printView ? 'bg-brand-teal/40 text-white' : 'text-brand-navy-pale'}`}>سجل الحركات</button>
             </nav>
         </div>
     );
@@ -200,15 +214,15 @@ export const InventoryModule: React.FC = () => {
                     <button title="طباعة تقرير المخزون" onClick={() => window.print()} disabled={filteredProducts.length === 0} className={voucherBtnClass}><Printer size={15} /> طباعة</button>
                     <ShareButton disabled={filteredProducts.length === 0} disabledTitle="لا توجد أصناف للطباعة" elementId="printable-area" fileName="تقرير_المخزون" documentTitle="تقرير المخزون" className="[&>button]:min-h-10 sm:[&>button]:min-h-8 [&>button]:justify-center [&>button]:rounded" />
                 </div>
-                <div id="printable-area" lang="ar" dir="rtl" style={voucherFontStyle} className="jf-print-doc relative mx-auto w-full max-w-[980px] rounded-md border border-slate-400 bg-white p-3.5 text-[#14202e] print:max-w-none print:border-0 print:p-0">
-                    <header className="flex items-center justify-between gap-4 rounded border-b-[3px] border-[#087474] bg-[#1b2b5b] px-3.5 py-2.5 text-white">
+                <div id="printable-area" lang="ar" dir="rtl" style={voucherFontStyle} className="jf-print-doc relative mx-auto w-full max-w-[980px] rounded-md border border-slate-400 bg-white p-3.5 text-brand-ink print:max-w-none print:border-0 print:p-0">
+                    <header className="flex items-center justify-between gap-4 rounded border-b-[3px] border-brand-teal bg-brand-navy px-3.5 py-2.5 text-white">
                         <div>
                             <b className="text-[17px] font-black">جيلكو للمصاعد</b>
-                            <div className="text-[11px] font-bold text-[#b9c6e4]">JEELCO Elevators — جيلكو المالية | JEELCO Finance</div>
+                            <div className="text-[11px] font-bold text-brand-navy-soft">JEELCO Elevators — جيلكو المالية | JEELCO Finance</div>
                         </div>
-                        <div className="text-left text-[11px] font-bold text-[#b9c6e4]">التاريخ<br /><b dir="ltr" className="text-[13px] text-white">{riyadhDateString()}</b></div>
+                        <div className="text-left text-[11px] font-bold text-brand-navy-soft">التاريخ<br /><b dir="ltr" className="text-[13px] text-white">{riyadhDateString()}</b></div>
                     </header>
-                    <div className="mt-4 text-center"><h2 className="m-0 text-[22px] font-black text-[#1b2b5b]">تقرير المخزون</h2></div>
+                    <div className="mt-4 text-center"><h2 className="m-0 text-[22px] font-black text-brand-navy">تقرير المخزون</h2></div>
                     <p className="mb-3 text-center font-extrabold text-slate-600">
                         الأصناف المعروضة: {filteredProducts.length} · تحت حد الطلب المضبوط: {lowStockItems.length} · نافدة: {outOfStockItems.length} · سالبة: {negativeStockItems.length} · بلا حد طلب: {noReorderLimitItems.length}
                     </p>
@@ -223,7 +237,7 @@ export const InventoryModule: React.FC = () => {
 
     const tabBtn = (tab: 'stock' | 'transactions', label: string, icon: React.ReactNode) => (
         <button aria-pressed={activeTab === tab} onClick={() => setActiveTab(tab)}
-            className={`inline-flex min-h-10 items-center gap-1.5 rounded border px-3.5 py-1.5 font-extrabold transition sm:min-h-8 ${activeTab === tab ? 'border-[#1b2b5b] bg-[#1b2b5b] text-white' : 'border-slate-300 bg-white text-slate-600 hover:bg-slate-50'}`}>
+            className={`inline-flex min-h-10 items-center gap-1.5 rounded border px-3.5 py-1.5 font-extrabold transition sm:min-h-8 ${activeTab === tab ? 'border-brand-navy bg-brand-navy text-white' : 'border-slate-300 bg-white text-slate-600 hover:bg-slate-50'}`}>
             {icon} {label}
         </button>
     );
@@ -321,7 +335,7 @@ export const InventoryModule: React.FC = () => {
                                         <td className={voucherTdClass}>
                                             {trx.type === 'in' ? <VoucherBadge tone="in">إدخال</VoucherBadge> : <VoucherBadge tone="out">صرف</VoucherBadge>}
                                         </td>
-                                        <td className={`${voucherTdClass} font-black tabular-nums ${trx.type === 'in' ? 'text-[#065f5b]' : 'text-red-700'}`} dir="ltr">{trx.type === 'in' ? '+' : '-'}{trx.quantity}</td>
+                                        <td className={`${voucherTdClass} font-black tabular-nums ${trx.type === 'in' ? 'text-brand-teal-dark' : 'text-red-700'}`} dir="ltr">{trx.type === 'in' ? '+' : '-'}{trx.quantity}</td>
                                         <td className={voucherTdClass}>{sourceLabel(trx.referenceSource)}</td>
                                         <td className={`${voucherTdClass} whitespace-normal break-words font-bold text-slate-600`}>{trx.referenceName || trx.referenceId || trx.notes || '—'}</td>
                                     </tr>
@@ -340,8 +354,8 @@ export const InventoryModule: React.FC = () => {
                 <div className="fixed inset-0 z-[100] flex items-end justify-center bg-black/50 p-0 sm:items-center sm:p-4" role="dialog" aria-modal="true" aria-labelledby="inventory-adjust-title">
                     <div style={voucherFontStyle} className="flex max-h-[95dvh] w-full max-w-md flex-col overflow-hidden rounded-t-md border border-slate-300 bg-white text-[13px] sm:rounded-md">
                         <div className="flex flex-wrap items-center gap-2 border-b border-slate-300 bg-white px-3 py-2">
-                            <h2 id="inventory-adjust-title" className="m-0 flex items-center gap-1.5 text-[15px] font-black text-[#1b2b5b]">
-                                {adjustType === 'in' ? <Plus size={16} className="text-[#087474]" /> : <Minus size={16} className="text-red-700" />}
+                            <h2 id="inventory-adjust-title" className="m-0 flex items-center gap-1.5 text-[15px] font-black text-brand-navy">
+                                {adjustType === 'in' ? <Plus size={16} className="text-brand-teal" /> : <Minus size={16} className="text-red-700" />}
                                 {adjustType === 'in' ? 'إضافة رصيد (إدخال تسوية)' : 'سحب رصيد (صرف تسوية)'}
                             </h2>
                             <span className="flex-1" />
@@ -354,7 +368,7 @@ export const InventoryModule: React.FC = () => {
                             <p className="m-0 font-bold text-slate-600">الصنف: <b className="text-slate-900">{adjustProduct.name}</b></p>
                             <div className="flex items-center justify-between rounded border border-slate-300 bg-slate-50 px-3 py-2">
                                 <span className="font-extrabold text-slate-600">الرصيد الحالي</span>
-                                <b className="text-xl font-black tabular-nums text-[#1b2b5b]" dir="ltr">{qty(adjustProduct)}</b>
+                                <b className="text-xl font-black tabular-nums text-brand-navy" dir="ltr">{qty(adjustProduct)}</b>
                             </div>
                             {adjustError && <p role="alert" className="m-0 rounded border border-red-200 bg-red-50 px-2.5 py-1.5 font-bold text-red-800">{adjustError}</p>}
                             <div>
@@ -382,13 +396,17 @@ export const InventoryModule: React.FC = () => {
                                 </div>
                             </div>
                             <div>
-                                <label className={voucherLabelClass} htmlFor="inventory-adjust-notes">السبب / الملاحظات (اختياري)</label>
+                                <label className={voucherLabelClass} htmlFor="inventory-adjust-notes">السبب المصنّف (إلزامي)</label>
                                 <input id="inventory-adjust-notes" title="سبب التسوية" type="text" placeholder="مثال: تلف، جرد، تسوية…" value={adjustNotes} onChange={e => setAdjustNotes(e.target.value)} className={voucherInputClass} />
+                            </div>
+                            <div>
+                                <label className={voucherLabelClass} htmlFor="inventory-adjust-serials">أرقام تسلسلية (اختياري، سطر لكل رقم)</label>
+                                <textarea id="inventory-adjust-serials" title="الأرقام التسلسلية" placeholder="SN-001" value={adjustSerials} onChange={e => setAdjustSerials(e.target.value)} className={voucherInputClass} dir="ltr" />
                             </div>
                             {adjustQuantity > 0 && !adjustInvalid && (
                                 <p className="m-0 text-center font-bold text-slate-600">
                                     الرصيد بعد العملية:{' '}
-                                    <b className={`text-xl font-black tabular-nums ${adjustType === 'in' ? 'text-[#065f5b]' : 'text-red-700'}`} dir="ltr">
+                                    <b className={`text-xl font-black tabular-nums ${adjustType === 'in' ? 'text-brand-teal-dark' : 'text-red-700'}`} dir="ltr">
                                         {adjustType === 'in' ? qty(adjustProduct) + adjustQuantity : qty(adjustProduct) - adjustQuantity}
                                     </b>
                                 </p>

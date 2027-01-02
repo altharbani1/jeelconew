@@ -8,6 +8,8 @@ import { useHR } from '../contexts/HRContext';
 import { useProject } from '../contexts/ProjectContext';
 import { usePurchase } from '../contexts/PurchaseContext';
 import { useSales } from '../contexts/SalesContext';
+import { useSubcontract } from '../contexts/SubcontractContext';
+import { computeOperatingResult, vatPeriodReport } from '../lib/governance.mjs';
 import { getPaidPayrollAmount, getPaidPayrollsInRange, sumPaidPayroll } from '../lib/hrIntegration';
 import { getSalesInvoiceTotal } from '../lib/financialCalculations';
 import { formatInvoiceMoney } from '../lib/invoiceCalculations.mjs';
@@ -38,6 +40,7 @@ export const FinancialReportModule: React.FC = () => {
   const { purchaseInvoices, suppliers } = usePurchase();
   const { expenses } = useProject();
   const { hrPayrolls: payrolls } = useHR();
+  const { subcontracts } = useSubcontract();
 
   const [period, setPeriod] = useState<Period>('this_month');
   const [customStart, setCustomStart] = useState('');
@@ -115,11 +118,46 @@ export const FinancialReportModule: React.FC = () => {
   const paidPayrolls = getPaidPayrollsInRange(payrolls, startDate, endDate);
   const paidSalaries = sumPaidPayroll(paidPayrolls);
 
+  // Legacy cash view, renamed honestly (A-04): VAT-inclusive, paid
+  // salaries only, no subcontract cost. It is NOT net profit.
   const totalCosts = totalPurchases + totalExpenses + paidSalaries;
   const grossProfit = totalRevenue - totalPurchases;
   const operatingProfit = grossProfit - totalExpenses;
-  const netProfit = operatingProfit - paidSalaries;
+  const cashSurplus = operatingProfit - paidSalaries;
+  const netProfit = cashSurplus;
   const profitMargin = totalRevenue > 0 ? (netProfit / totalRevenue) * 100 : 0;
+
+  // Corrected operating result (A-04): before VAT, accrual salaries,
+  // certified subcontract work included.
+  const subcontractCertificates = (subcontracts || []).flatMap((sc: any) =>
+    (Array.isArray(sc.payments) ? sc.payments : [])
+      .filter((pay: any) => pay && ['approved', 'paid'].includes(pay.status) && !pay.archived
+        && inRange(pay.dueDate || pay.date || sc.date))
+      .map((pay: any) => ({ ...pay, subcontractorName: sc.subcontractorName })));
+  const accruedPayrolls = (payrolls || []).filter((payroll: any) =>
+    payroll.month && inRange(`${payroll.month}-01`)
+    && ['pending', 'approved', 'partial', 'paid'].includes(payroll.status));
+  const operating = computeOperatingResult({
+    revenueBeforeVat: totalRevenue - outputVat,
+    purchasesBeforeVat: purchasesInPeriod.reduce((sum: number, inv: any) =>
+      sum + (Number(inv.grandTotal) || 0) - (Number(inv.recoverableTaxAmount ?? inv.taxAmount) || 0), 0),
+    subcontractCertified: subcontractCertificates.reduce((sum: number, pay: any) =>
+      sum + (Number(pay.grossWorkValue || pay.amount) || 0), 0),
+    expensesBeforeVat: expensesInPeriod.reduce((sum: number, e: any) =>
+      sum + (Number(e.amount) || 0) - (Number(e.recoverableTaxAmount ?? e.taxAmount) || 0), 0),
+    accruedSalaries: accruedPayrolls.reduce((sum: number, payroll: any) =>
+      sum + (Number(payroll.netSalary) || 0), 0),
+    employerGosi: accruedPayrolls.reduce((sum: number, payroll: any) =>
+      sum + (Number(payroll.employerGosiAmount) || 0), 0),
+  });
+  // One VAT period report (A-07): output - input = net payable.
+  const vatReport = vatPeriodReport({
+    outputVat: outputVat - taxNoteEffect.taxAmount,
+    taxNoteVat: taxNoteEffect.taxAmount,
+    purchases: purchasesInPeriod,
+    subcontractCertificates,
+    expenses: expensesInPeriod,
+  });
 
   const periodLabels: Record<Period, string> = {
     this_month: 'هذا الشهر', last_month: 'الشهر الماضي', this_quarter: 'هذا الربع',
@@ -168,7 +206,7 @@ export const FinancialReportModule: React.FC = () => {
           type="button"
           aria-pressed={reportSection === tab.id}
           onClick={() => setReportSection(tab.id)}
-          className={`inline-flex min-h-10 items-center gap-1.5 rounded border px-3 py-1.5 text-[13px] font-extrabold transition sm:min-h-8 ${reportSection === tab.id ? 'border-[#1b2b5b] bg-[#1b2b5b] text-white' : 'border-slate-300 bg-white text-slate-600 hover:bg-slate-50'}`}
+          className={`inline-flex min-h-10 items-center gap-1.5 rounded border px-3 py-1.5 text-[13px] font-extrabold transition sm:min-h-8 ${reportSection === tab.id ? 'border-brand-navy bg-brand-navy text-white' : 'border-slate-300 bg-white text-slate-600 hover:bg-slate-50'}`}
         >
           {tab.icon}{tab.label}
         </button>
@@ -176,11 +214,11 @@ export const FinancialReportModule: React.FC = () => {
     </nav>
   );
   const shell = (children: React.ReactNode) => (
-    <div dir="rtl" style={voucherFontStyle} className="min-h-0 flex-1 overflow-auto bg-[#eef1f3] text-[13px] text-[#14202e] print:overflow-visible print:bg-white">
+    <div dir="rtl" style={voucherFontStyle} className="min-h-0 flex-1 overflow-auto bg-brand-surface text-[13px] text-brand-ink print:overflow-visible print:bg-white">
       <header className="no-print sticky top-0 z-20 flex flex-wrap items-center gap-2 border-b border-slate-300 bg-white px-3 py-2">
         <div className="min-w-0">
-          <h1 className="m-0 flex items-center gap-1.5 text-[15px] font-black text-[#1b2b5b]">
-            <BarChart3 size={17} className="text-[#087474]" />مركز التقارير المالية
+          <h1 className="m-0 flex items-center gap-1.5 text-[15px] font-black text-brand-navy">
+            <BarChart3 size={17} className="text-brand-teal" />مركز التقارير المالية
           </h1>
           <p className="m-0 text-xs font-bold text-slate-500">الأرباح والخسائر والمشتريات وكشوف العملاء والموردين والسندات</p>
         </div>
@@ -218,7 +256,7 @@ export const FinancialReportModule: React.FC = () => {
           type="button"
           aria-expanded={expanded[section]}
           onClick={() => setExpanded(prev => ({ ...prev, [section]: !prev[section] }))}
-          className="no-print-button flex w-full items-center gap-1.5 text-right font-black text-[#1b2b5b]"
+          className="no-print-button flex w-full items-center gap-1.5 text-right font-black text-brand-navy"
         >
           <span className="no-print">{expanded[section] ? <ChevronUp size={15} /> : <ChevronDown size={15} />}</span>
           {label}
@@ -289,7 +327,7 @@ export const FinancialReportModule: React.FC = () => {
     { label: 'مشتريات', value: totalPurchases, className: 'bg-orange-400' },
     { label: 'مصروفات', value: totalExpenses, className: 'bg-red-400' },
     { label: 'رواتب', value: paidSalaries, className: 'bg-purple-400' },
-    { label: 'صافي ربح', value: Math.max(0, netProfit), className: 'bg-[#087474]' },
+    { label: 'فائض نقدي', value: Math.max(0, netProfit), className: 'bg-brand-teal' },
   ].filter(segment => segment.value > 0);
 
   return shell(
@@ -305,7 +343,7 @@ export const FinancialReportModule: React.FC = () => {
                   type="button"
                   aria-pressed={period === key}
                   onClick={() => setPeriod(key)}
-                  className={`min-h-10 rounded border px-3 py-1.5 font-extrabold transition sm:min-h-8 ${period === key ? 'border-[#1b2b5b] bg-[#1b2b5b] text-white' : 'border-slate-300 bg-white text-slate-600 hover:bg-slate-50'}`}
+                  className={`min-h-10 rounded border px-3 py-1.5 font-extrabold transition sm:min-h-8 ${period === key ? 'border-brand-navy bg-brand-navy text-white' : 'border-slate-300 bg-white text-slate-600 hover:bg-slate-50'}`}
                 >
                   {periodLabels[key]}
                 </button>
@@ -345,16 +383,16 @@ export const FinancialReportModule: React.FC = () => {
         )}
       </section>
 
-      <div id="printable-area" lang="ar" dir="rtl" style={voucherFontStyle} className="jf-print-doc space-y-3 [&>*]:min-w-0 rounded-md border border-slate-300 bg-white p-3 text-[#14202e] print:border-0 print:p-0 print:[&_td]:py-1 print:[&_th]:py-1">
-        <header className="flex flex-wrap items-center justify-between gap-3 rounded border-b-[3px] border-[#087474] bg-[#1b2b5b] px-3.5 py-2.5 text-white print:py-1.5">
+      <div id="printable-area" lang="ar" dir="rtl" style={voucherFontStyle} className="jf-print-doc space-y-3 [&>*]:min-w-0 rounded-md border border-slate-300 bg-white p-3 text-brand-ink print:border-0 print:p-0 print:[&_td]:py-1 print:[&_th]:py-1">
+        <header className="flex flex-wrap items-center justify-between gap-3 rounded border-b-[3px] border-brand-teal bg-brand-navy px-3.5 py-2.5 text-white print:py-1.5">
           <div className="flex min-w-0 items-center gap-3">
             {config?.logo && <img src={config.logo} alt="جيلكو للمصاعد" className="h-11 max-w-[40mm] rounded bg-white object-contain p-1 print:h-8" />}
             <div className="min-w-0">
               <b className="block break-words text-[17px] font-black">{config?.headerTitle || 'جيلكو للمصاعد'}</b>
-              <div className="text-[11px] font-bold text-[#b9c6e4]">جيلكو المالية | JEELCO Finance — تقرير الأرباح والخسائر</div>
+              <div className="text-[11px] font-bold text-brand-navy-soft">جيلكو المالية | JEELCO Finance — تقرير الأرباح والخسائر</div>
             </div>
           </div>
-          <div className="text-left text-[11px] font-bold text-[#b9c6e4]">
+          <div className="text-left text-[11px] font-bold text-brand-navy-soft">
             <div>{periodLabels[period]}</div>
             <b dir="ltr" className="text-[12px] tabular-nums text-white">{rangeLabel}</b>
             <div>طُبع: <span dir="ltr">{new Date().toLocaleDateString('en-GB')}</span></div>
@@ -364,14 +402,14 @@ export const FinancialReportModule: React.FC = () => {
         <div className="[&>div]:print:grid-cols-4"><VoucherStats items={[
           { label: `إجمالي الإيرادات (${revenueInvoices.length} فاتورة)`, value: `${fmt(totalRevenue)} ر.س`, tone: 'teal' },
           { label: 'إجمالي التكاليف', value: `${fmt(totalCosts)} ر.س`, tone: 'red' },
-          { label: netProfit >= 0 ? 'صافي الربح' : 'صافي الخسارة', value: `${signed(netProfit)} ر.س`, tone: netProfit >= 0 ? 'teal' : 'red' },
-          { label: 'هامش صافي الربح', value: totalRevenue > 0 ? `${profitMargin.toFixed(1)}%` : '—', tone: 'navy' },
+          { label: operating.netProfit >= 0 ? 'صافي الربح التشغيلي (قبل الضريبة)' : 'صافي الخسارة التشغيلية (قبل الضريبة)', value: `${signed(operating.netProfit)} ر.س`, tone: operating.netProfit >= 0 ? 'teal' : 'red' },
+          { label: 'هامش الربح التشغيلي', value: operating.marginPercent != null ? `${operating.marginPercent}%` : '—', tone: 'navy' },
         ]} />
         <VoucherStats items={[
           { label: `المحصل فعليًا (${receiptsInPeriod.length} سند قبض)`, value: `${fmt(collectedRevenue)} ر.س`, tone: 'teal' },
           { label: 'المستحق من فواتير الفترة', value: `${fmt(outstandingRevenue)} ر.س`, tone: 'red' },
           { label: `ضريبة المخرجات بعد الإشعارات (${taxNoteEffect.notes.length} إشعار)`, value: `${fmt(outputVat)} ر.س`, tone: 'navy' },
-          { label: 'مجمل الربح', value: `${signed(grossProfit)} ر.س`, tone: grossProfit >= 0 ? 'teal' : 'red' },
+          { label: 'فائض نقدي تشغيلي تقريبي شامل الضريبة', value: `${signed(cashSurplus)} ر.س`, tone: cashSurplus >= 0 ? 'teal' : 'red' },
         ]} /></div>
 
         <section>
@@ -386,7 +424,7 @@ export const FinancialReportModule: React.FC = () => {
               </tr></thead>
               <tbody>
                 {sectionRow('revenue', 'الإيرادات', signed(totalRevenue),
-                  `${revenueInvoices.length} فاتورة · ${taxNoteEffect.notes.length} إشعار دائن/مدين`, 'bg-[#eef6f6]')}
+                  `${revenueInvoices.length} فاتورة · ${taxNoteEffect.notes.length} إشعار دائن/مدين`, 'bg-brand-teal-soft')}
                 {expanded.revenue && (revenueRows.length
                   ? visible(revenueRows).map(row => detailRow(row.key, row.label, row.amount, row.note))
                   : emptyDetail(query ? 'لا إيرادات مطابقة للبحث في الفترة.' : 'لا إيرادات مفوترة في الفترة.'))}
@@ -399,8 +437,8 @@ export const FinancialReportModule: React.FC = () => {
                   : emptyDetail(query ? 'لا مشتريات مطابقة للبحث في الفترة.' : 'لا فواتير شراء معتمدة في الفترة.'))}
                 {expanded.purchases && moreRow(hiddenCount(purchaseRows.length, visible(purchaseRows).length), 'فاتورة شراء')}
 
-                <tr className="bg-emerald-50 font-black text-[#065f5b]">
-                  <td className="border-b border-slate-200 px-2 py-2 ps-7">مجمل الربح (الإيرادات − المشتريات)</td>
+                <tr className="bg-emerald-50 font-black text-brand-teal-dark">
+                  <td className="border-b border-slate-200 px-2 py-2 ps-7">مجمل نقدي شامل الضريبة (الإيرادات − المشتريات)</td>
                   <td dir="ltr" className="border-b border-slate-200 px-2 py-2 text-right tabular-nums">{signed(grossProfit)}</td>
                   <td className="border-b border-slate-200 px-2 py-2 text-xs">{percent(grossProfit, totalRevenue)} من الإيرادات</td>
                 </tr>
@@ -412,8 +450,8 @@ export const FinancialReportModule: React.FC = () => {
                   : emptyDetail(query ? 'لا مصروفات مطابقة للبحث في الفترة.' : 'لا سندات صرف تشغيلية في الفترة.'))}
                 {expanded.expenses && moreRow(hiddenCount(expenseRows.length, visible(expenseRows).length), 'مصروف')}
 
-                <tr className="bg-slate-100 font-black text-[#1b2b5b]">
-                  <td className="border-b border-slate-200 px-2 py-2 ps-7">ربح التشغيل قبل الرواتب</td>
+                <tr className="bg-slate-100 font-black text-brand-navy">
+                  <td className="border-b border-slate-200 px-2 py-2 ps-7">فائض قبل الرواتب المصروفة (شامل الضريبة)</td>
                   <td dir="ltr" className="border-b border-slate-200 px-2 py-2 text-right tabular-nums">{signed(operatingProfit)}</td>
                   <td className="border-b border-slate-200 px-2 py-2 text-xs">{percent(operatingProfit, totalRevenue)} من الإيرادات</td>
                 </tr>
@@ -424,8 +462,8 @@ export const FinancialReportModule: React.FC = () => {
                   ? visible(salaryRows).map(row => detailRow(row.key, row.label, row.amount, row.note))
                   : emptyDetail(query ? 'لا رواتب مطابقة للبحث في الفترة.' : 'لا رواتب مصروفة في الفترة.'))}
                 {expanded.salaries && moreRow(hiddenCount(salaryRows.length, visible(salaryRows).length), 'مسير')}
-                <tr className={`font-black text-white ${netProfit >= 0 ? 'bg-[#087474]' : 'bg-red-700'}`}>
-                  <td className="px-2 py-2.5">صافي الربح / الخسارة</td>
+                <tr className={`font-black text-white ${netProfit >= 0 ? 'bg-brand-teal' : 'bg-red-700'}`}>
+                  <td className="px-2 py-2.5">فائض نقدي تشغيلي تقريبي شامل الضريبة (ليس صافي ربح)</td>
                   <td dir="ltr" className="px-2 py-2.5 text-right text-base tabular-nums">{signed(netProfit)}</td>
                   <td className="px-2 py-2.5 text-xs">هامش {totalRevenue > 0 ? `${profitMargin.toFixed(1)}%` : '—'}</td>
                 </tr>
@@ -433,9 +471,22 @@ export const FinancialReportModule: React.FC = () => {
             </table>
           </div>
           <p className="mb-0 mt-2 text-xs font-bold leading-5 text-slate-500">
-            منهجية الحساب: الإيرادات من فواتير العملاء غير الملغاة وإشعارات الفترة، والمحصل من سندات القبض منفصل عن المفوتر.
-            المصروفات التشغيلية من سندات الصرف فقط، والمشتريات والرواتب المصروفة بندا تكلفة منفصلان حتى لا تُحسب التكلفة مرتين.
+            منهجية الحساب: الجدول أعلاه عرض نقدي شامل الضريبة برواتب مصروفة فقط. صافي الربح التشغيلي المصحح قبل الضريبة
+            ({signed(operating.netProfit)} ر.س) = إيراد قبل الضريبة {fmt(operating.revenueBeforeVat)} − مشتريات قبل الضريبة {fmt(operating.costs.purchases)}
+            − باطن مستخلص {fmt(operating.costs.subcontracts)} − مصروفات قبل الضريبة {fmt(operating.costs.expenses)}
+            − رواتب مستحقة {fmt(operating.costs.salaries)} − تأمينات صاحب عمل {fmt(operating.costs.employerGosi)}.
+            لا يشمل إهلاكًا أو استحقاق نهاية خدمة حتى تتوفر بياناتهما.
           </p>
+        </section>
+
+        <section>
+          <h2 className={voucherSectionTitleClass}>تقرير ضريبة القيمة المضافة للفترة</h2>
+          <VoucherStats items={[
+            { label: 'ضريبة المخرجات (بعد الإشعارات)', value: `${fmt(vatReport.outputVat)} ر.س`, tone: 'navy' },
+            { label: 'مدخلات مشتريات قابلة للخصم', value: `${fmt(vatReport.purchaseInputVat)} ر.س`, tone: 'teal' },
+            { label: 'مدخلات باطن + مصروفات', value: `${fmt(vatReport.subcontractInputVat + vatReport.expenseInputVat)} ر.س`, tone: 'teal' },
+            { label: vatReport.netVatPayable >= 0 ? 'صافي ضريبة مستحقة' : 'صافي ضريبة قابلة للاسترداد/الترحيل', value: `${signed(vatReport.netVatPayable)} ر.س`, tone: vatReport.netVatPayable >= 0 ? 'red' : 'teal' },
+          ]} />
         </section>
 
         {(totalRevenue > 0 || totalCosts > 0) && (
