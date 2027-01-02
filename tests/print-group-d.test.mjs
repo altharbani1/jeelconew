@@ -17,7 +17,7 @@ test('warranty uses central page border, no internal frame', () => {
   assert.match(warranty, /warranty-certificate-page jf-print-doc/);
   assert.doesNotMatch(warranty, /warranty-decoration/);
   assert.match(warranty, /body:has\(\.warranty-certificate-page\)/);
-  assert.match(warranty, /min-height: 254mm/);
+  assert.match(warranty, /min-height: 244mm/);
 });
 
 test('subcontract documents panel prints without blank sheets', () => {

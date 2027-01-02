@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { printDocument } from '../lib/pdfShareService';
 import { ChevronDown, FileText, FolderOpen, Printer, X } from 'lucide-react';
 import { Subcontract } from '../types';
 import { ListPager, pageSlice, useListPage } from './PagedList.tsx';
@@ -68,7 +69,7 @@ export function SubcontractRegister({ contracts, selectedId, onSelect, onRemove,
       <div className="no-print mx-auto mb-3 flex max-w-[297mm] flex-wrap items-center justify-between gap-2">
         <h3 className="text-[15px] font-black text-brand-navy">سجل عقود مقاولي الباطن — {contracts.length} عقد</h3>
         <div className="flex gap-1.5">
-          <button type="button" onClick={() => window.print()} className={voucherBtnNavyClass}><Printer size={15} /> طباعة A4 أفقي</button>
+          <button type="button" onClick={() => { void printDocument(); }} className={voucherBtnNavyClass}><Printer size={15} /> طباعة A4 أفقي</button>
           <button type="button" title="إغلاق" aria-label="إغلاق المعاينة" onClick={() => setPrinting(false)} className={voucherBtnClass}><X size={16} /></button>
         </div>
       </div>

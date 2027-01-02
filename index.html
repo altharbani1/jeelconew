@@ -33,14 +33,62 @@
     .quote-print-document { counter-reset: quotePage; }
     .quote-print-document .a4-page { counter-increment: quotePage; }
     .quote-print-document .a4-page::after { content: "صفحة " counter(quotePage); position: absolute; bottom: 8px; left: 14px; font-family: 'Cairo Variable', 'Segoe UI', sans-serif; font-size: 10px; font-weight: 700; color: #64748b; z-index: 30; }
+    /* Preview = print geometry: content laid out at the exact print
+       content width (quote 703px, finance 692px, landscape 1020px)
+       inside a paper frame that mimics the @page border/outline and
+       frame padding, so wrapping on screen matches print/PDF. */
+    @media screen {
+      body #root .jf-print-doc:not(.jf-preview-natural) {
+        width: 718px;
+        max-width: 100%;
+        margin-inline: auto;
+        padding: 13px !important;
+        border: 1px solid #087474 !important;
+        outline: 1px solid #1b2b5b;
+        outline-offset: 6px;
+        box-sizing: border-box;
+      }
+      body #root .jf-print-doc-landscape {
+        width: 1046px;
+        max-width: 100%;
+        margin-inline: auto;
+        padding: 13px !important;
+        border: 1px solid #087474 !important;
+        outline: 1px solid #1b2b5b;
+        outline-offset: 6px;
+        box-sizing: border-box;
+      }
+      /* Contract root is a stack of sheets; the sheets carry the frame. */
+      body #root .jf-contract-document {
+        width: auto;
+        padding: 0 !important;
+        border: 0 !important;
+        outline: none;
+      }
+      body #root .jf-contract-page {
+        width: 718px;
+        max-width: 100%;
+        margin-inline: auto;
+        padding: 13px;
+        border: 1px solid #087474 !important;
+        outline: 1px solid #1b2b5b;
+        outline-offset: 6px;
+        box-sizing: border-box;
+      }
+    }
     .quote-print-document {
-      width: 210mm;
-      max-width: none;
+      width: 725px;
+      max-width: 100%;
     }
 
     .quote-print-document .a4-page {
-      width: 210mm;
-      min-height: 297mm;
+      width: 725px;
+      max-width: 100%;
+      min-height: 1024px;
+      padding: 11px;
+      border: 1px solid #087474;
+      outline: 1px solid #1b2b5b;
+      outline-offset: 6px;
       box-sizing: border-box;
     }
 
@@ -227,28 +275,6 @@
         display: table-header-group;
       }
 
-      /* 3. MAINTENANCE CONTRACT: Show only .contract-print-page */
-      .contract-print-page {
-        visibility: visible !important;
-        position: fixed !important;
-        top: 0 !important;
-        left: 0 !important;
-        width: 210mm !important;
-        height: 297mm !important;
-        overflow: hidden !important;
-        margin: 0 !important;
-        padding: 0 !important;
-        box-sizing: border-box !important;
-        -webkit-print-color-adjust: exact !important;
-        print-color-adjust: exact !important;
-      }
-
-      .contract-print-page * {
-        visibility: visible !important;
-        -webkit-print-color-adjust: exact !important;
-        print-color-adjust: exact !important;
-      }
-
       /* 4. General a4-page support for other modules - MULTI-PAGE FIX */
       #printable-area,
       .print-document {
@@ -356,7 +382,9 @@
       .quote-flow thead { display: table-header-group; }
       .quote-flow footer { break-inside: avoid; }
 
-      .a4-page:last-of-type {
+      /* Last sheet cancels its break even when a non-page sibling
+         follows it (the old :last-of-type fell through then). */
+      .a4-page:not(:has(~ .a4-page)) {
         page-break-after: avoid !important;
         break-after: avoid !important;
       }
@@ -370,14 +398,6 @@
       /* 6. Tables */
       table { border-collapse: collapse !important; }
       tr { break-inside: avoid !important; }
-      .invoice-print-document {
-        width: 210mm !important;
-        min-height: 297mm !important;
-        height: auto !important;
-        overflow: visible !important;
-        page-break-inside: auto !important;
-        break-inside: auto !important;
-      }
       .invoice-items-table {
         page-break-inside: auto !important;
         break-inside: auto !important;
@@ -418,7 +438,7 @@
       body #root .jf-voucher {
         display: flex !important;
         flex-direction: column !important;
-        min-height: 246mm !important;
+        min-height: 238mm !important;
       }
       body #root .jf-voucher .jf-voucher-end { margin-top: auto !important; }
       /* Customer statement sits below the profile on screen; anchor it to
@@ -506,7 +526,7 @@
         page-break-after: always !important;
         break-inside: auto !important;
       }
-      body #root .jf-contract-page:last-of-type {
+      body #root .jf-contract-page:not(:has(~ .jf-contract-page)) {
         break-after: avoid !important;
         page-break-after: avoid !important;
       }
@@ -540,6 +560,50 @@
       body #root .jf-hr-print td {
         padding-inline: 3px !important;
         overflow-wrap: break-word !important;
+      }
+      /* General isolation anchor: ANY print document (with or without
+         #printable-area) starts on page one; everything that is not the
+         document, its ancestor or its descendant leaves the layout, so
+         screen height can no longer emit blank sheets around it. */
+      body:has(:is(.jf-print-doc,.jf-print-doc-landscape,.print-document,.quote-print-document)) #root *:not(:has(:is(.jf-print-doc,.jf-print-doc-landscape,.print-document,.quote-print-document))):not(:is(.jf-print-doc,.jf-print-doc-landscape,.print-document,.quote-print-document)):not(:is(.jf-print-doc,.jf-print-doc-landscape,.print-document,.quote-print-document) *) {
+        display: none !important;
+      }
+      body:has(:is(.jf-print-doc,.jf-print-doc-landscape,.print-document,.quote-print-document)) #root,
+      body:has(:is(.jf-print-doc,.jf-print-doc-landscape,.print-document,.quote-print-document)) #root *:has(:is(.jf-print-doc,.jf-print-doc-landscape,.print-document,.quote-print-document)) {
+        display: block !important;
+        width: 100% !important;
+        max-width: 100% !important;
+        min-width: 0 !important;
+        height: auto !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        overflow: visible !important;
+        position: static !important;
+        transform: none !important;
+        zoom: 1 !important;
+      }
+      /* Fixed/sticky chrome inside a document must not repeat per sheet. */
+      body #root :is(.jf-print-doc,.jf-print-doc-landscape,.print-document,.quote-print-document) :is(.fixed,.sticky) {
+        position: static !important;
+      }
+      /* Arabic prose: no orphan/widow lines, headings stay with content. */
+      body #root :is(.jf-print-doc,.jf-print-doc-landscape,.print-document,.quote-print-document) :is(p,li) {
+        orphans: 3;
+        widows: 3;
+      }
+      body #root :is(.jf-print-doc,.jf-print-doc-landscape,.print-document,.quote-print-document) :is(h1,h2,h3,h4) {
+        break-after: avoid !important;
+        page-break-after: avoid !important;
+      }
+      /* Payslip/HR sheets: compact data rows and a 64px stamp so the
+         signatures stay on the first sheet like every other document. */
+      body #root .jf-hr-print { font-size: 11.5px !important; }
+      body #root .jf-hr-print dl dt,
+      body #root .jf-hr-print dl dd { padding-block: 3px !important; }
+      body #root .jf-hr-print img[alt="ختم الشركة"] {
+        width: 64px !important;
+        height: 64px !important;
+        margin-top: 2mm !important;
       }
       /* Draft mark must survive printing (Ctrl+P included). */
       body #root .jf-draft-banner {

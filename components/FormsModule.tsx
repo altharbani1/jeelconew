@@ -4,7 +4,7 @@ import { CompanyConfig } from '../types';
 import { ElevatorSurveyForm } from './ElevatorSurveyForm';
 import { useSales } from '../contexts/SalesContext';
 import { FormRecord, listFormRecords, saveFormRecord, deleteFormRecord } from '../services/formRecords';
-import { shareFormDocument, generatePdfBlob } from '../lib/pdfShareService';
+import { shareFormDocument, generatePdfBlob, printDocument } from '../lib/pdfShareService';
 import { normalizeWhatsAppPhone } from '../lib/whatsappShare';
 import { useData } from '../contexts/DataContext.tsx';
 import { ListPager, pageSlice, useListPage } from './PagedList.tsx';
@@ -107,7 +107,7 @@ export const FormsModule: React.FC = () => {
     }
   };
 
-  const handlePrint = () => window.print();
+  const handlePrint = () => void printDocument();
 
   const handleShare = async (channel: 'whatsapp' | 'email') => {
     if (!selectedForm || sharing) return;

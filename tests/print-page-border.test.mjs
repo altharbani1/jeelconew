@@ -21,6 +21,7 @@ test('shared PDF draws Document Border, header and page numbers', () => {
   assert.match(pdf, /pdf\.rect\(layout\.outline\.x, layout\.outline\.y, layout\.outline\.width, layout\.outline\.height\)/);
   assert.match(pdf, /pdf\.rect\(layout\.border\.x, layout\.border\.y, layout\.border\.width, layout\.border\.height\)/);
   assert.match(pdf, /JEELCO Finance/);
-  assert.match(pdf, /Page \$\{index \+ 1\} of \$\{slices\.length\}/);
+  assert.match(pdf, /صفحة \$\{index \+ 1\} من \$\{slices\.length\}/);
+  assert.match(pdf, /arabicTextImage\('جيلكو المالية \| JEELCO Finance'\)/);
   assert.match(pdf, /querySelectorAll\('tr, \.jf-keep'\)/);
 });

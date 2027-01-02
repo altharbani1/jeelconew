@@ -1,5 +1,6 @@
 
 import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { printDocument } from '../lib/pdfShareService';
 import { Activity, Search, Trash2, RefreshCw, Printer, ArrowLeft } from 'lucide-react';
 import { UserLog, UserRole } from '../types';
 import { loggerService } from '../services/loggerService';
@@ -205,7 +206,7 @@ export const ActivityLogModule: React.FC = () => {
           <h1 className="m-0 text-[15px] font-black text-brand-navy">طباعة سجل النشاط</h1>
           <span className="flex-1" />
           <button title="رجوع لسجل النشاط" onClick={() => setPrintView(false)} className={voucherBtnClass}><ArrowLeft size={15} /> رجوع</button>
-          <button title="طباعة سجل النشاط" onClick={() => window.print()} disabled={filteredLogs.length === 0} className={voucherBtnClass}><Printer size={15} /> طباعة</button>
+          <button title="طباعة سجل النشاط" onClick={() => { void printDocument(); }} disabled={filteredLogs.length === 0} className={voucherBtnClass}><Printer size={15} /> طباعة</button>
           <ShareButton disabled={filteredLogs.length === 0} disabledTitle="لا توجد سجلات للطباعة" elementId="printable-area" fileName="سجل_النشاط" documentTitle="سجل نشاط المستخدمين" className="[&>button]:min-h-10 sm:[&>button]:min-h-8 [&>button]:justify-center [&>button]:rounded" />
         </header>
         <div className="mx-auto grid max-w-[1100px] gap-3 p-3 print:block print:max-w-none print:p-0">

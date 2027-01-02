@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { printDocument } from '../lib/pdfShareService';
 import { BookOpenCheck, ClipboardCheck, FileCheck2, FileText, Plus, Printer, Receipt, Search, X } from 'lucide-react';
 import { Subcontract, Subcontractor, SubcontractVoucherType } from '../types';
 import { useSubcontract } from '../contexts/SubcontractContext';
@@ -126,7 +127,7 @@ export const SubcontractDocumentsPanel: React.FC<{ subcontracts: Subcontract[]; 
       <div className="no-print mx-auto mb-3 flex max-w-[860px] flex-wrap items-center justify-between gap-2">
         <h3 className="text-[15px] font-black text-brand-navy">{labels[printing.type]} — <span className="break-all">{printing.number}</span></h3>
         <div className="flex gap-1.5">
-          <button type="button" onClick={() => window.print()} className={voucherBtnNavyClass}><Printer size={15} /> طباعة A4</button>
+          <button type="button" onClick={() => { void printDocument(); }} className={voucherBtnNavyClass}><Printer size={15} /> طباعة A4</button>
           <button type="button" title="إغلاق" aria-label="إغلاق المعاينة" onClick={() => setPrinting(null)} className={voucherBtnClass}><X size={16} /></button>
         </div>
       </div>

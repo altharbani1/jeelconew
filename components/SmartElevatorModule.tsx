@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { printDocument } from '../lib/pdfShareService';
 import { QrCode, Plus, Search, Trash2, Printer, Smartphone, Calendar, AlertTriangle, CheckCircle2, X, ArrowLeft } from 'lucide-react';
 import qrcode from 'qrcode-generator';
 import { SmartElevator } from '../types';
@@ -150,9 +151,9 @@ export const SmartElevatorModule: React.FC = () => {
             <div dir="rtl" style={voucherFontStyle} className="min-h-0 flex-1 overflow-auto bg-brand-surface p-3 text-[13px] text-brand-ink print:overflow-visible print:bg-white print:p-0">
                 <div className="no-print mx-auto mb-3 flex max-w-[520px] flex-wrap items-center justify-between gap-2">
                     <button type="button" onClick={() => setViewMode('list')} className={voucherBtnClass}><ArrowLeft size={15} /> رجوع للمصاعد</button>
-                    <button type="button" disabled={!image} onClick={() => window.print()} className={voucherBtnNavyClass}><Printer size={15} /> طباعة الملصق</button>
+                    <button type="button" disabled={!image} onClick={() => { void printDocument(); }} className={voucherBtnNavyClass}><Printer size={15} /> طباعة الملصق</button>
                 </div>
-                <div id="printable-area" dir="rtl" style={voucherFontStyle} className="jf-print-doc relative mx-auto w-full max-w-[520px] rounded-md border border-slate-400 bg-white p-4 text-center text-brand-ink print:max-w-none print:border-0 print:p-0">
+                <div id="printable-area" dir="rtl" style={voucherFontStyle} className="jf-print-doc jf-preview-natural relative mx-auto w-full max-w-[520px] rounded-md border border-slate-400 bg-white p-4 text-center text-brand-ink print:max-w-none print:border-0 print:p-0">
                   <div className="jf-keep mx-auto w-full max-w-[150mm]">
                     <header className="rounded border-b-[3px] border-brand-teal bg-brand-navy px-3.5 py-2.5 text-white">
                         <b className="text-[17px] font-black">جيلكو للمصاعد</b>

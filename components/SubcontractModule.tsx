@@ -1,4 +1,5 @@
 import { roundMoney } from '../lib/money.mjs';
+import { printDocument } from '../lib/pdfShareService';
 import React, { useState, useMemo } from 'react';
 import { Users, FileText, CheckCircle2, DollarSign, Plus, Search, Edit, Trash2, Printer, Wrench, Building2, X } from 'lucide-react';
 import { Subcontractor, Subcontract, SubcontractPayment } from '../types';
@@ -962,7 +963,7 @@ export const SubcontractModule: React.FC = () => {
                     <div className="no-print sticky top-0 z-10 mx-auto mb-3 flex max-w-[210mm] flex-wrap items-center justify-between gap-2 rounded-md border border-slate-300 bg-white px-3 py-2">
                         <b className="text-sm font-black text-brand-navy">معاينة عقد مقاول باطن — {contract.number}</b>
                         <div className="flex gap-1.5">
-                            <button type="button" onClick={() => window.print()} className={voucherBtnPrimaryClass}><Printer size={15} /> طباعة / PDF</button>
+                            <button type="button" onClick={() => { void printDocument(); }} className={voucherBtnPrimaryClass}><Printer size={15} /> طباعة / PDF</button>
                             <button type="button" title="إغلاق" aria-label="إغلاق" onClick={() => setPrintingContract(null)} className={voucherBtnClass}><X size={16} /> إغلاق</button>
                         </div>
                     </div>
@@ -1037,7 +1038,7 @@ export const SubcontractModule: React.FC = () => {
                 <div className="fixed inset-0 z-[9999] overflow-y-auto bg-brand-surface p-2 print:static print:overflow-visible print:bg-white print:p-0 sm:p-4" dir="rtl">
                     <style>{`@media print {
                       body:has(.jf-payment-certificate) #root *:not(:has(.jf-payment-certificate)):not(.jf-payment-certificate):not(.jf-payment-certificate *) { display: none !important; }
-                      body #root .jf-payment-certificate { display: flex !important; flex-direction: column !important; min-height: 252mm !important; }
+                      body #root .jf-payment-certificate { display: flex !important; flex-direction: column !important; min-height: 242mm !important; }
                       body #root .jf-payment-certificate table { table-layout: fixed !important; }
                       body #root .jf-payment-certificate th, body #root .jf-payment-certificate td { white-space: normal !important; overflow-wrap: anywhere !important; }
                       body #root .jf-payment-certificate .jf-cert-end { margin-top: auto !important; }
@@ -1047,7 +1048,7 @@ export const SubcontractModule: React.FC = () => {
                     <div className="no-print sticky top-0 z-10 mx-auto mb-3 flex max-w-[210mm] flex-wrap items-center justify-between gap-2 rounded-md border border-slate-300 bg-white px-3 py-2">
                         <b className="text-sm font-black text-brand-navy">معاينة شهادة الدفع — عقد {contract.number}</b>
                         <div className="flex gap-1.5">
-                            <button type="button" onClick={() => window.print()} className={voucherBtnPrimaryClass}><Printer size={15} /> طباعة / PDF</button>
+                            <button type="button" onClick={() => { void printDocument(); }} className={voucherBtnPrimaryClass}><Printer size={15} /> طباعة / PDF</button>
                             <button type="button" title="إغلاق" aria-label="إغلاق" onClick={() => setPrintingPayment(null)} className={voucherBtnClass}><X size={16} /> إغلاق</button>
                         </div>
                     </div>

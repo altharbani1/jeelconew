@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { printDocument } from '../lib/pdfShareService';
 import {
   ShoppingBag, Users, Package, FileText, Banknote,
   Plus, Search, Edit, Trash2, Save, X, Filter,
@@ -544,7 +545,7 @@ setCurrentInvoice(prev => ({ ...prev, attachments: (prev.attachments || []).filt
           <button onClick={() => setPrintingPayment(null)} className={voucherBtnClass}><X size={15} /> إغلاق</button>
           <span className="flex-1" />
           <ShareButton elementId="printable-area" fileName={`سند-صرف-PV-${printingPayment.id.slice(-6)}`} documentTitle={`سند صرف PV-${printingPayment.id.slice(-6)}`} recipientPhone={supplier?.phone} recipientName={supplier?.name} documentType="receipt" documentLabel="سند الصرف" documentNumber={`PV-${printingPayment.id.slice(-6)}`} documentReference={printingPayment.id} className={voucherBtnClass} />
-          <button onClick={() => window.print()} className={voucherBtnPrimaryClass}><Printer size={15} /> طباعة</button>
+          <button onClick={() => { void printDocument(); }} className={voucherBtnPrimaryClass}><Printer size={15} /> طباعة</button>
         </div>
         <VoucherPrint config={config} kind="payment" number={`PV-${printingPayment.id.slice(-6)}`} date={printingPayment.date}
           party={supplier?.name || ''} amount={printingPayment.amount} amountInWords={amountInArabicWords(Number.isFinite(printingPayment.amount) ? printingPayment.amount : 0)}
@@ -566,7 +567,7 @@ setCurrentInvoice(prev => ({ ...prev, attachments: (prev.attachments || []).filt
           <button onClick={() => setPrintingInvoice(null)} className={voucherBtnClass}><X size={15} /> إغلاق</button>
           <span className="flex-1" />
           <ShareButton elementId="printable-area" fileName={`فاتورة-شراء-${printingInvoice.number}`} documentTitle={`فاتورة شراء ${printingInvoice.number}`} recipientPhone={supplier?.phone} recipientName={supplier?.name} documentType="invoice" className={voucherBtnClass} />
-          <button onClick={() => window.print()} className={voucherBtnPrimaryClass}><Printer size={15} /> طباعة / PDF</button>
+          <button onClick={() => { void printDocument(); }} className={voucherBtnPrimaryClass}><Printer size={15} /> طباعة / PDF</button>
         </div>
         {renderPurchaseSheet(printingInvoice)}
       </div>
@@ -1027,7 +1028,7 @@ setCurrentInvoice(prev => ({ ...prev, attachments: (prev.attachments || []).filt
           <div className="grid grid-cols-2 items-end gap-2 lg:grid-cols-[1fr_1fr_auto]">
             <div><label className={voucherLabelClass}>من تاريخ</label><input type="date" title="بداية التقرير" value={reportStartDate} onChange={e => setReportStartDate(e.target.value)} className={voucherInputClass} /></div>
             <div><label className={voucherLabelClass}>إلى تاريخ</label><input type="date" title="نهاية التقرير" value={reportEndDate} onChange={e => setReportEndDate(e.target.value)} className={voucherInputClass} /></div>
-            <button onClick={() => window.print()} className={`${voucherBtnPrimaryClass} col-span-2 lg:col-span-1`}><Printer size={15} /> طباعة التقرير</button>
+            <button onClick={() => { void printDocument(); }} className={`${voucherBtnPrimaryClass} col-span-2 lg:col-span-1`}><Printer size={15} /> طباعة التقرير</button>
           </div>
         </div>
         <div className="print-document jf-print-doc overflow-hidden rounded-md border border-slate-300 bg-white print:border-0 print:[&_td]:py-1 print:[&_th]:py-1 print:[&_dt]:py-1 print:[&_dd]:py-1">
@@ -1119,7 +1120,7 @@ setCurrentInvoice(prev => ({ ...prev, attachments: (prev.attachments || []).filt
                 {suppliers.map(sup => <option key={sup.id} value={sup.id}>{sup.name}</option>)}
               </select></div>
             {statementSupplierId && supplier && (
-              <button onClick={() => window.print()} className={voucherBtnPrimaryClass}><Printer size={15} /> طباعة الكشف</button>
+              <button onClick={() => { void printDocument(); }} className={voucherBtnPrimaryClass}><Printer size={15} /> طباعة الكشف</button>
             )}
           </div>
         </div>
@@ -1193,7 +1194,7 @@ setCurrentInvoice(prev => ({ ...prev, attachments: (prev.attachments || []).filt
                   )}
                 </div>
                 <div className="mt-4 flex justify-end print:hidden">
-                  <button onClick={() => window.print()} className={voucherBtnPrimaryClass}><Printer size={15} /> طباعة كشف الحساب</button>
+                  <button onClick={() => { void printDocument(); }} className={voucherBtnPrimaryClass}><Printer size={15} /> طباعة كشف الحساب</button>
                 </div>
               </div>
             </div>

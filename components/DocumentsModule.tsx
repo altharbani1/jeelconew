@@ -1,5 +1,6 @@
 
 import React, { useState, useEffect, useMemo } from 'react';
+import { printDocument } from '../lib/pdfShareService';
 import { FileText, Upload, Trash2, Download, Eye, Search, Plus, FileCheck, CheckCircle2, XCircle, Printer, X } from 'lucide-react';
 import { CompanyDocument, DocumentCategory, CompanyConfig } from '../types';
 import { useData } from '../contexts/DataContext.tsx';
@@ -324,7 +325,7 @@ export const DocumentsModule: React.FC = () => {
             <div className="no-print mx-auto mb-3 flex max-w-[860px] flex-wrap items-center justify-between gap-2">
                 <h2 className="text-[15px] font-black text-brand-navy">سجل الوثائق — {filteredDocuments.length} وثيقة حسب التصفية الحالية</h2>
                 <div className="flex gap-1.5">
-                    <button type="button" onClick={() => window.print()} className={voucherBtnNavyClass}><Printer size={15} /> طباعة السجل</button>
+                    <button type="button" onClick={() => { void printDocument(); }} className={voucherBtnNavyClass}><Printer size={15} /> طباعة السجل</button>
                     <button type="button" onClick={() => setViewMode('list')} className={voucherBtnClass}><XCircle size={15} /> إغلاق</button>
                 </div>
             </div>

@@ -1,6 +1,6 @@
 
 import { normalizeWhatsAppPhone, whatsappMessageUrl } from './whatsappShare';
-import { pageCanvasHeightPx, pdfPageKind, pdfPageLayout, sliceHeightMm } from './pdfLayout.mjs';
+import { PX_PER_MM, pageCanvasHeightPx, pdfPageKind, pdfPageLayout, sliceHeightMm } from './pdfLayout.mjs';
 
 /**
  * 📄 خدمة PDF الاحترافية — JilcoPdfService
@@ -110,10 +110,20 @@ async function waitForDocumentAssets(element: HTMLElement): Promise<void> {
     }));
 }
 
-export async function printDocument(elementId: string): Promise<void> {
-    const element = document.getElementById(elementId);
-    if (!element) throw new Error(`العنصر "${elementId}" غير موجود`);
-    await waitForDocumentAssets(element);
+/**
+ * The one safe print invocation: wait for Cairo and the document's
+ * images (bounded, so a stuck image can never block printing), then
+ * open the browser print dialog. Every print button routes here
+ * instead of calling window.print() directly.
+ */
+export async function printDocument(elementId?: string): Promise<void> {
+    const element = (elementId ? document.getElementById(elementId) : null)
+        || document.getElementById('printable-area')
+        || document.querySelector('.jf-print-doc,.jf-print-doc-landscape,.print-document,.quote-print-document');
+    const wait = element instanceof HTMLElement
+        ? waitForDocumentAssets(element)
+        : Promise.resolve(document.fonts?.ready).then(() => undefined);
+    await Promise.race([wait, new Promise<void>(resolve => setTimeout(resolve, 3000))]);
     window.print();
 }
 
@@ -160,64 +170,79 @@ function printCaptureCss(sourceDocument: Document): string {
     const rules: string[] = [`
         ${scope} * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
         ${scope} .no-print { display: none !important; }
-        ${scope} :is(.jf-print-doc,.jf-print-doc-landscape) .overflow-x-auto { overflow: visible !important; }
-        ${scope} :is(.jf-print-doc,.jf-print-doc-landscape) table { width: 100% !important; min-width: 0 !important; font-size: 11px !important; }
-        ${scope} :is(.jf-print-doc,.jf-print-doc-landscape) th,
-        ${scope} :is(.jf-print-doc,.jf-print-doc-landscape) td { padding-inline: 4px !important; }
-        ${scope} .jf-voucher { display: flex !important; flex-direction: column !important; min-height: 246mm !important; }
-        ${scope} .jf-voucher .jf-voucher-end { margin-top: auto !important; }
-        ${scope} .jf-tax-document { font-size: 10.5px !important; }
-        ${scope} .jf-tax-document table { table-layout: fixed !important; font-size: 10px !important; }
-        ${scope} .jf-tax-document th, ${scope} .jf-tax-document td { white-space: normal !important; overflow-wrap: break-word !important; word-break: normal !important; }
-        ${scope} .jf-tax-document td span { white-space: nowrap !important; }
-        ${scope} .jf-tax-document dl dt, ${scope} .jf-tax-document dl dd { padding-block: 2.5px !important; }
-        ${scope} .jf-tax-document h2 { font-size: 20px !important; margin-block: 4px 0 !important; }
-        ${scope} .jf-tax-document table td { padding-block: 3px !important; }
-        ${scope} .jf-tax-document img[alt="رمز QR الضريبي"] { width: 88px !important; height: 88px !important; }
-        ${scope} .jf-customer-statement table { table-layout: fixed !important; font-size: 10px !important; }
-        ${scope} .jf-customer-statement th, ${scope} .jf-customer-statement td { white-space: normal !important; overflow-wrap: anywhere !important; word-break: break-word !important; }
-        ${scope} .jf-customer-statement td span { white-space: nowrap !important; }
-        ${scope} .jf-project-document { font-size: 11px !important; }
-        ${scope} .jf-project-document table { table-layout: fixed !important; font-size: 10px !important; }
-        ${scope} .jf-project-document th, ${scope} .jf-project-document td { white-space: normal !important; overflow-wrap: anywhere !important; word-break: break-word !important; }
-        ${scope} .jf-contract-document { font-size: 10.5px !important; }
-        ${scope} .jf-contract-document p { line-height: 1.6 !important; margin-block: 2px !important; }
-        ${scope} .jf-contract-document dl dt, ${scope} .jf-contract-document dl dd { padding-block: 2.5px !important; }
-        ${scope} .jf-contract-document table { table-layout: fixed !important; font-size: 10.5px !important; }
-        ${scope} .jf-contract-document table td { padding-block: 3px !important; }
-        ${scope} .jf-contract-document th, ${scope} .jf-contract-document td { white-space: normal !important; overflow-wrap: anywhere !important; }
-        ${scope} .jf-contract-page { min-height: 0 !important; }
-        ${scope} .jf-hr-print table { font-size: 10px !important; }
-        ${scope} .jf-hr-print td { padding-block: 2px !important; }
-        ${scope} .quote-print-document table { width: 100% !important; table-layout: fixed !important; }
-        ${scope} .quote-print-document th, ${scope} .quote-print-document td { overflow-wrap: break-word !important; word-break: normal !important; }
-        ${scope} .quote-print-document .a4-page { width: auto !important; height: auto !important; min-height: 0 !important; overflow: visible !important; box-shadow: none !important; }
-        ${scope} .quote-print-document .quote-flow,
-        ${scope} .quote-print-document .quote-flow > .relative,
-        ${scope} .quote-print-document .quote-flow > .relative > .flex-1 { display: block !important; overflow-wrap: anywhere; }
-        ${scope} .quote-print-document .a4-page::after { content: none !important; display: none !important; }
-        ${scope} .quote-print-document table td, ${scope} .quote-print-document table th { padding-block: 3px !important; }
-        ${scope} .quote-print-document td p { margin-bottom: 1px !important; font-size: 12px !important; }
-        ${scope} .quote-print-document td div { padding: 4px 8px !important; font-size: 10.5px !important; line-height: 1.45 !important; }
-        ${scope} .quote-print-document header h1 { font-size: 16px !important; line-height: 1.3 !important; }
-        ${scope} .quote-print-document header h2 { font-size: 13px !important; line-height: 1.3 !important; }
-        ${scope} .quote-print-document header { padding-block: 4px !important; }
+        /* Screen paper-frame must not leak into the capture. */
+        ${scope} > * { outline: none !important; }
+        ${scope} :is(.jf-print-doc,.jf-print-doc-landscape,.a4-page,.jf-contract-page) {
+            border: 0 !important; outline: none !important; padding: 0 !important;
+        }
     `];
-    // Tailwind `print:` variants live in @media print blocks; re-emit only
-    // those rules, scoped to the capture clone.
+    // Single source of truth: re-emit the document's own @media print
+    // rules — index.html print engine, Tailwind print: variants AND the
+    // per-component <style> blocks (warranty, subcontract, HR, forms) —
+    // scoped to the capture clone. The old hand-copied list drifted from
+    // print with every edit and never saw component rules at all.
+    const scopeSelector = (selector: string): string | null => {
+        let sel = selector.trim();
+        // Isolation anchors and page-shell resets are print-layout only;
+        // inside the clone they would hide or distort the document.
+        if (sel.includes(':has(') || sel.includes(':not(')) return null;
+        sel = sel.replace(/^body\s+#root\s+/, '').replace(/^body\s+/, '');
+        if (!sel || sel === '*' || sel === '#root' || sel === 'html' || sel === 'body') return null;
+        // Match the clone root itself (direct child) and descendants.
+        return `${scope} ${sel}, ${scope} > ${sel}`;
+    };
+    const emit = (rule: CSSRule): void => {
+        if (rule instanceof CSSMediaRule) {
+            if (!rule.conditionText.includes('print')) return;
+            for (const inner of Array.from(rule.cssRules)) emit(inner);
+            return;
+        }
+        if (!(rule instanceof CSSStyleRule)) return; // @page etc. stay print-only
+        const css = rule.style.cssText;
+        // visibility/all:unset shell rules must never reach the clone.
+        if (/visibility\s*:\s*hidden/.test(css) || /(^|;)\s*all\s*:/.test(css)) return;
+        // Split on top-level commas only: :is(.a,.b) lists must survive.
+        const parts: string[] = [];
+        let depth = 0; let current = '';
+        for (const ch of rule.selectorText) {
+            if (ch === '(' || ch === '[') depth += 1;
+            if (ch === ')' || ch === ']') depth -= 1;
+            if (ch === ',' && depth === 0) { parts.push(current); current = ''; }
+            else current += ch;
+        }
+        if (current) parts.push(current);
+        const selectors = parts
+            .map(scopeSelector).filter((sel): sel is string => Boolean(sel));
+        if (selectors.length) rules.push(`${selectors.join(', ')} { ${css} }`);
+    };
     for (const sheet of Array.from(sourceDocument.styleSheets)) {
         let cssRules: CSSRuleList;
         try { cssRules = sheet.cssRules; } catch { continue; }
-        for (const rule of Array.from(cssRules)) {
-            if (!(rule instanceof CSSMediaRule) || !rule.conditionText.includes('print')) continue;
-            for (const inner of Array.from(rule.cssRules)) {
-                if (!(inner instanceof CSSStyleRule) || !inner.selectorText.includes('print\\:')) continue;
-                const scoped = inner.selectorText.split(',').map(sel => `${scope} ${sel.trim()}`).join(', ');
-                rules.push(`${scoped} { ${inner.style.cssText} }`);
-            }
-        }
+        for (const rule of Array.from(cssRules)) emit(rule);
     }
     return rules.join('\n');
+}
+
+/** Arabic running header/footer drawn with Cairo, matching @page print
+ *  (jsPDF's built-in Helvetica cannot shape Arabic). */
+function arabicTextImage(text: string): { data: string; aspect: number } | null {
+    try {
+        const canvas = document.createElement('canvas');
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return null;
+        const font = '700 42px "Cairo Variable", "Segoe UI", sans-serif';
+        ctx.font = font;
+        canvas.width = Math.ceil(ctx.measureText(text).width) + 16;
+        canvas.height = 64;
+        const draw = canvas.getContext('2d');
+        if (!draw) return null;
+        draw.font = font;
+        draw.fillStyle = '#64748b';
+        draw.textAlign = 'center';
+        draw.textBaseline = 'middle';
+        draw.fillText(text, canvas.width / 2, canvas.height / 2 + 2);
+        return { data: canvas.toDataURL('image/png'), aspect: canvas.width / canvas.height };
+    } catch { return null; }
 }
 
 /** Clone the document off-screen at print content width with print CSS. */
@@ -249,7 +274,9 @@ function buildCaptureClone(element: HTMLElement, captureWidthPx: number): { cont
     const isPrintDoc = root.classList.contains('jf-print-doc')
         || root.classList.contains('jf-print-doc-landscape')
         || root.classList.contains('quote-print-document');
-    root.style.width = `${captureWidthPx}px`;
+    // Inline !important: generated print rules (e.g. width:210mm) must
+    // never widen the clone beyond the print content width.
+    root.style.setProperty('width', `${captureWidthPx}px`, 'important');
     root.style.maxWidth = 'none';
     root.style.minWidth = '0';
     root.style.margin = '0';
@@ -259,8 +286,8 @@ function buildCaptureClone(element: HTMLElement, captureWidthPx: number): { cont
     root.style.boxShadow = 'none';
     root.style.overflow = 'visible';
     root.style.background = '#ffffff';
-    root.querySelectorAll<HTMLElement>('.a4-page').forEach(section => {
-        section.style.width = `${captureWidthPx}px`;
+    root.querySelectorAll<HTMLElement>('.a4-page, .jf-contract-page').forEach(section => {
+        section.style.setProperty('width', `${captureWidthPx}px`, 'important');
         section.style.margin = '0';
         section.style.boxShadow = 'none';
         section.style.minHeight = '0';
@@ -285,19 +312,29 @@ export async function generatePdfBlob(elementId: string, fileName: string, sourc
     const { container, root } = buildCaptureClone(element, layout.captureWidthPx);
     try {
         await waitForDocumentAssets(root);
-        // Quote sections are independent A4 sheets; capture each on its own.
-        const pages = Array.from(root.querySelectorAll<HTMLElement>('.a4-page'));
+        // Quote sections and contract sheets are independent A4 pages in
+        // print (break-after: page); capture each on its own so a sheet
+        // never starts mid-page in the PDF.
+        const pages = Array.from(root.querySelectorAll<HTMLElement>('.jf-contract-page, .a4-page'));
         const targets = pages.length > 0 ? pages : [root];
         const [{ default: html2canvas }, { jsPDF }] = await Promise.all([import('html2canvas'), import('jspdf')]);
         const pdf = new jsPDF({ orientation: layout.orientation, unit: 'mm', format: 'a4', compress: true });
         pdf.setProperties({ title: fileName, author: 'JEELCO Finance', creator: 'JEELCO Finance' });
 
+        // Known limitation: a table longer than one sheet does not repeat
+        // its <thead> on PDF slices 2+ (browser print does); rows are
+        // never split and section sheets always start a fresh page.
         const slices: Array<{ image: string; width: number; height: number }> = [];
         for (const target of targets) {
             const targetRect = target.getBoundingClientRect();
             const pixelCapScale = Math.sqrt(24_000_000 / Math.max(1, targetRect.width * targetRect.height));
             const canvas = await html2canvas(target, {
                 scale: Math.max(1, Math.min(2.5, pixelCapScale)),
+                // Fixed print viewport: media queries (Tailwind sm/md/lg)
+                // resolve exactly as in browser print at this page width,
+                // on phone and desktop alike — never at device width.
+                windowWidth: layout.captureWidthPx,
+                windowHeight: Math.round(layout.contentHeight * PX_PER_MM),
                 useCORS: true,
                 allowTaint: false,
                 backgroundColor: '#ffffff',
@@ -306,7 +343,7 @@ export async function generatePdfBlob(elementId: string, fileName: string, sourc
             });
             const pageHeight = pageCanvasHeightPx(canvas.width, layout);
             for (let y = 0; y < canvas.height;) {
-                const pageEnd = getSafePageEnd(target, canvas, y, pageHeight, 3, true);
+                const pageEnd = getSafePageEnd(target, canvas, y, pageHeight, Math.round(pageHeight * 0.025), true);
                 const sliceHeight = pageEnd - y;
                 const pageCanvas = document.createElement('canvas');
                 pageCanvas.width = canvas.width;
@@ -340,11 +377,24 @@ export async function generatePdfBlob(elementId: string, fileName: string, sourc
             pdf.setDrawColor(8, 116, 116);
             pdf.setLineWidth(layout.border.lineWidth);
             pdf.rect(layout.border.x, layout.border.y, layout.border.width, layout.border.height);
-            pdf.setTextColor(100, 116, 139);
-            pdf.setFont('helvetica', 'bold');
-            pdf.setFontSize(9);
-            pdf.text('JEELCO Finance', layout.pageWidth / 2, layout.headerY, { align: 'center' });
-            pdf.text(`Page ${index + 1} of ${slices.length}`, layout.pageWidth / 2, layout.footerY, { align: 'center' });
+            // Same Arabic Cairo header/footer as @page print margins.
+            const headerImg = arabicTextImage('جيلكو المالية | JEELCO Finance');
+            const footerImg = arabicTextImage(`صفحة ${index + 1} من ${slices.length}`);
+            if (headerImg && footerImg) {
+                const textHeight = 4.2;
+                pdf.addImage(headerImg.data, 'PNG',
+                    layout.pageWidth / 2 - (textHeight * headerImg.aspect) / 2,
+                    layout.headerY - textHeight + 1, textHeight * headerImg.aspect, textHeight);
+                pdf.addImage(footerImg.data, 'PNG',
+                    layout.pageWidth / 2 - (textHeight * footerImg.aspect) / 2,
+                    layout.footerY - textHeight + 1, textHeight * footerImg.aspect, textHeight);
+            } else {
+                pdf.setTextColor(100, 116, 139);
+                pdf.setFont('helvetica', 'bold');
+                pdf.setFontSize(9);
+                pdf.text('JEELCO Finance', layout.pageWidth / 2, layout.headerY, { align: 'center' });
+                pdf.text(`Page ${index + 1} of ${slices.length}`, layout.pageWidth / 2, layout.footerY, { align: 'center' });
+            }
         });
 
         return pdf.output('blob');

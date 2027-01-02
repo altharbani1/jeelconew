@@ -1,5 +1,6 @@
 
 import React, { useState, useEffect, useRef } from 'react';
+import { printDocument } from '../lib/pdfShareService';
 import { ShieldCheck, Plus, Search, Edit, Trash2, Printer, ArrowLeft, Save, User, Calendar, Award } from 'lucide-react';
 import { WarrantyData, CompanyConfig } from '../types';
 import { useData } from '../contexts/DataContext.tsx';
@@ -58,7 +59,7 @@ export const WarrantyModule: React.FC = () => {
         const element = previewRef.current;
         if (!element || viewMode !== 'editor') return;
         const observer = new ResizeObserver(([entry]) => {
-            if (entry.contentRect.width > 0) setPreviewScale(Math.min(1, entry.contentRect.width / 794));
+            if (entry.contentRect.width > 0) setPreviewScale(Math.min(1, entry.contentRect.width / 718));
         });
         observer.observe(element);
         return () => observer.disconnect();
@@ -377,7 +378,7 @@ export const WarrantyModule: React.FC = () => {
                 the certificate only opts into it via .jf-print-doc. */}
             <style>{`@media print {
               body:has(.warranty-certificate-page) #root *:not(:has(.warranty-certificate-page)):not(.warranty-certificate-page):not(.warranty-certificate-page *) { display: none !important; }
-              body #root .warranty-certificate-page { width: auto !important; min-height: 254mm !important; display: flex !important; flex-direction: column !important; }
+              body #root .warranty-certificate-page { width: auto !important; min-height: 244mm !important; display: flex !important; flex-direction: column !important; }
               body #root .warranty-certificate-page .warranty-signatures { break-inside: avoid !important; }
               body #root .warranty-certificate-page .warranty-certificate-content { display: flex !important; flex-direction: column !important; flex: 1 !important; }
             }`}</style>
@@ -393,7 +394,7 @@ export const WarrantyModule: React.FC = () => {
                 <button disabled={readOnly || saving} onClick={handleSave} className={`${voucherBtnPrimaryClass} ms-auto`}>
                     <Save size={15} /> {saving ? ui('جارٍ الحفظ…', 'Saving…') : ui('حفظ', 'Save')}
                 </button>
-                <button title={isDirty ? ui('احفظ الشهادة أولًا لتفعيل الطباعة', 'Save the certificate first to print') : ui('طباعة الشهادة', 'Print certificate')} disabled={isDirty || saving} onClick={() => window.print()} className={voucherBtnNavyClass}>
+                <button title={isDirty ? ui('احفظ الشهادة أولًا لتفعيل الطباعة', 'Save the certificate first to print') : ui('طباعة الشهادة', 'Print certificate')} disabled={isDirty || saving} onClick={() => { void printDocument(); }} className={voucherBtnNavyClass}>
                     <Printer size={15} /> {ui('طباعة', 'Print')}
                 </button>
                 <button onClick={() => setActualSize(value => !value)} aria-pressed={actualSize} className={voucherBtnClass}>
@@ -527,7 +528,7 @@ export const WarrantyModule: React.FC = () => {
             {/* Certificate Preview - screen wrapper (hidden during print) */}
             <div ref={previewRef} className={`${mobilePanel === 'preview' ? 'block' : 'hidden'} no-print min-h-0 min-w-0 flex-1 overflow-auto bg-brand-surface p-2 pb-20 sm:pb-2 lg:block lg:p-4`}>
                 {/* On-screen preview: scaled-down A4 visual */}
-                <div style={{ zoom: actualSize ? 1 : previewScale, width: '210mm', margin: '0 auto' }}>
+                <div style={{ zoom: actualSize ? 1 : previewScale, width: '718px', margin: '0 auto' }}>
                 <CertificateContent
                     currentWarranty={currentWarranty}
                     config={config || INITIAL_CONFIG}
@@ -541,7 +542,7 @@ export const WarrantyModule: React.FC = () => {
                 <button type="button" onClick={() => setMobilePanel('edit')} className={`flex-1 px-1 py-3 text-xs font-extrabold ${mobilePanel === 'edit' ? 'bg-brand-teal/40 text-white' : 'text-brand-navy-pale'}`}>{ui('تحرير', 'Edit')}</button>
                 <button type="button" onClick={() => setMobilePanel('preview')} className={`flex-1 px-1 py-3 text-xs font-extrabold ${mobilePanel === 'preview' ? 'bg-brand-teal/40 text-white' : 'text-brand-navy-pale'}`}>{ui('معاينة', 'Preview')}</button>
                 {!readOnly && <button type="button" disabled={saving} onClick={handleSave} className="flex-1 px-1 py-3 text-xs font-extrabold text-brand-navy-pale disabled:opacity-50">{saving ? ui('جارٍ الحفظ…', 'Saving…') : ui('حفظ', 'Save')}</button>}
-                <button type="button" disabled={isDirty || saving} onClick={() => window.print()} className="flex-1 px-1 py-3 text-xs font-extrabold text-brand-navy-pale disabled:opacity-40">{ui('طباعة', 'Print')}</button>
+                <button type="button" disabled={isDirty || saving} onClick={() => { void printDocument(); }} className="flex-1 px-1 py-3 text-xs font-extrabold text-brand-navy-pale disabled:opacity-40">{ui('طباعة', 'Print')}</button>
             </nav>
             {/* Hidden actual print target - shown ONLY during print via CSS */}
             <CertificateContent
@@ -564,8 +565,8 @@ const CertificateContent: React.FC<{
         : 'warranty-certificate-page jf-print-doc bg-white relative hidden print:flex print:shadow-none';
 
     const wrapperStyle: React.CSSProperties = {
-        width: isPreview ? '210mm' : 'auto',
-        minHeight: isPreview ? '297mm' : '254mm',
+        width: isPreview ? '718px' : 'auto',
+        minHeight: isPreview ? '1009px' : '244mm',
         overflow: 'visible',
         boxShadow: isPreview ? '0 4px 32px rgba(0,0,0,0.18), inset 0 0 0 1px #087474, inset 0 0 0 5px #fff, inset 0 0 0 6px #1b2b5b' : 'none',
         flexDirection: 'column',
@@ -586,7 +587,7 @@ const CertificateContent: React.FC<{
                 flex: 1,
                 display: 'flex',
                 flexDirection: 'column',
-                padding: isPreview ? '14mm 14mm 4mm 14mm' : '4mm 4mm 3mm 4mm',
+                padding: isPreview ? '13px 13px 3mm 13px' : '4mm 4mm 3mm 4mm',
                 overflow: 'visible',
                 gap: '3mm',
             }}>

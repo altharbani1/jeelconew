@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { printDocument } from '../lib/pdfShareService';
 import { Calculator, FolderOpen, Plus, Printer, Save, Search, Trash2, Truck, X } from 'lucide-react';
 import { useInventory } from '../contexts/InventoryContext';
 import { useSupabaseAuth } from '../contexts/SupabaseAuthContext';
@@ -138,7 +139,7 @@ export const CostCalculatorModule: React.FC = () => {
                 <div className="ms-auto flex flex-wrap gap-1.5">
                     <button type="button" onClick={() => void start()} className={voucherBtnClass}><Plus size={15}/> تقدير جديد</button>
                     {tab !== 'saved' && <>
-                        <button type="button" title={dirty || !record ? 'احفظ التقدير أولًا لتفعيل الطباعة' : 'طباعة التقرير'} disabled={dirty || busy || !record || !estimate || !draft.lines.length || Boolean(error)} onClick={() => window.print()} className={voucherBtnNavyClass}><Printer size={15}/> طباعة التقرير</button>
+                        <button type="button" title={dirty || !record ? 'احفظ التقدير أولًا لتفعيل الطباعة' : 'طباعة التقرير'} disabled={dirty || busy || !record || !estimate || !draft.lines.length || Boolean(error)} onClick={() => { void printDocument(); }} className={voucherBtnNavyClass}><Printer size={15}/> طباعة التقرير</button>
                         <button type="button" disabled={busy || loading} onClick={() => void save()} className={voucherBtnPrimaryClass}><Save size={15}/>{busy ? 'جارٍ الحفظ…' : 'حفظ التقدير'}</button>
                     </>}
                 </div>
@@ -264,7 +265,7 @@ export const CostCalculatorModule: React.FC = () => {
                     </div>
                 </> : <p className="px-3 py-8 text-center font-bold text-slate-500">{records.length ? 'لا توجد تقديرات مطابقة للبحث.' : 'لا توجد تقديرات محفوظة.'}</p>}
             </section>}
-            {tab !== 'saved' && <footer className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-slate-300 bg-white p-3"><p className="text-xs font-extrabold text-slate-500">{dirty || !record ? 'احفظ التقدير أولًا لتفعيل الطباعة.' : 'آخر حفظ: ' + new Date(record.updatedAt).toLocaleString('ar-SA')}</p><div className="flex gap-2"><button type="button" disabled={dirty || busy || !record || !estimate || !draft.lines.length || Boolean(error)} title={dirty || !record ? 'احفظ التقدير أولًا لتفعيل الطباعة' : 'طباعة التقرير'} onClick={() => window.print()} className={voucherBtnNavyClass}><Printer size={15}/> طباعة التقرير</button><button type="button" disabled={busy || loading} onClick={() => void save()} className={primary}><Save size={15}/>{busy ? 'جارٍ الحفظ…' : 'حفظ التقدير'}</button></div></footer>}
+            {tab !== 'saved' && <footer className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-slate-300 bg-white p-3"><p className="text-xs font-extrabold text-slate-500">{dirty || !record ? 'احفظ التقدير أولًا لتفعيل الطباعة.' : 'آخر حفظ: ' + new Date(record.updatedAt).toLocaleString('ar-SA')}</p><div className="flex gap-2"><button type="button" disabled={dirty || busy || !record || !estimate || !draft.lines.length || Boolean(error)} title={dirty || !record ? 'احفظ التقدير أولًا لتفعيل الطباعة' : 'طباعة التقرير'} onClick={() => { void printDocument(); }} className={voucherBtnNavyClass}><Printer size={15}/> طباعة التقرير</button><button type="button" disabled={busy || loading} onClick={() => void save()} className={primary}><Save size={15}/>{busy ? 'جارٍ الحفظ…' : 'حفظ التقدير'}</button></div></footer>}
         </div>
         <nav aria-label="تنقل الحاسبة" className="fixed inset-x-0 bottom-0 z-30 flex bg-brand-navy sm:hidden">
             {([['estimate','التقدير'],['suppliers','الموردون'],['saved','المحفوظة']] as const).map(([key,name]) => (

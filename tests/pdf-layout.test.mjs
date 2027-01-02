@@ -52,9 +52,11 @@ test('kind detection and slice math place content at full print width', () => {
 test('capture re-lays out at print width with print CSS instead of shrinking screen', () => {
   assert.match(pdf, /buildCaptureClone\(element, layout\.captureWidthPx\)/);
   assert.match(pdf, /printCaptureCss/);
-  assert.match(pdf, /jf-voucher \{ display: flex !important; flex-direction: column !important; min-height: 246mm/);
-  assert.match(pdf, /jf-tax-document \{ font-size: 10\.5px/);
-  assert.match(pdf, /selectorText\.includes\('print\\\\:'\)/);
+  // Capture CSS is generated from the document's own @media print rules
+  // (index + Tailwind print: + component <style> blocks), not hand-copied.
+  assert.match(pdf, /CSSMediaRule/);
+  assert.match(pdf, /conditionText\.includes\('print'\)/);
+  assert.match(pdf, /windowWidth: layout\.captureWidthPx/);
   assert.match(pdf, /layout\.contentX \+ \(layout\.contentWidth - slice\.width\) \/ 2/);
   assert.doesNotMatch(pdf, /marginX|onclone/);
 });

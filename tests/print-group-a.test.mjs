@@ -16,10 +16,9 @@ test('tax documents: totals/QR share one grid row, amounts never wrap', () => {
   assert.doesNotMatch(invoice, /max-w-\[360px\]/);
 });
 
-test('quote: internal royal frame is screen-only (central Page Border owns print)', () => {
-  const frames = quote.match(/pointer-events-none z-0 print:hidden/g) || [];
-  assert.ok(frames.length >= 15, `expected print:hidden frames, got ${frames.length}`);
-  assert.doesNotMatch(quote, /pointer-events-none z-0"/);
+test('quote: no internal royal frame (central Page Border owns print and preview)', () => {
+  assert.doesNotMatch(quote, /pointer-events-none z-0/);
+  assert.doesNotMatch(quote, /jilco-|font-mono/);
 });
 
 test('quote: every section flows in print and inner margin cannot collapse', () => {

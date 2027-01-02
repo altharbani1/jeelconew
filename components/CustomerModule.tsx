@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { printDocument } from '../lib/pdfShareService';
 import {
   ArrowLeft, Building2, CalendarClock, Download, Edit, Eye, FileText, Mail, MapPin,
   MessageSquare, Phone, Plus, Printer, Save, Search, Trash2, UserCheck,
@@ -699,7 +700,7 @@ export const CustomerModule: React.FC<{ statementOnly?: boolean }> = ({ statemen
         <ShareButton elementId="printable-area" fileName={`كشف-حساب-${customer.fullName}`}
           documentTitle={`كشف حساب ${customer.fullName}`} recipientPhone={customer.phone}
           recipientName={customer.fullName} documentType="invoice" documentLabel="كشف الحساب" documentNumber={customer.fullName} className={voucherBtnClass} />
-        <button onClick={() => window.print()} className={voucherBtnNavyClass}><Printer size={16} /> طباعة الكشف</button>
+        <button onClick={() => { void printDocument(); }} className={voucherBtnNavyClass}><Printer size={16} /> طباعة الكشف</button>
       </div>
     </div>
   );

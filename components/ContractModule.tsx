@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { printDocument } from '../lib/pdfShareService';
 import {
   ArrowRight, CheckCircle2, Download, Eye, FileSignature, Import, Pencil,
   Plus, Printer, Save, Search, Trash2, X,
@@ -21,6 +22,7 @@ import {
   paymentTermsPercentageTotal, validatePaymentTerms,
 } from '../lib/contracts.mjs';
 import { useApprovalGate } from '../lib/useApprovalGate.ts';
+import { ShareButton } from './ShareButton.tsx';
 import { useAuth } from '../contexts/AuthContext.tsx';
 import {
   ChangeRequestModal, DocumentPermissionStrip, MyChangeRequests,
@@ -196,10 +198,10 @@ const ContractPrintDocument: React.FC<{
       </div>
     </div>
   );
-  const pageClass = 'jf-contract-page relative mx-auto flex w-full max-w-[900px] flex-col overflow-hidden rounded-md border border-slate-300 bg-white text-brand-ink print:max-w-none print:rounded-none print:border-0';
+  const pageClass = 'jf-contract-page relative mx-auto flex w-full max-w-[718px] flex-col overflow-hidden rounded-md border border-slate-300 bg-white text-brand-ink print:max-w-none print:rounded-none print:border-0';
 
   return (
-    <div className="print-document jf-print-doc jf-contract-document flex flex-col items-center gap-8 print:gap-0" style={voucherFontStyle}>
+    <div id="printable-area" className="print-document jf-print-doc jf-contract-document flex flex-col items-center gap-8 print:gap-0" style={voucherFontStyle}>
       {/* Page 1: contract */}
       <section className={pageClass}>
         {header}
@@ -887,7 +889,7 @@ export const ContractModule: React.FC = () => {
                       <div className="flex gap-1.5">
                         <button title="تفاصيل" aria-label={`تفاصيل العقد ${record.data.number}`} onClick={() => openRecord(record, 'details')} className={voucherIconBtnClass}><Eye size={14} /></button>
                         <button title={canEditContract(record.data) ? 'تعديل' : 'عرض / ملحق'} aria-label={`${canEditContract(record.data) ? 'تعديل' : 'عرض'} العقد ${record.data.number}`} onClick={() => openRecord(record, 'editor')} className={voucherIconBtnClass}><Pencil size={14} /></button>
-                        <button title="طباعة" aria-label={`طباعة العقد ${record.data.number}`} onClick={() => { openRecord(record, 'details'); setTimeout(() => window.print(), 450); }} className={voucherIconBtnClass}><Printer size={14} /></button>
+                        <button title="طباعة" aria-label={`طباعة العقد ${record.data.number}`} onClick={() => { openRecord(record, 'details'); setTimeout(() => { void printDocument(); }, 450); }} className={voucherIconBtnClass}><Printer size={14} /></button>
                         {record.data.status === 'draft' && canDeleteContracts && (
                           <button title="حذف المسودة" aria-label={`حذف مسودة العقد ${record.data.number}`} onClick={() => deleteDraft(record)} className={voucherIconBtnClass + ' text-red-600'}><Trash2 size={14} /></button>
                         )}
@@ -942,7 +944,7 @@ export const ContractModule: React.FC = () => {
       )}
       <button title={!recordId || dirty ? 'احفظ العقد أولًا' : 'طباعة A4'}
         disabled={!recordId || dirty}
-        onClick={() => { setViewMode('details'); setTimeout(() => window.print(), 450); }}
+        onClick={() => { setViewMode('details'); setTimeout(() => { void printDocument(); }, 450); }}
         className={voucherBtnClass}><Printer size={14} /> طباعة</button>
       {editable && (
         <button disabled={saving} onClick={() => save()} className={voucherBtnPrimaryClass}>
@@ -1277,9 +1279,20 @@ export const ContractModule: React.FC = () => {
           <button disabled={saving} onClick={() => transition('cancelled')} className={voucherBtnClass + ' text-red-700'}>إلغاء العقد</button>
         )}
         <button title={dirty ? 'احفظ العقد أولًا' : 'طباعة A4'} disabled={dirty}
-          onClick={() => window.print()} className={voucherBtnNavyClass}>
+          onClick={() => { void printDocument(); }} className={voucherBtnNavyClass}>
           <Printer size={14} /> طباعة A4
         </button>
+        <ShareButton
+          elementId="printable-area"
+          fileName={`عقد_${contract.number || 'بدون-رقم'}`}
+          documentTitle={`عقد رقم ${contract.number || ''}`}
+          documentType="contract"
+          documentLabel="العقد"
+          documentNumber={contract.number || ''}
+          recipientName={contract.secondPartyName || ''}
+          disabled={dirty || saving}
+          disabledTitle="احفظ العقد أولًا لإرساله عبر واتساب"
+        />
       </div>
 
       <div className="no-print mb-3 grid grid-cols-2 gap-3 lg:grid-cols-4">

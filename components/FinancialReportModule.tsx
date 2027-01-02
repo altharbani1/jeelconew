@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { printDocument } from '../lib/pdfShareService';
 import {
   Banknote, BarChart3, ChevronDown, ChevronUp, CreditCard, Printer,
   ShoppingBag, Users, Wallet,
@@ -178,7 +179,7 @@ export const FinancialReportModule: React.FC = () => {
     if (!printWhenReady || reportSection !== 'summary') return;
     const timer = window.setTimeout(() => {
       setPrintWhenReady(false);
-      window.print();
+      void printDocument();
     }, 60);
     return () => window.clearTimeout(timer);
   }, [printWhenReady, reportSection, expanded, showAllDetails]);

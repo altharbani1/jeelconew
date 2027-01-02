@@ -1,5 +1,6 @@
 
 import React, { useMemo, useState } from 'react';
+import { printDocument } from '../lib/pdfShareService';
 import { useInventory } from '../contexts/InventoryContext.tsx';
 import { useAuth } from '../contexts/AuthContext.tsx';
 import { Package, Search, Plus, Minus, History, Printer, ArrowLeft, X, Save } from 'lucide-react';
@@ -267,7 +268,7 @@ export const InventoryModule: React.FC = () => {
                 <div className="no-print flex flex-wrap items-center gap-2">
                     <button title="رجوع للمخزون" onClick={() => setPrintView(false)} className={voucherBtnClass}><ArrowLeft size={15} /> رجوع للمخزون</button>
                     <span className="flex-1" />
-                    <button title="طباعة تقرير المخزون" onClick={() => window.print()} disabled={filteredProducts.length === 0} className={voucherBtnClass}><Printer size={15} /> طباعة</button>
+                    <button title="طباعة تقرير المخزون" onClick={() => { void printDocument(); }} disabled={filteredProducts.length === 0} className={voucherBtnClass}><Printer size={15} /> طباعة</button>
                     <ShareButton disabled={filteredProducts.length === 0} disabledTitle="لا توجد أصناف للطباعة" elementId="printable-area" fileName="تقرير_المخزون" documentTitle="تقرير المخزون" className="[&>button]:min-h-10 sm:[&>button]:min-h-8 [&>button]:justify-center [&>button]:rounded" />
                 </div>
                 <div id="printable-area" lang="ar" dir="rtl" style={voucherFontStyle} className="jf-print-doc relative mx-auto w-full max-w-[980px] rounded-md border border-slate-400 bg-white p-3.5 text-brand-ink print:max-w-none print:border-0 print:p-0">

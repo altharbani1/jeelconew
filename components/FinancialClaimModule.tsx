@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { printDocument } from '../lib/pdfShareService';
 import { ArrowRight, Edit, FileWarning, Plus, Printer, Save, Trash2 } from 'lucide-react';
 import { CompanyConfig, FinancialClaim } from '../types';
 import { useData } from '../contexts/DataContext.tsx';
@@ -75,7 +76,7 @@ export const FinancialClaimModule: React.FC = () => {
     if (!printWhenReady || viewMode !== 'editor' || isDirty) return;
     const timer = window.setTimeout(() => {
       setPrintWhenReady(false);
-      window.print();
+      void printDocument();
     }, 60);
     return () => window.clearTimeout(timer);
   }, [printWhenReady, viewMode, isDirty, currentClaim]);
@@ -422,7 +423,7 @@ export const FinancialClaimModule: React.FC = () => {
             documentType="invoice"
             className="[&>button]:min-h-10 sm:[&>button]:min-h-8 [&>button]:justify-center [&>button]:rounded"
           />
-          <button type="button" disabled={isDirty || saving} title={isDirty ? 'احفظ المطالبة أولًا لتفعيل الطباعة' : 'طباعة المطالبة'} onClick={() => window.print()} className={voucherBtnNavyClass}>
+          <button type="button" disabled={isDirty || saving} title={isDirty ? 'احفظ المطالبة أولًا لتفعيل الطباعة' : 'طباعة المطالبة'} onClick={() => { void printDocument(); }} className={voucherBtnNavyClass}>
             <Printer size={15} />طباعة / PDF
           </button>
           <button type="button" onClick={handleSave} disabled={saving} className={voucherBtnPrimaryClass}>
@@ -639,7 +640,7 @@ export const FinancialClaimModule: React.FC = () => {
               </section>
             )}
 
-            <div className="jf-keep mt-8 print:mt-2">
+            <div className="jf-voucher-end jf-keep mt-8 print:mt-2">
               {config.stamp && (
                 <img src={config.stamp} alt="ختم الشركة" className="mx-auto mt-4 h-[104px] w-[104px] -rotate-6 object-contain opacity-90 mix-blend-multiply print:mt-2 print:h-16 print:w-16" />
               )}

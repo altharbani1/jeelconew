@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { printDocument } from '../lib/pdfShareService';
 import {
   ArrowLeft, Download, Eye, FileText, Plus, Printer, Save, Search, Share2,
   Trash2, Wrench, X,
@@ -809,7 +810,7 @@ export const InvoiceModule: React.FC = () => {
               </tbody>
             </table>
           </div>
-          <div className="grid items-start gap-4 sm:grid-cols-[minmax(0,1fr)_300px_auto]">
+          <div className="jf-keep grid items-start gap-4 sm:grid-cols-[minmax(0,1fr)_300px_auto]">
             <div className="min-w-0">
               <p className="m-0 font-black text-brand-navy">المبلغ كتابة: {amountInArabicWords(doc.qrTotal)}</p>
               {doc.notes && <p className="mt-2 whitespace-pre-line font-bold text-slate-600">ملاحظات: {doc.notes}</p>}
@@ -1507,7 +1508,7 @@ export const InvoiceModule: React.FC = () => {
               recipientName={invoice.customerName || ''} recipientPhone={invoice.customerPhone}
               documentType="invoice" documentLabel="الفاتورة" documentNumber={invoice.number}
               className="[&>button]:min-h-10 sm:[&>button]:min-h-8 [&>button]:justify-center [&>button]:rounded" />
-            <button onClick={() => window.print()} className={voucherBtnNavyClass}><Printer size={15} /> طباعة A4</button>
+            <button onClick={() => { void printDocument(); }} className={voucherBtnNavyClass}><Printer size={15} /> طباعة A4</button>
           </div>
         </div>
         {archiveError && <p role="alert" className="no-print rounded border border-red-200 bg-red-50 p-2.5 font-bold text-red-800">{archiveError}</p>}
@@ -1588,7 +1589,7 @@ export const InvoiceModule: React.FC = () => {
                 className={`${voucherBtnClass} border-red-300 text-red-700 hover:bg-red-50`}><Trash2 size={15} /> حذف المسودة</button>
             )}
             <button disabled={!issued || noteDirty} title={!issued ? 'أصدر الإشعار أولًا' : undefined}
-              onClick={() => window.print()} className={voucherBtnClass}><Printer size={15} /> طباعة</button>
+              onClick={() => { void printDocument(); }} className={voucherBtnClass}><Printer size={15} /> طباعة</button>
             <ShareButton disabled={!issued || noteDirty} disabledTitle="أصدر الإشعار أولًا"
               language={language} elementId="printable-area"
               fileName={`${note.kind === 'credit' ? 'إشعار-دائن' : 'إشعار-مدين'}_${note.number || 'مسودة'}`}

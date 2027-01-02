@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { printDocument } from '../lib/pdfShareService';
 import {
   AlertTriangle, ArrowLeft, Banknote, BarChart3, Briefcase, Building2, Calculator,
   Cloud, Download, FileCheck, FileText, FileWarning, Printer, Receipt, Settings,
@@ -232,11 +233,11 @@ export const Dashboard: React.FC<{ setView?: (view: SystemView) => void }> = ({ 
           <select id="dashboard-period" value={period} onChange={e => setPeriod(e.target.value as Period)} className={`${voucherInputClass} w-auto`}>
             {(Object.keys(periodLabels) as Period[]).map(key => <option key={key} value={key}>{periodLabels[key]}</option>)}
           </select>
-          <button type="button" onClick={() => window.print()} className={voucherBtnNavyClass}><Printer size={15} /> طباعة الملخص</button>
+          <button type="button" onClick={() => { void printDocument(); }} className={voucherBtnNavyClass}><Printer size={15} /> طباعة الملخص</button>
         </div>
       </header>
 
-      <div id="printable-area" className="jf-print-doc mx-auto max-w-[1400px] space-y-3 p-3 [&>*]:min-w-0 print:max-w-none print:p-0 print:[&_td]:py-1 print:[&_th]:py-1">
+      <div id="printable-area" className="jf-print-doc jf-preview-natural mx-auto max-w-[1400px] space-y-3 p-3 [&>*]:min-w-0 print:max-w-none print:p-0 print:[&_td]:py-1 print:[&_th]:py-1">
         <div className="hidden print:block">
           <h2 className="m-0 text-lg font-black text-brand-navy">ملخص جيلكو المالية — {periodLabels[period]}</h2>
           <p className="m-0 text-xs font-bold text-slate-500">

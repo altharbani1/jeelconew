@@ -1,5 +1,6 @@
 
 import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { printDocument } from '../lib/pdfShareService';
 import { Printer, Banknote, Building, AlertCircle, Search, Plus, Edit, Trash2, ArrowLeft, Save, Send, Download, User, Phone, Mail, MapPin, Globe, Upload, ImageIcon, FileText, X, Paperclip, PieChart, Filter, Users, Wrench } from 'lucide-react';
 import { ReceiptData, CompanyConfig, Customer, Attachment } from '../types';
 import { ShareButton } from './ShareButton';
@@ -134,7 +135,7 @@ export const ReceiptModule: React.FC<{ initialView?: 'list' | 'editor' | 'statem
         setOriginalReceiptId(receipt.id || receipt.number);
         setSavedSnapshot(snapshotOf(receipt));
         setViewMode('editor');
-        if (print) setTimeout(window.print, 500);
+        if (print) setTimeout(() => { void printDocument(); }, 500);
     };
 
     // Ctrl+P must not print an unsaved draft voucher.
@@ -288,7 +289,7 @@ export const ReceiptModule: React.FC<{ initialView?: 'list' | 'editor' | 'statem
                     <div><label className={voucherLabelClass}>من</label><input title="تاريخ البداية" type="date" value={startDate} onChange={e => setStartDate(e.target.value)} className={voucherInputClass} /></div>
                     <div><label className={voucherLabelClass}>إلى</label><input title="تاريخ النهاية" type="date" value={endDate} onChange={e => setEndDate(e.target.value)} className={voucherInputClass} /></div>
                     <div className="col-span-2 flex gap-2 lg:col-span-1">
-                        <button title="طباعة الكشف" onClick={() => window.print()} className={voucherBtnNavyClass}><Printer size={15} /> طباعة</button>
+                        <button title="طباعة الكشف" onClick={() => { void printDocument(); }} className={voucherBtnNavyClass}><Printer size={15} /> طباعة</button>
                         <button title="إغلاق الكشف" onClick={() => setViewMode('list')} className={voucherBtnClass}>إغلاق</button>
                     </div>
                 </div>
@@ -436,7 +437,7 @@ export const ReceiptModule: React.FC<{ initialView?: 'list' | 'editor' | 'statem
             <div className="no-print flex flex-wrap items-center gap-2">
                 <button title="رجوع للسندات" onClick={() => setViewMode('list')} className={voucherBtnClass}><ArrowLeft size={15} /> رجوع للسندات</button>
                 <span className="flex-1" />
-                <button title={isDirty ? 'احفظ السند أولًا' : 'طباعة السند'} onClick={() => window.print()} disabled={isDirty || saving} className={voucherBtnClass}><Printer size={15} /> طباعة</button>
+                <button title={isDirty ? 'احفظ السند أولًا' : 'طباعة السند'} onClick={() => { void printDocument(); }} disabled={isDirty || saving} className={voucherBtnClass}><Printer size={15} /> طباعة</button>
                 <ShareButton disabled={isDirty || saving} disabledTitle="احفظ السند أولًا" elementId="printable-area" fileName={`سند_قبض_${currentReceipt.number}`} documentTitle={`سند قبض رقم ${currentReceipt.number}`} recipientName={currentReceipt.receivedFrom || ''} documentType="receipt" documentLabel="سند القبض" documentNumber={currentReceipt.number} className="[&>button]:min-h-10 sm:[&>button]:min-h-8 [&>button]:justify-center [&>button]:rounded" />
                 <button title="حفظ السند" onClick={handleSaveReceipt} disabled={saving} className={voucherBtnPrimaryClass}><Save size={15} /> {saving ? 'جارٍ الحفظ…' : 'حفظ سند القبض'}</button>
             </div>

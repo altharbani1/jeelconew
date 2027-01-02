@@ -1,4 +1,5 @@
 import React from 'react';
+import { printDocument } from '../../lib/pdfShareService';
 import { ArrowRight, Printer } from 'lucide-react';
 import type { CompanyConfig, Project, ProjectPhase } from '../../types';
 import { deriveProjectExecution } from '../../lib/projectExecution';
@@ -192,7 +193,7 @@ export function ProjectReports({ project, phases, finance, config, report, today
     <ProjectShell title={label} subtitle={`${project.name} · ${number}`}
       actions={<button type="button" onClick={onBack} className={voucherBtnClass}><ArrowRight size={15} /> ملف المشروع</button>}>
       <div className="no-print flex flex-wrap items-center gap-2">
-        <button type="button" onClick={() => window.print()} className={voucherBtnNavyClass}><Printer size={15} /> طباعة</button>
+        <button type="button" onClick={() => { void printDocument(); }} className={voucherBtnNavyClass}><Printer size={15} /> طباعة</button>
         <ShareButton elementId="printable-area"
           fileName={`${label.replace(/\s+/g, '_')}_${number}`}
           documentTitle={`${label} رقم ${number}`}

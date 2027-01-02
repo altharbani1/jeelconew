@@ -1,5 +1,6 @@
 
 import React, { useState, useEffect, useMemo } from 'react';
+import { printDocument } from '../lib/pdfShareService';
 import { Wallet, Plus, Search, Edit, Trash2, Printer, Save, ArrowLeft, Upload, FileText, X, ImageIcon, Banknote, Calendar, Download, PieChart, Filter, Eye, Paperclip, Briefcase } from 'lucide-react';
 import { Expense, ExpenseCategory, Attachment, CompanyConfig, Project, SupplierPayment, Supplier, EmployeePayment } from '../types';
 import { useProject } from '../contexts/ProjectContext.tsx';
@@ -338,7 +339,7 @@ export const ExpenseModule: React.FC<{ initialView?: 'list' | 'editor' | 'report
         return (
         <div dir="rtl" style={voucherFontStyle} className="flex-1 overflow-auto bg-brand-surface p-3 text-[13px] text-brand-ink print:overflow-visible print:bg-white print:p-0">
             <div className="no-print mx-auto mb-3 flex max-w-[900px] flex-wrap gap-2">
-                <button onClick={() => window.print()} className={voucherBtnNavyClass}><Printer size={15} /> طباعة التقرير</button>
+                <button onClick={() => { void printDocument(); }} className={voucherBtnNavyClass}><Printer size={15} /> طباعة التقرير</button>
                 <button onClick={() => setViewMode('list')} className={voucherBtnClass}><ArrowLeft size={15} /> رجوع</button>
             </div>
             <div className="print-document jf-print-doc mx-auto w-full max-w-[900px] overflow-hidden rounded-md border border-slate-300 bg-white print:max-w-none print:border-0 print:[&_td]:py-1 print:[&_th]:py-1 print:[&_dt]:py-1 print:[&_dd]:py-1">
@@ -495,7 +496,7 @@ export const ExpenseModule: React.FC<{ initialView?: 'list' | 'editor' | 'report
                                         <td className={voucherTdClass}><VoucherBadge tone={generated ? 'draft' : 'ok'}>{generated ? 'مولّد تلقائيًا' : 'محفوظ'}</VoucherBadge></td>
                                         <td className={voucherTdClass}>
                                             <div className="flex gap-1">
-                                                <button title="طباعة السند" onClick={() => { setCurrentExpense(exp); setSavedSnapshot(JSON.stringify(exp)); setViewMode('editor'); setTimeout(() => window.print(), 500); }} className={voucherIconBtnClass}><Printer size={15} /></button>
+                                                <button title="طباعة السند" onClick={() => { setCurrentExpense(exp); setSavedSnapshot(JSON.stringify(exp)); setViewMode('editor'); setTimeout(() => { void printDocument(); }, 500); }} className={voucherIconBtnClass}><Printer size={15} /></button>
                                                 {!generated && <button title="تعديل السند" onClick={() => handleEdit(exp)} className={voucherIconBtnClass}><Edit size={15} /></button>}
                                                 {exp.attachments.length > 0 && <button title="مرفقات السند" onClick={() => setViewAttachments({ title: `سند رقم ${exp.number}`, files: exp.attachments })} className={voucherIconBtnClass}><Paperclip size={15} /></button>}
                                                 {!generated && <button title="حذف السند" onClick={() => handleDelete(exp.id)} className={`${voucherIconBtnClass} text-red-700`}><Trash2 size={15} /></button>}
@@ -523,7 +524,7 @@ export const ExpenseModule: React.FC<{ initialView?: 'list' | 'editor' | 'report
             <div className="no-print flex flex-wrap items-center gap-2">
                 <button title="رجوع للسندات" onClick={() => setViewMode('list')} className={voucherBtnClass}><ArrowLeft size={15} /> رجوع للسندات</button>
                 <span className="flex-1" />
-                <button title={isDirty ? 'احفظ السند أولًا' : 'طباعة السند'} onClick={() => window.print()} disabled={isDirty || saving} className={voucherBtnClass}><Printer size={15} /> طباعة</button>
+                <button title={isDirty ? 'احفظ السند أولًا' : 'طباعة السند'} onClick={() => { void printDocument(); }} disabled={isDirty || saving} className={voucherBtnClass}><Printer size={15} /> طباعة</button>
                 <ShareButton disabled={isDirty || saving} disabledTitle="احفظ السند أولًا" elementId="printable-area" fileName={`سند_صرف_${currentExpense.number}`} documentTitle={`سند صرف رقم ${currentExpense.number}`} recipientName={currentExpense.paidTo || ''} documentType="receipt" documentLabel="سند الصرف" documentNumber={currentExpense.number} className="[&>button]:min-h-10 sm:[&>button]:min-h-8 [&>button]:justify-center [&>button]:rounded" />
                 <button title={isGenerated ? 'سند مولّد تلقائيًا' : 'حفظ السند'} onClick={handleSave} disabled={saving || isGenerated} className={voucherBtnNavyClass}><Save size={15} /> {saving ? 'جارٍ الحفظ…' : 'حفظ سند الصرف'}</button>
             </div>

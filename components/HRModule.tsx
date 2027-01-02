@@ -1,5 +1,6 @@
 
 import React, { useState, useEffect, useMemo } from 'react';
+import { printDocument } from '../lib/pdfShareService';
 import { Users, DollarSign, Wrench, Plus, Search, Edit, Trash2, Save, UserPlus, CheckCircle2, XCircle, Printer, Calendar, Award, Check, FileSpreadsheet, X, ArrowLeft } from 'lucide-react';
 import { ShareButton } from './ShareButton';
 import { roundMoney } from '../lib/money.mjs';
@@ -1323,7 +1324,7 @@ export const HRModule: React.FC = () => {
                     <div className="flex flex-wrap items-center gap-2 border-b border-slate-300 bg-white px-3 py-2">
                         <h3 className="m-0 flex items-center gap-1.5 text-[15px] font-black text-brand-navy"><FileSpreadsheet size={16} className="text-brand-teal" /> كشف حساب موظف: {employee.name}</h3>
                         <span className="flex-1" />
-                        <button title="طباعة كشف حساب الموظف" onClick={() => window.print()} className={voucherBtnClass}><Printer size={15} /> طباعة</button>
+                        <button title="طباعة كشف حساب الموظف" onClick={() => { void printDocument(); }} className={voucherBtnClass}><Printer size={15} /> طباعة</button>
                         <ShareButton elementId="printable-area" fileName={`كشف_حساب_${employee.name}`} documentTitle={`كشف حساب موظف ${employee.name}`} className="[&>button]:min-h-10 sm:[&>button]:min-h-8 [&>button]:justify-center [&>button]:rounded" />
                         <button title="إغلاق كشف الحساب" onClick={() => setViewStatementEmployeeId(null)} className={voucherIconBtnClass}><X size={16} /></button>
                     </div>
@@ -1415,8 +1416,8 @@ export const HRModule: React.FC = () => {
 
     const printSignatures = (labels: string[]) => (
         <div className="jf-keep">
-            {config?.stamp && <img src={config.stamp} alt="ختم الشركة" onError={(e) => { e.currentTarget.style.display = 'none'; }} className="mx-auto mt-4 h-[104px] w-[104px] -rotate-6 object-contain opacity-90 mix-blend-multiply" />}
-            <div className="mt-9 grid grid-cols-3 gap-4 text-center font-extrabold text-slate-600">
+            {config?.stamp && <img src={config.stamp} alt="ختم الشركة" onError={(e) => { e.currentTarget.style.display = 'none'; }} className="mx-auto mt-4 h-[104px] w-[104px] -rotate-6 object-contain opacity-90 mix-blend-multiply print:mt-2 print:h-[64px] print:w-[64px]" />}
+            <div className="mt-9 grid grid-cols-3 gap-4 text-center font-extrabold text-slate-600 print:mt-4">
                 {labels.map(label => <div key={label} className="border-t border-slate-400 pt-1.5">{label}</div>)}
             </div>
         </div>
@@ -1447,7 +1448,7 @@ export const HRModule: React.FC = () => {
                     <h2 className="m-0 text-[15px] font-black text-brand-navy">{title}</h2>
                     <span className="flex-1" />
                     <button title="رجوع للموارد البشرية" onClick={close} className={voucherBtnClass}><ArrowLeft size={15} /> رجوع</button>
-                    <button title={hasPending ? 'احفظ واعتمد المسير أولًا' : `طباعة ${title}`} onClick={() => window.print()} disabled={hasPending} className={voucherBtnClass}><Printer size={15} /> طباعة</button>
+                    <button title={hasPending ? 'احفظ واعتمد المسير أولًا' : `طباعة ${title}`} onClick={() => { void printDocument(); }} disabled={hasPending} className={voucherBtnClass}><Printer size={15} /> طباعة</button>
                     <ShareButton disabled={hasPending} disabledTitle="احفظ واعتمد المسير أولًا" elementId="printable-area" fileName={fileName} documentTitle={title} className="[&>button]:min-h-10 sm:[&>button]:min-h-8 [&>button]:justify-center [&>button]:rounded" />
                 </header>
                 <div className="mx-auto grid max-w-[1100px] gap-3 p-3 print:block print:max-w-none print:p-0">

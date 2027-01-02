@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { printDocument } from '../lib/pdfShareService';
 import { CalendarDays, FileText, Printer, Search, X } from 'lucide-react';
 import { Subcontract, SubcontractAccountEntry, Subcontractor } from '../types';
 import { subcontractService } from '../services/subcontractService';
@@ -58,7 +59,7 @@ export function SubcontractStatement({ contractor, contracts, onClose }: { contr
     return { opening, closing, periodRows, visibleRows };
   }, [rows, fromDate, toDate, query]);
 
-  const printStatement = () => { if (!loading && !error && !invalidRange && !query.trim()) window.print(); };
+  const printStatement = () => { if (!loading && !error && !invalidRange && !query.trim()) void printDocument(); };
   return <div style={voucherFontStyle} className="fixed inset-0 z-[9999] overflow-y-auto bg-black/50 p-2 text-[13px] text-brand-ink sm:p-3 print:static print:overflow-visible print:bg-white print:p-0" dir="rtl">
     {/* Landscape sheet: the central Page Border must be added for
         @page jf-finance-landscape in index.html (same border/margin boxes as

@@ -1,5 +1,6 @@
 
 import React, { useState, useEffect, useRef } from 'react';
+import { printDocument } from '../lib/pdfShareService';
 import { Building, Trash2, Save, FileSignature, CheckCircle2, Printer, Eye, EyeOff, Plus } from 'lucide-react';
 import { CompanyConfig, BankAccount } from '../types';
 import { cloudService } from '../services/cloudService.ts';
@@ -91,8 +92,16 @@ export const CompanyProfileModule: React.FC = () => {
         // uploaded assets just because the cloud config arrived late.
         const fillAssets = (draft: CompanyConfig): CompanyConfig => {
             const merged = { ...draft };
-            for (const field of ['logo', 'stamp', 'logoRef', 'stampRef'] as const) {
-                if (!merged[field] && globalConfig[field]) merged[field] = globalConfig[field];
+            for (const field of ['logo', 'stamp'] as const) {
+                // A stale local value (expired signed URL / storage ref)
+                // is truthy but unloadable: the resolved global asset
+                // wins, or the stamp preview box stays empty while the
+                // same stamp renders in documents.
+                if (!isDisplayableAssetUrl(merged[field]) && isDisplayableAssetUrl(globalConfig[field])) {
+                    merged[field] = globalConfig[field];
+                }
+                const refKey = `${field}Ref` as const;
+                if (!merged[refKey] && globalConfig[refKey]) merged[refKey] = globalConfig[refKey];
             }
             return merged;
         };
@@ -177,9 +186,18 @@ export const CompanyProfileModule: React.FC = () => {
     });
 
     const printBlocked = dirty || saving || uploadingImage;
+    // Preview falls back to the resolved global asset when the local
+    // copy is missing, non-displayable or failed to load.
+    const previewSrc = (type: 'logo' | 'stamp'): string | null => {
+        const local = config[type];
+        if (isDisplayableAssetUrl(local) && !brokenImages.has(local as string)) return local as string;
+        const global = globalConfig?.[type];
+        if (isDisplayableAssetUrl(global) && !brokenImages.has(global as string)) return global as string;
+        return null;
+    };
     const assetState = (type: 'logo' | 'stamp') =>
         !globalConfig ? 'جارٍ التحميل من السحابة…'
-            : isDisplayableAssetUrl(config[type]) && !brokenImages.has(config[type] as string) ? 'مرفوع'
+            : previewSrc(type) ? 'مرفوع'
             : (config[type] || config[`${type}Ref`]) ? 'مرفوع — تعذر تحميل المعاينة، أعد الرفع إن استمر'
             : 'غير مرفوع';
     const completeness: Array<{ label: string; done: boolean }> = [
@@ -199,9 +217,9 @@ export const CompanyProfileModule: React.FC = () => {
         <section className={voucherSectionClass}>
             <h2 className={voucherSectionTitleClass}>{title}</h2>
             <div className={`flex w-full items-center justify-center overflow-hidden rounded border border-dashed border-slate-300 bg-slate-50 ${type === 'logo' ? 'aspect-video' : 'aspect-square max-h-[240px]'}`}>
-                {isDisplayableAssetUrl(config[type]) && !brokenImages.has(config[type] as string) ? (
-                    <img key={config[type] as string} src={config[type] as string} alt={title} className="h-full w-full object-contain p-3"
-                        onError={() => setBrokenImages(prev => new Set(prev).add(config[type] as string))} />
+                {previewSrc(type) ? (
+                    <img key={previewSrc(type) as string} src={previewSrc(type) as string} alt={title} className="h-full w-full object-contain p-3"
+                        onError={() => setBrokenImages(prev => new Set(prev).add(previewSrc(type) as string))} />
                 ) : (
                     <div className="text-center font-bold text-slate-400">
                         {type === 'logo' ? <Building size={40} className="mx-auto mb-1 opacity-50" /> : <FileSignature size={40} className="mx-auto mb-1 opacity-50" />}
@@ -263,7 +281,7 @@ export const CompanyProfileModule: React.FC = () => {
                     {saveError ? 'تعذر الحفظ' : saving ? 'جارٍ الحفظ…' : uploadingImage ? 'جارٍ رفع صورة…' : dirty ? 'تعديلات غير محفوظة بعد' : 'محفوظ'}
                 </VoucherBadge>
                 <span className="flex-1" />
-                <button title={printBlocked ? 'احفظ ملف الشركة أولًا' : 'طباعة ملف الشركة'} onClick={() => window.print()} disabled={printBlocked} className={voucherBtnClass}>
+                <button title={printBlocked ? 'احفظ ملف الشركة أولًا' : 'طباعة ملف الشركة'} onClick={() => { void printDocument(); }} disabled={printBlocked} className={voucherBtnClass}>
                     <Printer size={15} /> طباعة
                 </button>
                 <ShareButton disabled={printBlocked} disabledTitle="احفظ ملف الشركة أولًا" elementId="printable-area" fileName="ملف_الشركة" documentTitle="الملف التعريفي للشركة" className="[&>button]:min-h-10 sm:[&>button]:min-h-8 [&>button]:justify-center [&>button]:rounded" />
@@ -406,7 +424,7 @@ export const CompanyProfileModule: React.FC = () => {
                             </div>
                         )}
                         <div className="jf-keep">
-                            {isDisplayableAssetUrl(config.stamp) && !brokenImages.has(config.stamp as string) && <img key={config.stamp as string} src={config.stamp as string} alt="ختم الشركة" className="mx-auto mt-4 h-[104px] w-[104px] -rotate-6 object-contain opacity-90 mix-blend-multiply" onError={() => setBrokenImages(prev => new Set(prev).add(config.stamp as string))} />}
+                            {previewSrc('stamp') && <img key={previewSrc('stamp') as string} src={previewSrc('stamp') as string} alt="ختم الشركة" className="mx-auto mt-4 h-[104px] w-[104px] -rotate-6 object-contain opacity-90 mix-blend-multiply" onError={() => setBrokenImages(prev => new Set(prev).add(previewSrc('stamp') as string))} />}
                             {(config.contactPhone || config.contactEmail || config.website || config.footerText) && (
                                 <footer className="mt-6 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-2 text-[11px] font-bold text-slate-500">
                                     <span>{config.footerText}</span>

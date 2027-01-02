@@ -44,6 +44,6 @@ test('no drawn stamp without an uploaded stamp; draft mark prints', () => {
 
 test('action column hidden in print, voucher fills the sheet', () => {
   assert.match(purchase, /print:hidden`}>إجراء<\/th>/);
-  assert.match(index, /body #root \.jf-voucher \{[^}]*min-height: 246mm/s);
+  assert.match(index, /body #root \.jf-voucher \{[^}]*min-height: 238mm/s);
   assert.match(index, /body #root \.jf-voucher \.jf-voucher-end \{ margin-top: auto/);
 });
