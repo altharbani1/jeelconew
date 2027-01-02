@@ -101,6 +101,10 @@ export interface BankAccount {
 export interface CompanyConfig {
   logo: string | null;
   stamp: string | null;
+  // Durable storage reference kept when the display URL cannot be
+  // resolved yet; saving preserves it instead of erasing the image.
+  logoRef?: string | null;
+  stampRef?: string | null;
   headerTitle: string;
   headerSubtitle: string;
   taxNumber: string; // الرقم الضريبي للشركة
@@ -261,6 +265,8 @@ export interface FinancialClaim {
 
 // --- WARRANTY SYSTEM TYPES ---
 export interface WarrantyData {
+    contractId?: string;
+    contractNumber?: string;
     elevatorCount?: number;
     maintenanceYears?: number;
     machineYears?: number;
@@ -768,23 +774,47 @@ export interface Customer {
 export type EmployeeRole = 'sales' | 'technician' | 'admin' | 'manager';
 export type EmployeeStatus = 'active' | 'vacation' | 'terminated';
 
+export interface EmployeeDocument {
+  title: string;
+  expiryDate?: string; // safety certificates / documents, alerted 90/60/30
+  referenceNumber?: string;
+}
+
 export interface Employee {
   id: string;
   name: string;
   role: EmployeeRole;
   department?: string; // Optional for compatibility with legacy HR records
+  managerId?: string; // direct manager (employee id)
+  linkedUserId?: string; // optional login user (app_users id)
   phone: string;
   email?: string;
   nationalId?: string; // New: IQAMA or ID
   nationalIdType?: 'saudi' | 'non_saudi'; // Important for GOSI
+  nationality?: string;
+  birthDate?: string;
+  iqamaExpiry?: string;
+  passportExpiry?: string;
+  contractEndDate?: string;
+  probationEndDate?: string;
+  emergencyContactName?: string;
+  emergencyContactPhone?: string;
+  bankName?: string;
+  iban?: string; // data only (SA + 22 digits); no WPS file
+  documents?: EmployeeDocument[];
   status: EmployeeStatus; // New: Status
   basicSalary: number;
-  housingAllowance?: number;
-  transportAllowance?: number;
-  otherAllowances?: number;
+  zeroSalaryReason?: string;
+  housingAllowance?: number; // enters GOSI wage with basic
+  transportAllowance?: number; // does not enter GOSI wage
+  otherAllowances?: number; // does not enter GOSI wage
+  otherAllowancesNote?: string;
   annualLeaveBalance?: number; // Days per year
   joinDate: string;
   custodyItems: string[];
+  deletedAt?: string;
+  deletedBy?: string;
+  deleteReason?: string;
 }
 
 export interface Commission {
@@ -799,8 +829,17 @@ export interface Commission {
   commissionAmount: number;
   status: 'pending' | 'approved' | 'paid' | 'rejected'; // Updated status flow
   accrualTrigger?: 'contract' | 'collection' | 'delivery';
-  contractValueBeforeVat?: number;
+  contractValueBeforeVat?: number; // governing basis, before VAT
   createdBy?: string;
+  approvedBy?: string;
+  approvedByName?: string;
+  collectionEvidenceRef?: string;
+  collectionConfirmedBy?: string;
+  deliveryEvidenceRef?: string;
+  deliveryConfirmedBy?: string;
+  deletedAt?: string;
+  deletedBy?: string;
+  deleteReason?: string;
   date: string;
   approvalDate?: string;
   paymentDate?: string;
@@ -808,9 +847,17 @@ export interface Commission {
 }
 
 export interface HRPayrollRules {
-  gosiRate: number;
+  gosiRate: number; // Saudi employee share (default 9.75%)
+  gosiEmployerRate?: number; // Saudi employer incl. hazards (11.75%)
+  gosiResidentEmployerRate?: number; // resident hazards, employer only (2%)
+  gosiWageCap?: number; // contributory wage cap on basic+housing
   daysPerMonth: number;
   hoursPerDay: number;
+  commissionCapPercent?: number; // default 10
+  overtimeMonthlyCapHours?: number; // default 120
+  overtimeMultiplier?: number; // default 1.5
+  overtimeRestDayMultiplier?: number; // default 1.5
+  effectiveMonth?: string;
 }
 
 export interface PayrollRecord {
@@ -834,8 +881,20 @@ export interface PayrollRecord {
   status: 'pending' | 'approved' | 'partial' | 'paid' | 'rejected';
   approvedAt?: string;
   approvedBy?: string;
-  employerGosiAmount?: number;
+  approvedByName?: string;
+  generatedBy?: string;
+  generatedByName?: string;
+  employerGosiAmount?: number; // company cost, not a deduction
+  gosiWage?: number;
+  applyGosiDeduction?: boolean;
+  gosiOverrideReason?: string;
+  commissionIds?: string[];
+  overtimeHours?: number;
+  overtimeRestDayHours?: number;
   notes?: string;
+  deletedAt?: string;
+  deletedBy?: string;
+  deleteReason?: string;
 }
 
 export interface EmployeeLoan {
@@ -852,7 +911,18 @@ export interface EmployeeLoan {
 
 export interface AttendanceRecord {
     overtimeHours?: number;
-    overtimeRate?: number;
+    overtimeRestDayHours?: number; // rest-day / holiday hours, shown apart
+    overtimeRate?: number; // derived (basic/30/8)x1.5 unless override reason
+    overtimeRestDayRate?: number;
+    overtimeDerivedRate?: number;
+    overtimeRateOverrideReason?: string;
+    overtimeStatus?: 'none' | 'pending' | 'approved' | 'rejected';
+    overtimeEnteredBy?: string;
+    overtimeApprovedBy?: string;
+    overtimeApprovedByName?: string;
+    deletedAt?: string;
+    deletedBy?: string;
+    deleteReason?: string;
   id: string;
   employeeId: string;
   month: string; // YYYY-MM
@@ -1012,9 +1082,13 @@ export const ROLE_PERMISSIONS: Record<UserRole, Permission[]> = {
     'create_contracts', 'edit_contracts', 'delete_contracts', 'approve_contracts', 'print_contracts', 'export_contracts',
     'view_maintenance', 'view_maintenance_reports', 'manage_maintenance_tickets', 'manage_maintenance_schedule', 'manage_maintenance_parts', 'close_maintenance_tickets', 'view_subcontracts'
   ],
+  // Sales may create/print contracts by default; editing or deleting a
+  // contract requires a manager change request unless a custom list
+  // explicitly grants edit_contracts/delete_contracts. Stored custom
+  // permissions of existing users are untouched by this template change.
   sales: [
     'view_dashboard', 'view_customers', 'view_quotes', 'view_contracts',
-    'create_contracts', 'edit_contracts', 'delete_contracts', 'print_contracts',
+    'create_contracts', 'print_contracts',
     'view_calculator', 'view_forms', 'view_warranties', 'view_smart_elevator'
   ],
   accountant: [

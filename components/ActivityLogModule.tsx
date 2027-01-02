@@ -7,6 +7,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { ShareButton } from './ShareButton';
 import { ListPager, pageSlice, useListPage } from './PagedList.tsx';
 import { useDebouncedValue } from '../lib/useDebouncedValue.ts';
+import { mergeActivityLogs } from '../lib/companyAssets.mjs';
 
 import {
   voucherFontStyle, voucherInputClass, voucherLabelClass, voucherSectionClass,
@@ -40,9 +41,12 @@ export const ActivityLogModule: React.FC = () => {
   const { page: listPage, setPage: setListPage } = useListPage([debouncedSearch, filterUser, filterModule, fromDate, toDate]);
 
   const loadLogs = () => {
-    setLogs(loggerService.getLogs());
+    const localLogs = loggerService.getLogs();
+    setLogs(localLogs);
     void loggerService.getServerLogs().then(serverLogs => {
-      if (serverLogs) setLogs(serverLogs);
+      // An empty/filtered server response must not erase recorded
+      // activity; merge server history with this device's cache.
+      if (serverLogs) setLogs(mergeActivityLogs(serverLogs, localLogs));
     });
   };
   useEffect(loadLogs, []);

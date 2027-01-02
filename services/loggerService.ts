@@ -1,5 +1,6 @@
 import { User, UserLog } from '../types';
 import { supabase } from './supabaseClient';
+import { redactLogText } from '../lib/companyAssets.mjs';
 
 const LOG_KEY = 'jilco_user_logs';
 
@@ -18,7 +19,7 @@ export const loggerService = {
       userName: user.name,
       userRole: user.role,
       action,
-      details,
+      details: redactLogText(details),
       module,
       timestamp: new Date().toISOString(),
     };
@@ -32,7 +33,7 @@ export const loggerService = {
     void supabase.rpc('log_activity', {
       p_action: action,
       p_module: module,
-      p_details: details,
+      p_details: redactLogText(details),
       p_entity_ref: null,
     }).then(({ error }) => {
       if (error) console.error('Server activity log failed:', error.message);

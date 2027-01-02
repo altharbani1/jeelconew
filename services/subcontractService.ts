@@ -35,15 +35,23 @@ async function checked(query: any) {
   if (error) throw error;
   return data;
 }
-// Range-page a whole table (stable order + id tiebreak) so lists never
-// truncate silently at the PostgREST row cap.
+// Range-page a whole table (stable order + key tiebreak) so lists never
+// truncate silently at the PostgREST row cap. The tiebreak must be the
+// table's real key: subcontract_record_archives has a composite primary
+// key (company_id, record_type, record_id) and NO id column — ordering
+// or selecting `id` there failed the whole section load live with
+// "column subcontract_record_archives.id does not exist".
+const TABLE_TIEBREAK: Record<string, string[]> = {
+  subcontract_record_archives: ['record_type', 'record_id'],
+};
 async function loadPaged(table: string, company: string, orderColumn: string, select = '*', extra?: (q: any) => any) {
+  const tiebreak = TABLE_TIEBREAK[table] || ['id'];
   return fetchAllRangePages(async (from: number, to: number) => {
     let query = supabase.from(table).select(select).eq('company_id', company);
     if (extra) query = extra(query);
-    const { data, error } = await query
-      .order(orderColumn, { ascending: false }).order('id', { ascending: false })
-      .range(from, to);
+    query = query.order(orderColumn, { ascending: false });
+    for (const column of tiebreak) query = query.order(column, { ascending: false });
+    const { data, error } = await query.range(from, to);
     if (error) throw error;
     return (data || []) as any[];
   });
@@ -81,7 +89,7 @@ export const subcontractService = {
       loadPaged('subcontract_work_orders', company, 'issue_date'),
       loadPaged('subcontract_receipts', company, 'receipt_date'),
       loadPaged('subcontract_vouchers', company, 'voucher_date'),
-      loadPaged('subcontract_record_archives', company, 'changed_at', 'record_id,archived,id', q => q.eq('record_type', 'voucher'))
+      loadPaged('subcontract_record_archives', company, 'changed_at', 'record_id,archived', q => q.eq('record_type', 'voucher'))
     ]);
     return {
       workOrders: orders.map((r: any) => ({ ...decode(r, workOrderFields), id: r.id, companyId: r.company_id, estimatedAmount: Number(r.estimated_amount || 0), actualAmount: r.actual_amount == null ? undefined : Number(r.actual_amount), createdAt: r.created_at, updatedAt: r.updated_at })) as SubcontractWorkOrder[],

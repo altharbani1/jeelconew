@@ -3,6 +3,7 @@ import { supabase } from './supabaseClient';
 import LZString from 'lz-string';
 import { fetchAllKeysetPages, RecordConflictError, isRecordConflict } from '../lib/syncGuards.mjs';
 import { encryptBackup, decryptBackup, isEncryptedBackup, sha256Hex } from '../lib/backupCrypto.mjs';
+import { configForSave, resolveAssetValue, storagePathFromValue } from '../lib/companyAssets.mjs';
 
 export { RecordConflictError, isRecordConflict };
 
@@ -301,6 +302,8 @@ export const cloudService = {
   async saveCompanyConfig(configData: any) {
     try {
       const companyId = await getCurrentCompanyId();
+      // Persist durable storage references, never expiring signed URLs.
+      configData = configForSave(configData, companyId);
       const recordId = `singleton_config:${companyId}`;
       // B-14: conditional write on the loaded version; a stale tab can
       // no longer overwrite a newer company profile silently.
@@ -618,21 +621,28 @@ export const cloudService = {
   },
 
   storagePathFromUrl(value: unknown): string | null {
-    if (typeof value !== 'string') return null;
-    const match = value.match(/\/jilco-assets\/([^?]+)/);
-    return match ? decodeURIComponent(match[1]) : null;
+    return storagePathFromValue(value);
   },
 
-  // Refresh signed URLs for logo/stamp stored in company config.
+  // Refresh signed URLs for logo/stamp stored in company config. Stored
+  // values may be durable `storage:` references, legacy signed/public
+  // URLs (possibly expired, possibly naming a pre-company-folder root
+  // object) or inline base64. When signing fails the field becomes null
+  // (clean absence in prints, no broken image) and `<field>Ref` keeps
+  // the durable reference so saving never erases it.
   async resolveConfigImages(config: any) {
     if (!config || typeof config !== 'object') return config;
     const resolved = { ...config };
+    let companyId: string | null = null;
+    try { companyId = await getCurrentCompanyId(); } catch { /* sign as-is */ }
     for (const field of ['logo', 'stamp']) {
-      const path = cloudService.storagePathFromUrl(resolved[field]);
-      if (path) {
-        const signed = await cloudService.getImageUrl(path);
-        if (signed) resolved[field] = signed;
-      }
+      const value = resolved[field] || resolved[`${field}Ref`] || null;
+      if (!value) continue;
+      const { url, ref } = await resolveAssetValue(value, companyId,
+        path => cloudService.getImageUrl(path));
+      resolved[field] = url;
+      if (ref && ref !== url) resolved[`${field}Ref`] = ref;
+      else delete resolved[`${field}Ref`];
     }
     return resolved;
   },

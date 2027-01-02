@@ -42,6 +42,7 @@ export const CompanyProfileModule: React.FC = () => {
     const [dirty, setDirty] = useState(false);
     const [uploadingImage, setUploadingImage] = useState(false);
     const [visibleBankFields, setVisibleBankFields] = useState<Set<string>>(new Set());
+    const [brokenImages, setBrokenImages] = useState<Set<string>>(new Set());
     const pendingBankConfig = useRef<CompanyConfig | null>(null);
     const bankSaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
     const saveConfigRef = useRef(saveConfig);
@@ -149,14 +150,18 @@ export const CompanyProfileModule: React.FC = () => {
     });
 
     const printBlocked = dirty || saving || uploadingImage;
+    const assetState = (type: 'logo' | 'stamp') =>
+        config[type] && !brokenImages.has(type) ? 'مرفوع'
+            : (config[type] || config[`${type}Ref`]) ? 'مرفوع — تعذر تحميل المعاينة، أعد الرفع إن استمر'
+            : 'غير مرفوع';
     const completeness: Array<{ label: string; done: boolean }> = [
         { label: 'اسم الشركة', done: Boolean(config.headerTitle?.trim()) },
         { label: 'الرقم الضريبي', done: Boolean(config.taxNumber?.trim()) },
         { label: 'السجل التجاري', done: Boolean(config.commercialRegistration?.trim()) },
         { label: 'رقم الهاتف', done: Boolean(config.contactPhone?.trim()) },
         { label: 'البريد الإلكتروني', done: Boolean(config.contactEmail?.trim()) },
-        { label: 'الشعار', done: Boolean(config.logo) },
-        { label: 'الختم', done: Boolean(config.stamp) },
+        { label: 'الشعار', done: Boolean(config.logo || config.logoRef) },
+        { label: 'الختم', done: Boolean(config.stamp || config.stampRef) },
         { label: 'حساب بنكي بآيبان', done: config.bankAccounts.some(b => (b.iban || '').replace(/\s/g, '').length > 4) },
     ];
     const doneCount = completeness.filter(item => item.done).length;
@@ -166,22 +171,23 @@ export const CompanyProfileModule: React.FC = () => {
         <section className={voucherSectionClass}>
             <h2 className={voucherSectionTitleClass}>{title}</h2>
             <div className={`flex w-full items-center justify-center overflow-hidden rounded border border-dashed border-slate-300 bg-slate-50 ${type === 'logo' ? 'aspect-video' : 'aspect-square max-h-[240px]'}`}>
-                {config[type] ? (
-                    <img src={config[type] as string} alt={title} className="h-full w-full object-contain p-3" />
+                {config[type] && !brokenImages.has(type) ? (
+                    <img src={config[type] as string} alt={title} className="h-full w-full object-contain p-3"
+                        onError={() => setBrokenImages(prev => new Set(prev).add(type))} />
                 ) : (
                     <div className="text-center font-bold text-slate-400">
                         {type === 'logo' ? <Building size={40} className="mx-auto mb-1 opacity-50" /> : <FileSignature size={40} className="mx-auto mb-1 opacity-50" />}
-                        {emptyLabel}
+                        {(config[type] || config[`${type}Ref`]) ? 'الصورة مرفوعة لكن تعذر تحميلها — حدّث الصفحة أو أعد الرفع' : emptyLabel}
                     </div>
                 )}
             </div>
             <div className="mt-2 flex flex-wrap gap-2">
                 <label className={`${voucherBtnPrimaryClass} flex-1 cursor-pointer`}>
-                    {config[type] ? 'استبدال الملف' : 'اختر الملف'}
+                    {(config[type] || config[`${type}Ref`]) ? 'استبدال الملف' : 'اختر الملف'}
                     <input title={title} type="file" className="hidden" accept="image/*" onChange={e => handleImageUpload(e, type)} />
                 </label>
-                {config[type] && (
-                    <button title={`حذف ${title}`} onClick={() => { if (window.confirm(`هل تريد حذف ${title}؟`)) updateBankConfig({ ...config, [type]: null }); }}
+                {(config[type] || config[`${type}Ref`]) && (
+                    <button title={`حذف ${title}`} onClick={() => { if (window.confirm(`هل تريد حذف ${title}؟`)) updateBankConfig({ ...config, [type]: null, [`${type}Ref`]: null }); }}
                         className={`${voucherBtnClass} border-red-300 text-red-700 hover:bg-red-50`}>
                         <Trash2 size={15} /> حذف
                     </button>
@@ -250,8 +256,8 @@ export const CompanyProfileModule: React.FC = () => {
                 <VoucherStats items={[
                     { label: 'اكتمال الملف', value: `${doneCount} / ${completeness.length}`, tone: doneCount === completeness.length ? 'teal' : 'red' },
                     { label: 'الحسابات البنكية', value: String(config.bankAccounts.length) },
-                    { label: 'الشعار', value: config.logo ? 'مرفوع' : 'غير مرفوع' },
-                    { label: 'الختم', value: config.stamp ? 'مرفوع' : 'غير مرفوع' },
+                    { label: 'الشعار', value: assetState('logo') },
+                    { label: 'الختم', value: assetState('stamp') },
                 ]} />
                 {missing.length > 0 && (
                     <p role="status" className="m-0 rounded border border-amber-200 bg-amber-50 px-2.5 py-1.5 font-bold text-amber-900">
@@ -320,7 +326,7 @@ export const CompanyProfileModule: React.FC = () => {
                         {printBlocked && <div className="jf-draft-banner mb-3 border border-amber-200 bg-amber-50 p-2 text-center text-sm font-bold text-amber-900">مسودة غير محفوظة — احفظ ملف الشركة أولًا</div>}
                         <header className="flex items-center justify-between gap-4 rounded border-b-[3px] border-brand-teal bg-brand-navy px-3.5 py-2.5 text-white">
                             <div className="flex items-center gap-3">
-                                {config.logo && <img src={config.logo} alt="جيلكو للمصاعد" className="h-11 max-w-[40mm] rounded bg-white object-contain p-1" />}
+                                {config.logo && !brokenImages.has('logo') && <img src={config.logo} alt="جيلكو للمصاعد" className="h-11 max-w-[40mm] rounded bg-white object-contain p-1" onError={() => setBrokenImages(prev => new Set(prev).add('logo'))} />}
                                 <div>
                                     <b className="text-[17px] font-black">{config.headerTitle || 'جيلكو للمصاعد'}</b>
                                     <div className="text-[11px] font-bold text-brand-navy-soft">{config.headerSubtitle || 'JEELCO Elevators'} — جيلكو المالية | JEELCO Finance</div>
@@ -372,7 +378,7 @@ export const CompanyProfileModule: React.FC = () => {
                             </div>
                         )}
                         <div className="jf-keep">
-                            {config.stamp && <img src={config.stamp} alt="ختم الشركة" className="mx-auto mt-4 h-[104px] w-[104px] -rotate-6 object-contain opacity-90 mix-blend-multiply" />}
+                            {config.stamp && !brokenImages.has('stamp') && <img src={config.stamp} alt="ختم الشركة" className="mx-auto mt-4 h-[104px] w-[104px] -rotate-6 object-contain opacity-90 mix-blend-multiply" onError={() => setBrokenImages(prev => new Set(prev).add('stamp'))} />}
                             {(config.contactPhone || config.contactEmail || config.website || config.footerText) && (
                                 <footer className="mt-6 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-2 text-[11px] font-bold text-slate-500">
                                     <span>{config.footerText}</span>
