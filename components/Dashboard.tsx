@@ -1,8 +1,7 @@
 import React, { useMemo, useState } from 'react';
-import { printDocument } from '../lib/pdfShareService';
 import {
   AlertTriangle, ArrowLeft, Banknote, BarChart3, Briefcase, Building2, Calculator,
-  Cloud, Download, FileCheck, FileText, FileWarning, Printer, Receipt, Settings,
+  Cloud, Download, FileCheck, FileText, FileWarning, Receipt, Settings,
   ShoppingBag, Users, Wallet,
 } from 'lucide-react';
 import { SystemView } from '../types';
@@ -16,7 +15,7 @@ import { formatInvoiceMoney } from '../lib/invoiceCalculations.mjs';
 import { adjustedInvoiceAmounts, derivedInvoiceStatus, taxNotesPeriodEffect } from '../lib/taxNotes.mjs';
 import { computeReceivables } from '../lib/managerDashboard.mjs';
 import {
-  VoucherBadge, VoucherStats, voucherBtnClass, voucherBtnNavyClass, voucherBtnPrimaryClass,
+  VoucherBadge, VoucherStats, voucherBtnClass, voucherBtnPrimaryClass,
   voucherFontStyle, voucherInputClass, voucherLabelClass, voucherSectionClass,
   voucherSectionTitleClass, voucherTdClass, voucherThClass,
 } from './VoucherPrint.tsx';
@@ -219,8 +218,8 @@ export const Dashboard: React.FC<{ setView?: (view: SystemView) => void }> = ({ 
   );
 
   return (
-    <div dir="rtl" style={voucherFontStyle} className="min-h-0 flex-1 overflow-auto bg-brand-surface text-[13px] text-brand-ink print:overflow-visible print:bg-white">
-      <header className="no-print sticky top-0 z-20 flex flex-wrap items-center gap-2.5 border-b border-slate-300 bg-white px-3 py-2">
+    <div dir="rtl" style={voucherFontStyle} className="min-h-0 flex-1 overflow-auto bg-brand-surface text-[13px] text-brand-ink">
+      <header className="sticky top-0 z-20 flex flex-wrap items-center gap-2.5 border-b border-slate-300 bg-white px-3 py-2">
         <div className="min-w-0">
           <h1 className="m-0 text-[15px] font-black text-brand-navy">جيلكو المالية | JEELCO Finance</h1>
           <p className="m-0 text-xs font-bold text-slate-500">
@@ -233,29 +232,19 @@ export const Dashboard: React.FC<{ setView?: (view: SystemView) => void }> = ({ 
           <select id="dashboard-period" value={period} onChange={e => setPeriod(e.target.value as Period)} className={`${voucherInputClass} w-auto`}>
             {(Object.keys(periodLabels) as Period[]).map(key => <option key={key} value={key}>{periodLabels[key]}</option>)}
           </select>
-          <button type="button" onClick={() => { void printDocument(); }} className={voucherBtnNavyClass}><Printer size={15} /> طباعة الملخص</button>
         </div>
       </header>
 
-      <div id="printable-area" className="jf-print-doc mx-auto space-y-3 p-3 [&>*]:min-w-0 print:max-w-none print:p-0 print:[&_td]:py-1 print:[&_th]:py-1">
-        <div className="hidden print:block">
-          <h2 className="m-0 text-lg font-black text-brand-navy">ملخص جيلكو المالية — {periodLabels[period]}</h2>
-          <p className="m-0 text-xs font-bold text-slate-500">
-            {period !== 'all' && <>الفترة: <span dir="ltr" className="tabular-nums">{startKey} — {endKey}</span> · </>}
-            طُبع: {new Date().toLocaleDateString('en-GB')}
-            {query && <> · الجداول مصفاة ببحث: «{searchTerm}»</>}
-            {projectFilter !== 'all' && <> · حالة المشاريع: {projectStatusLabels[projectFilter]}</>}
-          </p>
-        </div>
+      <div className="space-y-3 p-3 [&>*]:min-w-0">
 
-        <div className="[&>div]:print:grid-cols-4"><VoucherStats items={[
+        <div><VoucherStats items={[
           { label: `المفوتر (${stats.invoiceCount} فاتورة)`, value: money(stats.invoiced), tone: 'navy' },
           { label: `المحصل (${stats.receiptCount} سند قبض)`, value: money(stats.collected), tone: 'teal' },
           { label: `المستحق على العملاء صافيًا (كل الفترات): ذمم فواتير ${money(stats.receivablesBreakdown.invoiceTotal)} + مطالبات ${money(stats.receivablesBreakdown.claimTotal)}${stats.receivablesBreakdown.debitNoteTotal > 0 ? ` + إشعارات مدينة ${money(stats.receivablesBreakdown.debitNoteTotal)}` : ''} = إجمالي ${money(stats.receivablesBreakdown.grossTotal)}${stats.receivablesBreakdown.creditBalance > 0 ? ` − رصيد دائن ${money(stats.receivablesBreakdown.creditBalance)}` : ''}`, value: money(stats.outstanding), tone: 'red' },
           { label: `مطالبات مفتوحة (${stats.receivablesBreakdown.claimCount}) — ضمن المستحق أعلاه، منها معلّقة ${stats.pendingClaimCount}`, value: money(stats.receivablesBreakdown.claimTotal), tone: 'navy' },
         ]} /></div>
 
-        <div className="grid grid-cols-2 gap-2 lg:grid-cols-4 print:grid-cols-4">
+        <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
           {[
             { label: 'فواتير متأخرة', value: `${stats.overdueCount} — ${money(stats.overdueAmount)}`, view: 'invoices' as SystemView, alert: stats.overdueCount > 0 },
             { label: `سندات صرف تشغيلية (${stats.expenseCount})`, value: money(stats.expenseAmount), view: 'expenses' as SystemView, alert: false },
@@ -277,7 +266,7 @@ export const Dashboard: React.FC<{ setView?: (view: SystemView) => void }> = ({ 
           ))}
         </div>
 
-        <section className={`${voucherSectionClass} no-print`}>
+        <section className={`${voucherSectionClass}`}>
           <h2 className={voucherSectionTitleClass}>روابط سريعة</h2>
           <div className="flex flex-wrap gap-1.5">
             {quickLinks.filter(link => canOpen(link.view)).map(link => (
@@ -303,7 +292,7 @@ export const Dashboard: React.FC<{ setView?: (view: SystemView) => void }> = ({ 
           </div>
         </section>
 
-        <section className={`${voucherSectionClass} no-print`}>
+        <section className={`${voucherSectionClass}`}>
           <div className="grid gap-2 sm:grid-cols-[1fr_220px]">
             <div>
               <label className={voucherLabelClass} htmlFor="dashboard-search">بحث في الجداول أدناه</label>
@@ -319,14 +308,14 @@ export const Dashboard: React.FC<{ setView?: (view: SystemView) => void }> = ({ 
           </div>
         </section>
 
-        <div className="grid gap-3 [&>*]:min-w-0 xl:grid-cols-2 print:block print:space-y-3">
+        <div className="grid gap-3 [&>*]:min-w-0 xl:grid-cols-2">
           <section className={`${voucherSectionClass}`}>
             <div className="flex items-center justify-between gap-2">
               <h2 className={voucherSectionTitleClass}>أحدث الفواتير</h2>
-              {canOpen('invoices') && <button type="button" onClick={() => go('invoices')} className={`${voucherBtnClass} no-print`}>كل الفواتير<ArrowLeft size={13} /></button>}
+              {canOpen('invoices') && <button type="button" onClick={() => go('invoices')} className={`${voucherBtnClass}`}>كل الفواتير<ArrowLeft size={13} /></button>}
             </div>
-            <div className="overflow-x-auto print:overflow-visible">
-              <table className="w-full min-w-[520px] border-collapse print:min-w-0 print:table-fixed">
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[520px] border-collapse">
                 <colgroup><col style={{ width: '16%' }} /><col style={{ width: '30%' }} /><col style={{ width: '14%' }} /><col style={{ width: '15%' }} /><col style={{ width: '15%' }} /><col style={{ width: '10%' }} /></colgroup>
                 <thead><tr>
                   <th className={voucherThClass}>الرقم</th><th className={voucherThClass}>العميل</th>
@@ -340,7 +329,7 @@ export const Dashboard: React.FC<{ setView?: (view: SystemView) => void }> = ({ 
                     return (
                       <tr key={inv.id || inv.number} className="hover:bg-slate-50">
                         <td dir="ltr" className={`${voucherTdClass} text-right font-black text-brand-navy`}>{inv.number || '—'}</td>
-                        <td className={`${voucherTdClass} max-w-[180px] truncate font-bold print:max-w-none print:overflow-visible print:whitespace-normal`}>{inv.customerName || '—'}</td>
+                        <td className={`${voucherTdClass} max-w-[180px] truncate font-bold`}>{inv.customerName || '—'}</td>
                         <td dir="ltr" className={`${voucherTdClass} text-right tabular-nums`}>{dateKey(inv.date) || '—'}</td>
                         <td dir="ltr" className={`${voucherTdClass} text-right font-bold tabular-nums`}>{formatInvoiceMoney(amounts.grandTotal)}</td>
                         <td dir="ltr" className={`${voucherTdClass} text-right font-bold tabular-nums ${amounts.amountDue > 0 ? 'text-red-700' : 'text-brand-teal'}`}>{formatInvoiceMoney(amounts.amountDue)}</td>
@@ -356,10 +345,10 @@ export const Dashboard: React.FC<{ setView?: (view: SystemView) => void }> = ({ 
           <section className={`${voucherSectionClass}`}>
             <div className="flex items-center justify-between gap-2">
               <h2 className={voucherSectionTitleClass}>أحدث المطالبات المالية</h2>
-              {canOpen('claims') && <button type="button" onClick={() => go('claims')} className={`${voucherBtnClass} no-print`}>كل المطالبات<ArrowLeft size={13} /></button>}
+              {canOpen('claims') && <button type="button" onClick={() => go('claims')} className={`${voucherBtnClass}`}>كل المطالبات<ArrowLeft size={13} /></button>}
             </div>
-            <div className="overflow-x-auto print:overflow-visible">
-              <table className="w-full min-w-[520px] border-collapse print:min-w-0 print:table-fixed">
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[520px] border-collapse">
                 <colgroup><col style={{ width: '14%' }} /><col style={{ width: '25%' }} /><col style={{ width: '25%' }} /><col style={{ width: '13%' }} /><col style={{ width: '13%' }} /><col style={{ width: '10%' }} /></colgroup>
                 <thead><tr>
                   <th className={voucherThClass}>الرقم</th><th className={voucherThClass}>العميل</th>
@@ -372,8 +361,8 @@ export const Dashboard: React.FC<{ setView?: (view: SystemView) => void }> = ({ 
                     return (
                       <tr key={claim.id || claim.number} className="hover:bg-slate-50">
                         <td dir="ltr" className={`${voucherTdClass} text-right font-black text-brand-navy`}>{claim.number || '—'}</td>
-                        <td className={`${voucherTdClass} max-w-[160px] truncate font-bold print:max-w-none print:overflow-visible print:whitespace-normal`}>{claim.customerName || '—'}</td>
-                        <td className={`${voucherTdClass} max-w-[160px] truncate print:max-w-none print:overflow-visible print:whitespace-normal`}>{claim.projectName || '—'}</td>
+                        <td className={`${voucherTdClass} max-w-[160px] truncate font-bold`}>{claim.customerName || '—'}</td>
+                        <td className={`${voucherTdClass} max-w-[160px] truncate`}>{claim.projectName || '—'}</td>
                         <td dir="ltr" className={`${voucherTdClass} text-right tabular-nums`}>{dateKey(claim.date) || '—'}</td>
                         <td dir="ltr" className={`${voucherTdClass} text-right font-bold tabular-nums`}>{formatInvoiceMoney(Number(claim.claimAmount) || 0)}</td>
                         <td className={voucherTdClass}><VoucherBadge tone={badgeTone(status)}>{claimStatusLabels[status] || status}</VoucherBadge></td>
@@ -389,24 +378,24 @@ export const Dashboard: React.FC<{ setView?: (view: SystemView) => void }> = ({ 
         <section className={`${voucherSectionClass}`}>
           <div className="flex items-center justify-between gap-2">
             <h2 className={voucherSectionTitleClass}><Briefcase size={15} className="me-1 inline" />أحدث المشاريع</h2>
-            {canOpen('projects') && <button type="button" onClick={() => go('projects')} className={`${voucherBtnClass} no-print`}>كل المشاريع<ArrowLeft size={13} /></button>}
+            {canOpen('projects') && <button type="button" onClick={() => go('projects')} className={`${voucherBtnClass}`}>كل المشاريع<ArrowLeft size={13} /></button>}
           </div>
-          <div className="overflow-x-auto print:overflow-visible">
-            <table className="w-full min-w-[620px] border-collapse print:min-w-0 print:table-fixed">
-              <colgroup><col style={{ width: '34%' }} /><col style={{ width: '34%' }} /><col style={{ width: '16%' }} /><col style={{ width: '16%' }} /><col className="print:hidden" style={{ width: '0%' }} /></colgroup>
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[620px] border-collapse">
+              <colgroup><col style={{ width: '34%' }} /><col style={{ width: '34%' }} /><col style={{ width: '16%' }} /><col style={{ width: '16%' }} /></colgroup>
               <thead><tr>
                 <th className={voucherThClass}>المشروع</th><th className={voucherThClass}>العميل</th>
                 <th className={voucherThClass}>الحالة</th><th className={voucherThClass}>تاريخ البداية</th>
-                <th className={`${voucherThClass} no-print`}>إجراء</th>
+                <th className={`${voucherThClass}`}>إجراء</th>
               </tr></thead>
               <tbody>
                 {visibleProjects.length ? visibleProjects.map((project: any) => (
                   <tr key={project.id} className="hover:bg-slate-50">
-                    <td className={`${voucherTdClass} max-w-[260px] truncate font-black text-brand-navy print:max-w-none print:overflow-visible print:whitespace-normal`}>{project.name || '—'}</td>
-                    <td className={`${voucherTdClass} max-w-[200px] truncate print:max-w-none print:overflow-visible print:whitespace-normal`}>{project.clientName || '—'}</td>
+                    <td className={`${voucherTdClass} max-w-[260px] truncate font-black text-brand-navy`}>{project.name || '—'}</td>
+                    <td className={`${voucherTdClass} max-w-[200px] truncate`}>{project.clientName || '—'}</td>
                     <td className={voucherTdClass}><VoucherBadge tone={badgeTone(project.status)}>{projectStatusLabels[project.status] || project.status || '—'}</VoucherBadge></td>
                     <td dir="ltr" className={`${voucherTdClass} text-right tabular-nums`}>{dateKey(project.startDate) || '—'}</td>
-                    <td className={`${voucherTdClass} no-print`}>
+                    <td className={`${voucherTdClass}`}>
                       <button type="button" disabled={!canOpen('projects')} onClick={() => openProject(project.id)} className={voucherBtnClass}>فتح<ArrowLeft size={13} /></button>
                     </td>
                   </tr>
@@ -416,7 +405,7 @@ export const Dashboard: React.FC<{ setView?: (view: SystemView) => void }> = ({ 
           </div>
         </section>
 
-        <section className={`${voucherSectionClass} no-print`}>
+        <section className={`${voucherSectionClass}`}>
           <h2 className={voucherSectionTitleClass}>أدوات البيانات</h2>
           <p className="m-0 mb-2.5 text-xs font-bold leading-5 text-slate-500">
             النسخ الاحتياطي والاستعادة وترحيل المتصفح للمدير فقط. النسخ مشفرة بعبارة مرور ومُصدّرة (آخر 10)، والاستعادة تستبدل بيانات هذا الجهاز المحلية ولا تشمل الصيانة.

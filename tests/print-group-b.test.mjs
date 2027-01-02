@@ -14,10 +14,10 @@ const dashboard = read('Dashboard.tsx');
 test('group B tables wrap in print instead of clipping columns', () => {
   assert.match(voucher, /voucherTdClass = '[^']*print:whitespace-normal print:break-words'/);
   assert.match(voucher, /voucherThClass = '[^']*print:whitespace-normal print:break-words'/);
-  for (const src of [receipt, expense, purchase, dashboard]) assert.match(src, /print:table-fixed/);
+  for (const src of [receipt, expense, purchase]) assert.match(src, /print:table-fixed/);
   assert.match(financial, /print:table-fixed/);
   assert.match(financial, /print:whitespace-normal/);
-  assert.match(dashboard, /print:whitespace-normal/);
+  assert.doesNotMatch(dashboard, /print:|printable-area|jf-print-doc|طباعة الملخص/);
 });
 
 test('receipt statement and expense report use the jf A4 document', () => {
@@ -46,9 +46,9 @@ test('no duplicate page frame inside group B components', () => {
   assert.doesNotMatch(customer, /JILCO Elevators/);
 });
 
-test('financial net row flows in tbody, dashboard prints its period', () => {
+test('financial net row flows in tbody, dashboard is display-only', () => {
   assert.doesNotMatch(financial, /<tfoot>/);
   assert.match(financial, /فائض نقدي تشغيلي تقريبي شامل الضريبة/);
-  assert.match(dashboard, /الفترة: <span dir="ltr"/);
+  assert.doesNotMatch(dashboard, /printDocument|طباعة الملخص/);
   assert.match(voucher, /print:max-w-none print:gap-0 print:p-0/);
 });
